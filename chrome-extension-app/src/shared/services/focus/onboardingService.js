@@ -1,6 +1,7 @@
 import { initializePatternLaddersForOnboarding } from "../problem/problemladderService.js";
 import { buildTagRelationships } from "../../db/stores/tag_relationships.js";
 import { insertStandardProblems } from "../../db/stores/standard_problems.js";
+import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
 import { insertStrategyData } from "../../db/stores/strategy_data.js";
 import { buildProblemRelationships } from "./relationshipService.js";
 import { StorageService } from "../storage/storageService.js";
@@ -47,10 +48,22 @@ export async function onboardUserIfNeeded() {
       strategyData.length === 0;
     const isMissingUserData =
       userProblems.length === 0 || tagMastery.length === 0;
+    // Existing installs seeded before the DS×Technique classification lack
+    // primary_ds on standard_problems. Kept narrow (reseed + exclusions only) —
+    // widening isMissingStandardData would re-run the expensive
+    // tag/problem-relationship builds for every migrating user.
+    const needsClassificationRefresh =
+      standardProblems.length > 0 &&
+      standardProblems.some((p) => p.primary_ds === undefined);
 
-    if (!isMissingStandardData && !isMissingUserData) {
+    if (!isMissingStandardData && !isMissingUserData && !needsClassificationRefresh) {
       logger.info("✅ Onboarding skipped — all data present.");
       return { success: true, message: "All data present" };
+    }
+
+    if (needsClassificationRefresh && !isMissingStandardData) {
+      logger.info("🔄 Refreshing standard problems with DS×Technique classification...");
+      await seedStandardProblems();
     }
 
     if (isMissingStandardData) {
@@ -232,6 +245,7 @@ async function initializeUserSettings() {
 async function seedStandardProblems() {
   logger.info("📦 Inserting standard problems...");
   await insertStandardProblems();
+  await seedUnclassifiedExclusions();
 }
 
 async function seedStrategyData() {

@@ -31,6 +31,10 @@ jest.mock('../../../db/stores/standard_problems.js', () => ({
   insertStandardProblems: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../../db/stores/excludedProblems.js', () => ({
+  seedUnclassifiedExclusions: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock('../../../db/stores/strategy_data.js', () => ({
   insertStrategyData: jest.fn().mockResolvedValue(undefined),
 }));
@@ -161,7 +165,7 @@ describe('onboardingService', () => {
   // =========================================================================
   describe('onboardUserIfNeeded', () => {
     it('should skip onboarding when all data is present', async () => {
-      getAllFromStore.mockResolvedValue([{ id: 1 }]);
+      getAllFromStore.mockResolvedValue([{ id: 1, primary_ds: 'array' }]);
 
       const result = await onboardUserIfNeeded();
 
@@ -193,7 +197,7 @@ describe('onboardingService', () => {
     it('should seed user data when user data is missing', async () => {
       getAllFromStore
         .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
-        .mockResolvedValueOnce([{ id: 1 }])  // standard_problems
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems - empty
         .mockResolvedValueOnce([])            // tag_mastery - empty
         .mockResolvedValueOnce([{ id: 1 }])  // tag_relationships
@@ -278,7 +282,7 @@ describe('onboardingService', () => {
     it('should initialize user settings when user data is missing', async () => {
       getAllFromStore
         .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
-        .mockResolvedValueOnce([{ id: 1 }])  // standard_problems
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
         .mockResolvedValueOnce([{ id: 1 }])  // tag_relationships
@@ -298,7 +302,7 @@ describe('onboardingService', () => {
 
       getAllFromStore
         .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
-        .mockResolvedValueOnce([{ id: 1 }])  // standard_problems
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
         .mockResolvedValueOnce([{ id: 1 }])  // tag_relationships
@@ -316,7 +320,7 @@ describe('onboardingService', () => {
 
       getAllFromStore
         .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
-        .mockResolvedValueOnce([{ id: 1 }])  // standard_problems
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
         .mockResolvedValueOnce([{ id: 1 }])  // tag_relationships
@@ -327,6 +331,28 @@ describe('onboardingService', () => {
       expect(result.success).toBe(true);
     });
 
+    it('refreshes classification when standard problems lack primary_ds', async () => {
+      const { seedUnclassifiedExclusions } = await import('../../../db/stores/excludedProblems.js');
+      getAllFromStore
+        .mockResolvedValueOnce([{ id: 1 }])              // problem_relationships
+        .mockResolvedValueOnce([{ id: 1 }])              // standard_problems - legacy, no primary_ds
+        .mockResolvedValueOnce([{ id: 1 }])              // problems
+        .mockResolvedValueOnce([{ id: 1 }])              // tag_mastery
+        .mockResolvedValueOnce([{ id: 1 }])              // tag_relationships
+        .mockResolvedValueOnce([{ id: 1 }]);             // strategy_data
+
+      const result = await onboardUserIfNeeded();
+
+      expect(result).toEqual({ success: true, message: 'Onboarding completed' });
+      // Narrow refresh: reseed + exclusions only
+      expect(insertStandardProblems).toHaveBeenCalled();
+      expect(seedUnclassifiedExclusions).toHaveBeenCalled();
+      // Must NOT re-run the expensive relationship/strategy builds
+      expect(buildTagRelationships).not.toHaveBeenCalled();
+      expect(buildProblemRelationships).not.toHaveBeenCalled();
+      expect(insertStrategyData).not.toHaveBeenCalled();
+    });
+
     it('should log failure when setSettings returns non-success status', async () => {
       const logger = (await import('../../../utils/logging/logger.js')).default;
       StorageService.getSettings.mockResolvedValue({});
@@ -334,7 +360,7 @@ describe('onboardingService', () => {
 
       getAllFromStore
         .mockResolvedValueOnce([{ id: 1 }])
-        .mockResolvedValueOnce([{ id: 1 }])
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ id: 1 }])

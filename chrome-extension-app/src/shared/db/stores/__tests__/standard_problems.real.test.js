@@ -24,9 +24,9 @@ jest.mock('../../index.js', () => ({
 // Mock the JSON data that standard_problems.js imports at module level.
 // loadStandardProblems() returns this array during insertStandardProblems().
 jest.mock('../../../constants/LeetCode_Tags_Combined.json', () => ([
-  { id: 1, title: 'Two Sum', slug: 'two-sum', difficulty: 'Easy', tags: ['Array', 'Hash Table'] },
-  { id: 2, title: 'Add Two Numbers', slug: 'add-two-numbers', difficulty: 'Medium', tags: ['Linked List'] },
-  { id: 20, title: 'Valid Parentheses', slug: 'valid-parentheses', difficulty: 'Easy', tags: ['Stack'] },
+  { id: 1, title: 'Two Sum', slug: 'two-sum', difficulty: 'Easy', tags: ['Array', 'Hash Table'], primary_ds: 'hash table', primary_technique: 'counting', cell: 'hash table::counting', cell_status: 'confirmed' },
+  { id: 2, title: 'Add Two Numbers', slug: 'add-two-numbers', difficulty: 'Medium', tags: ['Linked List'], primary_ds: 'linked list', primary_technique: 'math', cell: 'linked list::math', cell_status: 'confirmed' },
+  { id: 20, title: 'Valid Parentheses', slug: 'valid-parentheses', difficulty: 'Easy', tags: ['Stack'], primary_ds: 'stack', primary_technique: 'simulation', cell: 'stack::simulation', cell_status: 'confirmed' },
 ]), { virtual: true });
 
 // --- Imports ---
@@ -234,9 +234,9 @@ describe('insertStandardProblems', () => {
     expect(all.map(p => p.id).sort()).toEqual([1, 2, 20]);
   });
 
-  it('skips seeding when the store already has data', async () => {
+  it('skips seeding when the store already has classified data', async () => {
     await seedStore(testDb.db, 'standard_problems', [
-      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'] },
+      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed' },
     ]);
 
     await insertStandardProblems(testDb.db);
@@ -245,6 +245,19 @@ describe('insertStandardProblems', () => {
     // Should still be 1, not 3+1
     expect(all).toHaveLength(1);
     expect(all[0].id).toBe(100);
+  });
+
+  it('reseeds when existing records lack classification fields', async () => {
+    await seedStore(testDb.db, 'standard_problems', [
+      { id: 100, title: 'Legacy Problem', slug: 'legacy', difficulty: 'Easy', tags: ['graph'] },
+    ]);
+
+    await insertStandardProblems(testDb.db);
+
+    const all = await readAll(testDb.db, 'standard_problems');
+    // Legacy record preserved (different id) plus the 3 bundle problems re-put
+    expect(all).toHaveLength(4);
+    expect(all.map(p => p.id).sort((a, b) => a - b)).toEqual([1, 2, 20, 100]);
   });
 
   it('uses openDB when no db argument is passed', async () => {

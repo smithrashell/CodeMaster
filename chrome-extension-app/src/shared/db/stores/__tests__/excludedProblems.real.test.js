@@ -24,7 +24,8 @@ jest.mock('../../index.js', () => ({
 // --- Imports ---
 
 import { dbHelper } from '../../index.js';
-import { excludeProblem, isExcluded, getExcludedIds } from '../excludedProblems.js';
+import { excludeProblem, isExcluded, getExcludedIds, seedUnclassifiedExclusions } from '../excludedProblems.js';
+import { getUnclassifiedProblemIds } from '../../../constants/masteryNodes.js';
 import { createTestDb, closeTestDb, readAll } from '../../../../../test/testDbHelper.js';
 
 // --- Test setup ---
@@ -108,5 +109,43 @@ describe('excludeProblem upsert', () => {
     const ids = await getExcludedIds();
     expect(ids.size).toBe(1);
     expect(ids.has(55)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// seedUnclassifiedExclusions
+// ---------------------------------------------------------------------------
+describe('seedUnclassifiedExclusions', () => {
+  it('excludes all fallback-classified problems with reason unclassified', async () => {
+    const count = await seedUnclassifiedExclusions();
+
+    expect(count).toBe(38);
+    const all = await readAll(testDb.db, 'excluded_problems');
+    expect(all).toHaveLength(38);
+    all.forEach((record) => {
+      expect(record.reason).toBe('unclassified');
+      expect(typeof record.excluded_at).toBe('string');
+    });
+  });
+
+  it('is idempotent — second call excludes nothing new', async () => {
+    await seedUnclassifiedExclusions();
+    const secondCount = await seedUnclassifiedExclusions();
+
+    expect(secondCount).toBe(0);
+    const ids = await getExcludedIds();
+    expect(ids.size).toBe(38);
+  });
+
+  it('preserves a pre-existing exclusion record for the same problem', async () => {
+    const [firstUnclassifiedId] = getUnclassifiedProblemIds();
+    await excludeProblem(firstUnclassifiedId, 'not_relevant');
+
+    const count = await seedUnclassifiedExclusions();
+
+    expect(count).toBe(37); // one already excluded, skipped
+    const all = await readAll(testDb.db, 'excluded_problems');
+    const preserved = all.find((r) => r.leetcode_id === firstUnclassifiedId);
+    expect(preserved.reason).toBe('not_relevant');
   });
 });

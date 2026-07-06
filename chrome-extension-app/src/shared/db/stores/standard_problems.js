@@ -233,7 +233,12 @@ export async function insertStandardProblems(passedDb = null) {
     request.onerror = () => reject(request.error);
   });
 
-  if (existingCheck.length > 0) {
+  // Reseed when empty OR when records predate the DS×Technique classification
+  // (missing primary_ds) — put() overwrites by id, so a refresh is a plain re-put.
+  const needsClassificationRefresh =
+    existingCheck.length > 0 && existingCheck.some((p) => p.primary_ds === undefined);
+
+  if (existingCheck.length > 0 && !needsClassificationRefresh) {
     logger.info("📚 standard_problems already seeded.");
     console.log(`📚 SEEDING SKIPPED: ${existingCheck.length} problems already exist in ${db.name}`);
     return;
@@ -242,6 +247,9 @@ export async function insertStandardProblems(passedDb = null) {
   // Lazy load the large JSON file only when seeding
   const standardProblems = await loadStandardProblems();
 
+  if (needsClassificationRefresh) {
+    console.log(`🔄 RESEEDING: refreshing ${existingCheck.length} standard problems with classification fields...`);
+  }
   console.log(`🌱 SEEDING: Starting to insert ${standardProblems.length} standard problems...`);
 
   // Create a new readwrite transaction for inserting
