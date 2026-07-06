@@ -146,9 +146,36 @@ The 38 `cell_status: "fallback"` rows in `classified_problems.json` (problems th
 ## What's deliberately deferred to the wiring phase
 
 - ~~Generating `data/node_mastery.json`~~ — done (14 DS nodes + 26 technique nodes, computed thresholds + breadth gates).
+- ~~Reconciling `LeetCode_Tags_Combined.json` against the classification pipeline's output~~ — done. `data/standard_problems_classified.json` merges `classified_problems.json`'s `primary_ds`/`primary_technique`/`cell`/`cell_status` onto the app's actual bundled seed file by `slug` — all 2,986 problems matched, zero misses. Not yet wired into `standard_problems.js`'s import (that's the live-behavior-changing step, still pending). `node_mastery.json` has also been copied into `chrome-extension-app/src/shared/constants/` — inert until something imports it.
 - Plumbing DS/technique node aggregates through `calculateMasteryThreshold`/`calculateMinimumAttempts`'s call site instead of the flat-tag path.
-- A DS/technique-node equivalent of the `tag_relationships` IndexedDB store (nothing like it exists yet).
-- Rewriting `updateTagMasteryForAttempt` (`tag_mastery.js`) to credit a problem's `primary_ds`/`primary_technique` cell instead of every LC tag equally.
 - An `excluded_problems` seed file for the 38 fallback problems, formatted to match `excludeProblem`'s `{leetcode_id, excluded_at, reason}` shape.
-- Reconciling `LeetCode_Tags_Combined.json` (what the app currently bundles) against the classification pipeline's output.
 - IndexedDB schema version bump + migration for existing local user data.
+
+### Node mastery replaces tag mastery — it is not an addition alongside it
+
+Original framing (above, and in the original classification-pipeline session) treated this as "add DS/technique mastery tracking." That undersold the scope. The intent is for `node_mastery` (DS + technique nodes) to **replace** `tag_mastery` (flat per-LC-tag mastery) as the mastery data model, not run in parallel with it. Checked how much that actually touches:
+
+- **37 files** reference `tag_mastery`-related functions (`getTagMastery`, `getAllTagMastery`, `updateTagMasteryForAttempt`, `calculateTagMastery`, `upsertTagMastery`) outside of that store's own module — dashboard pages (`tag-mastery.jsx`, `dashboardMasteryHelpers.js`), focus-area selection (`focusAreasHelpers.js`, `FocusAreasSelector.jsx`, `relationshipService.js`), session/problem generation (`problemServiceSession.js`, `problemService.js`), interview sessions, background handlers.
+- **40 files** reference `tag_relationships`/`tagGraph`/`calculateTagSimilarity` — an overlapping but not identical set, including `problemladderService.js`, `problemSelectionHelpers.js`, `onboardingService.js`, `tagServices.js`.
+
+This is an app-wide data-model migration, not a two-store addition. It needs its own phased breakdown before implementation starts — not scoped here yet.
+
+### `tag_relationships` has two roles bundled together — replacing one doesn't replace both
+
+`tag_relationships` currently stores (a) per-tag `mastery_threshold`/`min_attempts_required` (the thing `node_mastery` is meant to replace) **and** (b) a tag co-occurrence graph (`related_tags`, built by `buildTagGraphAndCounts`/`classifyTags` in `tag_relationships.js`) consumed by `calculateTagSimilarity` for problem/session selection scoring — a different responsibility. Retiring `tag_mastery` in favor of `node_mastery` only addresses (a). Whether the similarity-graph role (b) also needs a DS/technique-based equivalent (e.g., built from `pattern_stats.json`'s existing cell adjacency), or stays as flat-tag-based for now, is an open decision, not yet made.
+
+### Other stores that denormalize problem tags also need `primary_ds`/`primary_technique`/`cell`
+
+`standard_problems` isn't the only store carrying a copy of problem metadata. `problems` (the per-user tracked-problem store, `storeCreation.js:127-141`) already duplicates `tags` from `standard_problems` (`by_tags`, multiEntry index) for its own querying needs. The same gap applies here: it needs `primary_ds`/`primary_technique`/`cell` copied on at creation time too, plus a parallel index (mirroring `by_tags`), or any code that reads a problem's cell off the `problems` record (rather than joining back to `standard_problems`) will silently get nothing.
+
+### Schema-bump index bug found while scoping this
+
+`createStandardProblemsStore(db)` (`storeCreation.js:188-197`) only adds indexes *inside* `if (!db.objectStoreNames.contains("standard_problems"))` — and its call site (`migrationOrchestrator.js:194`, inside `createCoreDataStores`) only passes `db`, not `transaction`. For every existing install (anyone who already has this store from a prior schema version), that whole block is skipped on the next upgrade, so **new indexes would silently never get created for them**. `createTagRelationshipsStore(db, transaction)` (`storeCreation.js:218-232`) already solves this exact problem next to it: get the store via `transaction.objectStore(...)` when it already exists, then run index-creation checks *outside* the create/skip branch. `createStandardProblemsStore` needs the same restructuring (and its call site needs `transaction` passed through) before adding `by_primary_ds`/`by_primary_technique`/`by_cell`.
+
+### The `by_cell` index is dangerous without the fallback exclusion landing first
+
+The 38 fallback problems (`cell_status: "fallback"`) were defaulted to `array::simulation` during classification (see §6). If a `by_cell` index goes live before those 38 are routed to `excluded_problems`, a query for `array::simulation` problems will silently include them as if they were real examples of that cell. The index and the exclusion seed must ship together, not in either order.
+
+### Recalculating mastery from existing attempt history
+
+Existing users already have attempt history in the `attempts` store, predating this taxonomy work. Whatever replaces `tag_mastery` needs a backfill/recompute pass — mirroring `calculateTagMastery()`'s existing pattern (`tag_mastery.js:330-447`, which already does a full recompute from `attempts` via `buildTagStatsFromAttempts`) — so existing users' DS/technique mastery reflects their real history on first load, rather than everyone starting at zero the moment this ships. This needs each historical attempt's problem joined to its `primary_ds`/`primary_technique` (via the merged classification data), then replayed through the volume/unique/accuracy/breadth gates in §2.
