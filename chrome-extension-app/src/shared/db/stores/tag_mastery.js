@@ -1,6 +1,7 @@
 import { dbHelper } from "../index.js";
 import { getAllStandardProblems } from "./standard_problems.js";
 import { MASTERY_WINDOW_SIZE } from "../../utils/leitner/Utils.js";
+import { evaluateMasteryGates } from "./tagMasteryGateHelpers.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -185,8 +186,8 @@ async function updateTagMasteryRecords(db, tags, context) {
     const masteryRatio = calculateMasteryRatio(masteryData);
     const masteryRequirements = getMasteryRequirements(context.tagRelationships, tag);
     const ladderCoverage = ladderCoverageMap.get(tag); // Get from pre-fetched map
-    updateMasteryStatus(masteryData, masteryRatio, masteryRequirements, ladderCoverage, context.attemptDate);
-    logMasteryUpdate(tag, masteryData, masteryRatio, masteryRequirements, ladderCoverage);
+    const gates = updateMasteryStatus(masteryData, masteryRatio, masteryRequirements, ladderCoverage, context.attemptDate);
+    logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates);
 
     await saveMasteryRecord(tagMasteryStore, masteryData);
   }
@@ -264,42 +265,28 @@ function getMasteryRequirements(tagRelationships, tag) {
 
 function updateMasteryStatus(masteryData, masteryRatio, requirements, ladderCoverage, attemptDate) {
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
-  const volumeOK = masteryData.total_attempts >= requirements.minAttemptsRequired;
-  const uniqueOK = uniqueProblems >= requirements.minUniqueRequired;
-  const accuracyOK = masteryRatio >= requirements.masteryThreshold;
-  const ladderCompleted = ladderCoverage.total > 0 && uniqueProblems >= ladderCoverage.total;
-  const ladderOK = ladderCoverage.percentage >= requirements.minLadderCoverage || ladderCompleted;
-
   const wasAlreadyMastered = masteryData.mastered;
-  const allGatesPass = volumeOK && uniqueOK && accuracyOK && ladderOK;
 
-  if (wasAlreadyMastered && !allGatesPass) {
-    // Ladder gate is initial qualification only — it resets on regeneration
-    // so exclude it from demotion. Volume/unique never regress.
-    const nonAccuracyGatesPass = volumeOK && uniqueOK;
-    if (nonAccuracyGatesPass) {
-      const demotionThreshold = Math.round((requirements.masteryThreshold - 0.10) * 100) / 100;
-      masteryData.mastered = masteryRatio >= demotionThreshold;
-    } else {
-      masteryData.mastered = false;
-    }
-  } else {
-    masteryData.mastered = allGatesPass;
-  }
+  const gates = evaluateMasteryGates({
+    totalAttempts: masteryData.total_attempts,
+    uniqueProblems,
+    masteryRatio,
+    ladderCoverage,
+    requirements,
+    wasAlreadyMastered
+  });
 
+  masteryData.mastered = gates.mastered;
   if (masteryData.mastered && !wasAlreadyMastered) {
     masteryData.mastery_date = attemptDate;
   }
-
   masteryData.strength = Math.round(masteryRatio * 100);
+
+  return gates;
 }
 
-function logMasteryUpdate(tag, masteryData, masteryRatio, requirements, ladderCoverage) {
+function logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates) {
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
-  const volumeOK = masteryData.total_attempts >= requirements.minAttemptsRequired;
-  const uniqueOK = uniqueProblems >= requirements.minUniqueRequired;
-  const accuracyOK = masteryRatio >= requirements.masteryThreshold;
-  const ladderOK = ladderCoverage.percentage >= requirements.minLadderCoverage;
   const cumulativeRate = masteryData.total_attempts > 0
     ? masteryData.successful_attempts / masteryData.total_attempts : 0;
 
@@ -311,10 +298,10 @@ function logMasteryUpdate(tag, masteryData, masteryRatio, requirements, ladderCo
     cumulativeAccuracy: `${(cumulativeRate * 100).toFixed(1)}%`,
     mastered: masteryData.mastered,
     gates: {
-      volume: `${volumeOK ? '✅' : '❌'} ${masteryData.total_attempts}/${requirements.minAttemptsRequired}`,
-      unique: `${uniqueOK ? '✅' : '❌'} ${uniqueProblems}/${requirements.minUniqueRequired}`,
-      accuracy: `${accuracyOK ? '✅' : '❌'} ${(masteryRatio * 100).toFixed(1)}%/${(requirements.masteryThreshold * 100).toFixed(0)}%`,
-      ladder: `${ladderOK ? '✅' : '❌'} ${ladderCoverage.attempted}/${ladderCoverage.total} (${(ladderCoverage.percentage * 100).toFixed(0)}%/${(requirements.minLadderCoverage * 100).toFixed(0)}%)`
+      volume: `${gates.volumeOK ? '✅' : '❌'} ${masteryData.total_attempts}`,
+      unique: `${gates.uniqueOK ? '✅' : '❌'} ${uniqueProblems}`,
+      accuracy: `${gates.accuracyOK ? '✅' : '❌'} ${(masteryRatio * 100).toFixed(1)}%`,
+      ladder: `${gates.ladderOK ? '✅' : '❌'} ${ladderCoverage.attempted}/${ladderCoverage.total} (${(ladderCoverage.percentage * 100).toFixed(0)}%)`
     }
   });
 }
@@ -391,25 +378,16 @@ export async function calculateTagMastery() {
       const minLadderCoverage = 0.70;
       const ladderCoverage = ladderCoverageMap.get(tag);
 
-      const volumeOK = stats.total_attempts >= minAttemptsRequired;
-      const uniqueOK = uniqueProblems >= minUniqueRequired;
-      const accuracyOK = masteryRatio >= masteryThreshold;
-      const ladderOK = ladderCoverage.percentage >= minLadderCoverage;
-      const allGatesPass = volumeOK && uniqueOK && accuracyOK && ladderOK;
-
       const wasAlreadyMastered = existingMasteryMap.get(tag)?.mastered === true;
-      let mastered;
-      if (wasAlreadyMastered && !allGatesPass) {
-        const nonAccuracyGatesPass = volumeOK && uniqueOK && ladderOK;
-        if (nonAccuracyGatesPass) {
-          const demotionThreshold = Math.round((masteryThreshold - 0.10) * 100) / 100;
-          mastered = masteryRatio >= demotionThreshold;
-        } else {
-          mastered = false;
-        }
-      } else {
-        mastered = allGatesPass;
-      }
+      const gates = evaluateMasteryGates({
+        totalAttempts: stats.total_attempts,
+        uniqueProblems,
+        masteryRatio,
+        ladderCoverage,
+        requirements: { masteryThreshold, minAttemptsRequired, minUniqueRequired, minLadderCoverage },
+        wasAlreadyMastered
+      });
+      const mastered = gates.mastered;
 
       const strength = Math.round(masteryRatio * 100);
       const existingMasteryDate = existingMasteryMap.get(tag)?.mastery_date;
