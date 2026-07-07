@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 48, // 🆙 Added excluded_problems store for permanent not-relevant exclusions
+  version: 49, // 🆙 Added cell_progress store for DS×Technique cell traversal state
   db: null,
   pendingConnection: null, // Track pending database connection promises
 
@@ -50,7 +50,7 @@ const dbHelper = {
     console.log('🔧 Attempting to recover with default database configuration...');
     try {
       this.dbName = "CodeMaster";
-      this.version = 48;
+      this.version = 49;
       this.db = null;
       this.pendingConnection = null;
 

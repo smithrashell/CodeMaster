@@ -105,6 +105,23 @@ export const TAG_MASTERY_SCHEMA = {
   additionalProperties: false,
 };
 
+export const CELL_PROGRESS_SCHEMA = {
+  type: "object",
+  required: ["cell", "primary_ds", "primary_technique"],
+  properties: {
+    cell: { type: "string", minLength: 1 },
+    primary_ds: { type: "string", minLength: 1 },
+    primary_technique: { type: "string", minLength: 1 },
+    total_attempts: { type: "integer", minimum: 0 },
+    successful_attempts: { type: "integer", minimum: 0 },
+    attempted_problem_ids: { type: "array", items: { type: "integer", minimum: 1 } },
+    current_difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
+    recent_results: { type: "array", items: { type: "boolean" } },
+    last_active_at: COMMON_TYPES.timestamp,
+  },
+  additionalProperties: false,
+};
+
 export const STANDARD_PROBLEMS_SCHEMA = {
   type: "object",
   required: ["id", "title", "slug", "difficulty"],

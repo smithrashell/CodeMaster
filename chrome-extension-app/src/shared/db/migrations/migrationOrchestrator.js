@@ -16,7 +16,8 @@ import {
   createHintInteractionsStore,
   createUserActionsStore,
   createErrorReportsStore,
-  createExcludedProblemsStore
+  createExcludedProblemsStore,
+  createCellProgressStore
 } from "../core/storeCreation.js";
 
 import { backupIndexedDB } from "./backupDB.js";
@@ -196,6 +197,7 @@ function createCoreDataStores(db, transaction) {
   createTagMasteryStore(db);
   createPatternLaddersStore(db);
   createExcludedProblemsStore(db);
+  createCellProgressStore(db);
 }
 
 /**

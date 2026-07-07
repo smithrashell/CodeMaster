@@ -389,6 +389,20 @@ export function createExcludedProblemsStore(db) {
 }
 
 /**
+ * Creates the cell_progress store — DS×Technique cell-scoped traversal
+ * state (current difficulty, cell-scoped recent results, attempted
+ * problems within the cell). Keyed by cell id (e.g. "array::two pointers").
+ * See docs/traversal-algorithm-spec.md §1.
+ * @param {IDBDatabase} db - Database instance
+ */
+export function createCellProgressStore(db) {
+  if (!db.objectStoreNames.contains("cell_progress")) {
+    db.createObjectStore("cell_progress", { keyPath: "cell" });
+    console.info("✅ Cell progress store created!");
+  }
+}
+
+/**
  * Creates the error_reports store for error reporting
  * @param {IDBDatabase} db - Database instance
  */
@@ -557,6 +571,11 @@ export const STORES = [
   {
     name: 'excluded_problems',
     options: { keyPath: 'leetcode_id' },
+    indexes: [],
+  },
+  {
+    name: 'cell_progress',
+    options: { keyPath: 'cell' },
     indexes: [],
   },
 ];

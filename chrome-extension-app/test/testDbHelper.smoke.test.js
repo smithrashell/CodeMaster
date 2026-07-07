@@ -15,7 +15,7 @@ describe('testDbHelper smoke test', () => {
     closeTestDb(testDb);
   });
 
-  it('creates a database with all 18 stores', () => {
+  it('creates a database with all 19 stores', () => {
     const storeNames = Array.from(testDb.db.objectStoreNames);
     expect(storeNames).toContain('problems');
     expect(storeNames).toContain('sessions');
@@ -26,7 +26,8 @@ describe('testDbHelper smoke test', () => {
     expect(storeNames).toContain('settings');
     expect(storeNames).toContain('session_analytics');
     expect(storeNames).toContain('excluded_problems');
-    expect(storeNames.length).toBe(18);
+    expect(storeNames).toContain('cell_progress');
+    expect(storeNames.length).toBe(19);
   });
 
   it('mockDbHelper.openDB() returns the same db', async () => {

@@ -246,6 +246,12 @@ export function getDifficultyAllowanceForTag(data = null) {
 
 export const MASTERY_WINDOW_SIZE = 20;
 
+// Per-cell difficulty-stepping window (docs/traversal-algorithm-spec.md §5) —
+// deliberately much smaller than MASTERY_WINDOW_SIZE: stepping decisions need
+// to react to a recent stretch at the *current difficulty specifically*,
+// not an all-time or whole-session view.
+export const CELL_DIFFICULTY_WINDOW_SIZE = 5;
+
 export function calculateWindowedSuccessRate(recentResults) {
   if (!Array.isArray(recentResults) || recentResults.length === 0) return null;
   return recentResults.filter(Boolean).length / recentResults.length;
