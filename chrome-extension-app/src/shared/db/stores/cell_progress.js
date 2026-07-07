@@ -30,6 +30,18 @@ export function availableDifficulties(problemCounts) {
 }
 
 /**
+ * Normalizes settings.maxDifficulty ('all' | 'Medium' | 'Easy', per
+ * GuardrailsSection.jsx) to this module's lowercase tier representation.
+ * 'all' / missing means no cap, i.e. the ceiling is "hard".
+ * @param {string} [settingsMaxDifficulty]
+ * @returns {"easy"|"medium"|"hard"}
+ */
+export function normalizeMaxDifficulty(settingsMaxDifficulty) {
+  if (!settingsMaxDifficulty || settingsMaxDifficulty.toLowerCase() === "all") return "hard";
+  return settingsMaxDifficulty.toLowerCase();
+}
+
+/**
  * Moves one step (+1 or -1) through this cell's available difficulties.
  * Returns the current difficulty unchanged if already at a bound, or if
  * the current difficulty isn't in the available list at all (defensive —
@@ -190,12 +202,21 @@ export function setCellDifficulty(cellProgress, newDifficulty) {
  *    the condition and resets the fail streak rather than getting stuck —
  *    mirrors the existing new_problem_difficulty_cap circuit breaker's
  *    behavior at Easy (sessionEscapeHatchHelpers.js).
+ *
+ * Never steps UP past settings.maxDifficulty ('all' | 'Medium' | 'Easy',
+ * GuardrailsSection.jsx) — this is a hard ceiling the user configured on the
+ * Goals/Progress page, composed the same way applyUserDifficultyCeiling
+ * already composes it for the whole-session adaptive cap (sessions.js):
+ * finalDifficulty = min(cellComputedDifficulty, settings.maxDifficulty),
+ * never the reverse. Stepping DOWN (probe or confirmed demotion) is never
+ * blocked by this ceiling — a ceiling only restricts how high you can go.
  * @param {Object} cellProgress - mutated in place
  * @param {boolean} isSuccess - outcome of the attempt just recorded
  * @param {{easy?:number, medium?:number, hard?:number}} problemCounts - the cell's population
+ * @param {string} [settingsMaxDifficulty] - settings.maxDifficulty; missing/undefined means no cap (caller must pass the real value once this is wired into live selection)
  * @returns {Object} the mutated record
  */
-export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts) {
+export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts, settingsMaxDifficulty) {
   if (!Array.isArray(cellProgress.recent_results)) cellProgress.recent_results = [];
   if (typeof cellProgress.consecutive_fails !== "number") cellProgress.consecutive_fails = 0;
   if (cellProgress.probe_difficulty === undefined) cellProgress.probe_difficulty = null;
@@ -236,7 +257,9 @@ export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts) {
     const accuracy = cellProgress.recent_results.filter(Boolean).length / cellProgress.recent_results.length;
     if (accuracy >= STEP_UP_ACCURACY_THRESHOLD) {
       const nextDifficulty = stepDifficulty(cellProgress.current_difficulty, 1, problemCounts);
-      if (nextDifficulty !== cellProgress.current_difficulty) {
+      const ceiling = normalizeMaxDifficulty(settingsMaxDifficulty);
+      const withinCeiling = DIFFICULTY_ORDER.indexOf(nextDifficulty) <= DIFFICULTY_ORDER.indexOf(ceiling);
+      if (nextDifficulty !== cellProgress.current_difficulty && withinCeiling) {
         setCellDifficulty(cellProgress, nextDifficulty);
       }
     }

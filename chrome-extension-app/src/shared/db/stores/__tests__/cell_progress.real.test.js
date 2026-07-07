@@ -20,6 +20,7 @@ import {
   setCellDifficulty,
   evaluateDifficultyStep,
   availableDifficulties,
+  normalizeMaxDifficulty,
   getCellProgress,
   getAllCellProgress,
 } from '../cell_progress.js';
@@ -309,6 +310,86 @@ describe('evaluateDifficultyStep', () => {
 
     expect(record.consecutive_fails).toBe(0);
     expect(record.probe_difficulty).toBeNull();
+  });
+
+  describe('respecting settings.maxDifficulty as a hard ceiling', () => {
+    it('does not step up past the user\'s Easy cap even at 100% accuracy', () => {
+      const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+      for (let i = 1; i <= 3; i++) {
+        updateCellProgressForAttempt(record, i, true, `t${i}`);
+        evaluateDifficultyStep(record, true, counts, 'Easy');
+      }
+
+      expect(record.current_difficulty).toBe('easy');
+    });
+
+    it('steps up to Medium but not past it when capped at Medium', () => {
+      const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+      for (let i = 1; i <= 3; i++) {
+        updateCellProgressForAttempt(record, i, true, `t${i}`);
+        evaluateDifficultyStep(record, true, counts, 'Medium');
+      }
+      expect(record.current_difficulty).toBe('medium');
+
+      // Another clean window at Medium -- would normally step up to Hard, but capped
+      for (let i = 4; i <= 6; i++) {
+        updateCellProgressForAttempt(record, i, true, `t${i}`);
+        evaluateDifficultyStep(record, true, counts, 'Medium');
+      }
+      expect(record.current_difficulty).toBe('medium');
+    });
+
+    it('steps all the way to Hard when the setting is "all" (no cap)', () => {
+      const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+      record.current_difficulty = 'medium';
+      for (let i = 1; i <= 3; i++) {
+        updateCellProgressForAttempt(record, i, true, `t${i}`);
+        evaluateDifficultyStep(record, true, counts, 'all');
+      }
+
+      expect(record.current_difficulty).toBe('hard');
+    });
+
+    it('treats a missing setting as no cap (defaults to hard)', () => {
+      const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+      record.current_difficulty = 'medium';
+      for (let i = 1; i <= 3; i++) {
+        updateCellProgressForAttempt(record, i, true, `t${i}`);
+        evaluateDifficultyStep(record, true, counts); // no 4th arg
+      }
+
+      expect(record.current_difficulty).toBe('hard');
+    });
+
+    it('never blocks stepping DOWN (probe or confirmed demotion) — the ceiling only restricts upward movement', () => {
+      const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+      record.current_difficulty = 'medium';
+      for (let i = 1; i <= 3; i++) {
+        updateCellProgressForAttempt(record, i, false, `t${i}`);
+        evaluateDifficultyStep(record, false, counts, 'Easy'); // capped at Easy, well below current
+      }
+
+      // Probe still triggers down to easy, unaffected by the ceiling being "below" medium
+      expect(record.probe_difficulty).toBe('easy');
+    });
+  });
+});
+
+describe('normalizeMaxDifficulty', () => {
+  it('maps capitalized settings values to lowercase tiers', () => {
+    expect(normalizeMaxDifficulty('Easy')).toBe('easy');
+    expect(normalizeMaxDifficulty('Medium')).toBe('medium');
+  });
+
+  it('maps "all" (any casing) to hard (no effective cap)', () => {
+    expect(normalizeMaxDifficulty('all')).toBe('hard');
+    expect(normalizeMaxDifficulty('All')).toBe('hard');
+  });
+
+  it('maps missing/undefined/empty to hard (no cap)', () => {
+    expect(normalizeMaxDifficulty(undefined)).toBe('hard');
+    expect(normalizeMaxDifficulty(null)).toBe('hard');
+    expect(normalizeMaxDifficulty('')).toBe('hard');
   });
 });
 
