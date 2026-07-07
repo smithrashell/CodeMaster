@@ -19,9 +19,25 @@ This spec defines how a learner moves through the DS×Technique cell graph and h
 
 **Per technique node** (26 total): same shape, with `ds_touched` (set of distinct DS nodes attempted with this technique) instead of `techniques_touched`.
 
-**Per cell** (164 total, `DS::technique`): `attempted_problem_ids` only — a cell has no independent mastery bar. Every attempt in cell `X::Y` increments both the `X` DS-node record and the `Y` technique-node record simultaneously.
+**Per cell** (164 total, `DS::technique`) — still no independent *mastery* bar (that's the DS/technique nodes' job), but a cell needs its own progress record to drive movement and difficulty stepping, which nothing else can answer:
+- `cell`, `primary_ds`, `primary_technique` (denormalized so consumers don't have to re-split the `cell` string)
+- `total_attempts`, `successful_attempts` — all-time, for display only, not what stepping decisions use
+- `attempted_problem_ids` — avoid repeats within this cell
+- `current_difficulty` (`"easy" | "medium" | "hard"`)
+- `recent_results` — ring buffer, but scoped to **attempts made since the last difficulty change**, not a fixed-size rolling window over all-time history. It resets whenever `current_difficulty` steps up or down (see §5) — a window that mixes attempts from two different difficulty tiers doesn't tell you anything about how the *current* tier is going.
+- `last_active_at`
 
-**Concurrency state**: which cell(s) are currently "active" (1 or 2 — see §4).
+Every attempt in cell `X::Y` updates this cell record **and** increments both the `X` DS-node record and the `Y` technique-node record, all in the **same IndexedDB transaction** — not three separate writes. Splitting them risks a partial failure leaving the cell's record out of sync with the nodes that are supposed to aggregate it.
+
+This is a new IndexedDB object store (`cell_progress`, keyed by `cell`), not a reuse of an existing one — unlike everything built so far in this session (which fit inside the existing `tag_mastery` store with no version bump), this needs an actual schema addition: a new store in `storeCreation.js`, wired into `migrationOrchestrator.js`, with a version bump.
+
+**Concurrency state**: which cell(s) are currently "active" (1 or 2 — see §4), persisted in the existing `session_state` store (same mechanism `checkTierProgression` already uses for `tier_progress_${tier}` — despite the store's name, this is durable across sessions and browser restarts, not per-session scratch state). Shape:
+- `cells`: ordered list, `[{ cell, role: "primary" | "secondary", activated_at }]` — the ordering/role is what makes demotion unambiguous (§4 says "drop the newer/weaker thread"; without an explicit primary/secondary flag there's no way to know which one that is).
+- On cold start (no `active_cells` record yet — fresh install, or first run after this feature ships for an existing user), initialize to the single start cell from §3 (`array::counting`).
+
+**Cell exhaustion** (open gap the original draft didn't cover): a cell's problem pool is finite — `pattern_stats.json`'s `problemCounts` for a cell can be small (some cells have only a handful of problems). Once every problem in a cell (across all its difficulties) is in `attempted_problem_ids`, there's nothing left to serve, independent of whether its DS/technique nodes are mastered. This must force a move to an adjacent cell (§3), not stall.
+
+**Decided:** when a cell "tops out" — mastery gates on its DS and technique node are both already satisfied by reps taken in this cell — the algorithm forces a move to an adjacent cell rather than allowing indefinite reinforcement reps in the same cell. Consistent with friction-based movement already preferring cells with unmastered signal (§3).
 
 ---
 
@@ -133,7 +149,38 @@ This replaces a fixed "always exhaust" or "always interleave" policy with one th
 
 ## 5. Difficulty stepping within a cell
 
-Use the cell's `problemCounts.{easy, medium, hard}`: start easy, step up to medium/hard only once windowed accuracy at the current difficulty clears the threshold. Same mechanism `getLadderCoverage` already uses for tag-scoped pattern ladders, just re-scoped to be cell-scoped.
+Use the cell's `problemCounts.{easy, medium, hard}`. This must be bidirectional — the original version of this section only described stepping up, which can't respond to a learner having a rough patch.
+
+**Assessed on a recent window within the cell, not all-time cumulative and not whole-session.** All-time cumulative is too slow to react (a long history of success at this difficulty masks a current slump); whole-session is too broad (mixes in other cells if concurrency is active — see §4). Use the last **3-5 attempts in this cell at the current difficulty tier**.
+
+- **Step up** one level if the recent window's accuracy clears **80%**.
+- One level at a time — never jump two levels on a single window, and never step below Easy or above whatever the cell's `problemCounts` actually has (a cell with `hard: 0` never offers Hard regardless of accuracy).
+
+### Struggle response: probe-and-retry, not a blind demotion
+
+A pure window-based step-down (drop a level once accuracy falls below some threshold) reacts to a single bad stretch the same way whether it's a real gap or a fluke — one unusually hard problem, a careless mistake, fatigue. Instead:
+
+1. On **3 consecutive fails** at the current difficulty (a faster trigger than waiting for the full 3-5 attempt window to resolve), serve **one problem one difficulty level down** — a probe, not a demotion.
+2. **Probe succeeds** → return to the original difficulty immediately. `current_difficulty` does not change; the fail-streak resets. The earlier struggle is treated as noise, not a signal.
+3. **Probe also fails** → this confirms a genuine gap. *Now* the real step-down happens: `current_difficulty` drops one level for real, and `recent_results` at the new (lower) level starts fresh (per the reset-on-change rule above).
+
+Grounding:
+- **Diagnostic value**: one failure at a difficulty is a noisy sample — a probe one level down is a cheap second data point before committing to a bigger change, the same intuition behind adaptive testing not crashing an ability estimate on a single wrong answer.
+- **Avoiding a demoralization loop**: Bjork's "desirable difficulties" only stay desirable if the difficulty remains productive — repeated failure with no success in between stops being productive struggle and becomes just discouraging. An interspersed winnable problem restores momentum before re-engaging with the harder material, rather than mechanically grinding failures.
+- **Confirm before demoting**: mirrors mastery-learning's use of a corrective check to distinguish "needs remediation" from "had a bad problem."
+
+Honest caveat: a single probe is still a small sample — this is a heuristic suited to the tiny-sample constraints the whole system runs under, not a validated psychometric instrument.
+
+This mirrors the shape of the existing global `new_problem_difficulty_cap` circuit breaker (`sessionEscapeHatchHelpers.js:219-274` — steps `DIFFICULTY_ORDER` one level at a time, demote on 2 consecutive sessions below 60%, promote on 2 consecutive sessions above 75%), but at cell scope instead of whole-user scope — that mechanism has no tag/DS/technique dimension at all, so its *state* isn't reusable here, only its *pattern* (recency-windowed, one-level-at-a-time, asymmetric promote/demote thresholds).
+
+### Must respect existing user settings as hard ceilings
+
+Two settings already exist on the Goals/Progress page and must bound whatever the cell-stepping logic computes — cell-level difficulty stepping decides the learner's *ideal* next difficulty, but it is not the final authority:
+
+- **`settings.maxDifficulty`** (`'all' | 'Medium' | 'Easy'`, set in `GuardrailsSection.jsx:94-107`) — a hard ceiling. The existing adaptive system already takes the *more restrictive* of its own computed cap and this setting via `applyUserDifficultyCeiling(adaptiveCap, userCap)` (`sessions.js:521-525`), never the reverse. Cell-scoped stepping must compose the same way: `finalDifficulty = min(cellComputedDifficulty, settings.maxDifficulty)`. A cell should never step up to Hard because the learner is doing well if `maxDifficulty` is capped at Medium.
+- **`settings.numberofNewProblemsPerSession`** (number or `'auto'`, set in `GuardrailsSection.jsx:64-91`, enforced via `SessionLimits.getMaxNewProblems`, `sessionLimits.js:82`) — a hard ceiling on how many new (non-review) problems a session includes, regardless of how many cells/candidates the traversal algorithm surfaces. The traversal algorithm decides *which* cell(s) and *which* problems within them qualify as candidates; final session assembly still truncates to this count exactly as it does today.
+
+Neither setting is cell-aware today (both are global ceilings), and nothing about the traversal design requires making them cell-aware — they compose as an outer clamp on top of whatever the cell/DS/technique logic decides, the same relationship the adaptive system already has with them.
 
 ---
 
