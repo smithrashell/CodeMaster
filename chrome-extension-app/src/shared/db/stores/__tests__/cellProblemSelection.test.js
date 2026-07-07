@@ -1,4 +1,8 @@
+// Only getActiveCells touches session_state -- keep rankAdjacentCells and
+// buildCellDecisionHelpers real, since they're pure (operate on real
+// pattern_stats.json data and whatever mastery records are passed in).
 jest.mock('../cellSelection.js', () => ({
+  ...jest.requireActual('../cellSelection.js'),
   getActiveCells: jest.fn(),
 }));
 
@@ -7,6 +11,10 @@ jest.mock('../cellSelection.js', () => ({
 jest.mock('../cell_progress.js', () => ({
   ...jest.requireActual('../cell_progress.js'),
   getCellProgress: jest.fn(),
+}));
+
+jest.mock('../tag_mastery.js', () => ({
+  getAllTagMastery: jest.fn().mockResolvedValue([]),
 }));
 
 import { getActiveCells } from '../cellSelection.js';
@@ -120,6 +128,42 @@ describe('selectProblemsFromActiveCells', () => {
     getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
 
     const selected = await selectProblemsFromActiveCells(2, [], 'all');
+
+    expect(selected).toEqual([]);
+  });
+
+  it('falls back to the top-ranked adjacent cell when the active cell cannot fill its share', async () => {
+    // array::backtracking's real top-ranked neighbor is array::dynamic
+    // programming (highest totalProblems among its friction-2 neighbors,
+    // verified in cellSelection.test.js). Only 1 problem is available in
+    // the active cell itself -- the other 2 must come from that neighbor.
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockImplementation((cellId) =>
+      Promise.resolve({ current_difficulty: cellId === 'array::backtracking' ? 'medium' : 'easy' })
+    );
+
+    const available = [
+      problem(1, 'array::backtracking', 'Medium'),
+      problem(2, 'array::dynamic programming', 'Easy'),
+      problem(3, 'array::dynamic programming', 'Easy'),
+    ];
+
+    const selected = await selectProblemsFromActiveCells(3, available, 'all');
+
+    expect(selected).toHaveLength(3);
+    expect(selected.filter((p) => p.cell === 'array::backtracking')).toHaveLength(1);
+    expect(selected.filter((p) => p.cell === 'array::dynamic programming')).toHaveLength(2);
+  });
+
+  it('never reaches into a tag/ladder or random pool -- returns fewer than requested when the active cell and its whole neighborhood are dry', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
+
+    // Nothing available in array::backtracking, and nothing tagged with any
+    // of its real adjacent cells either.
+    const available = [problem(1, 'graph::depth-first search', 'Medium')];
+
+    const selected = await selectProblemsFromActiveCells(3, available, 'all');
 
     expect(selected).toEqual([]);
   });

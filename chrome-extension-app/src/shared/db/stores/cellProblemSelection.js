@@ -1,6 +1,7 @@
-import { getActiveCells } from "./cellSelection.js";
+import { getActiveCells, rankAdjacentCells, buildCellDecisionHelpers } from "./cellSelection.js";
 import { getCellProgress, DIFFICULTY_ORDER, availableDifficulties, normalizeMaxDifficulty } from "./cell_progress.js";
 import { getCellProblemCounts } from "../../constants/cellStats.js";
+import { getAllTagMastery } from "./tag_mastery.js";
 import logger from "../../utils/logging/logger.js";
 
 /**
@@ -10,11 +11,13 @@ import logger from "../../utils/logging/logger.js";
  * be working on array::two pointers at Medium" and an actual LeetCode
  * problem to hand the user.
  *
- * Deliberately returns fewer than requested (even zero) when a cell's real
- * problem pool can't cover it, rather than reaching outside the active
- * cells — callers are expected to fill any remaining gap via the existing
- * tag/ladder pipeline (docs/traversal-algorithm-spec.md; problems.js's
- * fetchAdditionalProblems does exactly this).
+ * When an active cell can't fill its share, the fallback stays entirely
+ * within the DS×Technique model: it walks that cell's rankAdjacentCells
+ * neighbors (same friction/population/unmastered-preference ranking the
+ * traversal algorithm itself uses) pulling more problems from each until
+ * the quota is met or candidates run out. No tag/ladder pipeline, no random
+ * selection — if the active cell and its whole neighborhood are genuinely
+ * out of servable problems, this returns fewer than requested.
  */
 
 // Mirrors the primary/expansion split already used for tag-based selection
@@ -23,7 +26,8 @@ const PRIMARY_CELL_SHARE = 0.6;
 
 /**
  * Selects real, unattempted standard_problems from the currently active
- * cell(s).
+ * cell(s), falling back to adjacent cells (never outside the DS×Technique
+ * model) when an active cell can't fill its share.
  * @param {number} count - total new problems wanted this session
  * @param {Object[]} availableProblems - standard_problems already filtered for attempted-exclusion and any session-level difficulty cap (loadProblemSelectionContext's availableProblems)
  * @param {string} [settingsMaxDifficulty] - settings.maxDifficulty, the hard ceiling from the Goals/Progress page
@@ -35,14 +39,17 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   const activeCells = await getActiveCells();
   if (!activeCells || activeCells.length === 0) return [];
 
+  const selectionContext = {
+    availableProblems,
+    settingsMaxDifficulty,
+    isCellMastered: await buildIsCellMasteredCheck(),
+  };
   const shares = splitCountAcrossCells(count, activeCells.length);
   const selected = [];
   const usedIds = new Set();
 
   for (let i = 0; i < activeCells.length; i++) {
-    const cellPicks = await selectProblemsForCell(
-      activeCells[i].cell, shares[i], availableProblems, usedIds, settingsMaxDifficulty
-    );
+    const cellPicks = await selectProblemsForCellWithFallback(activeCells[i].cell, shares[i], usedIds, selectionContext);
     cellPicks.forEach((p) => usedIds.add(p.id));
     selected.push(...cellPicks);
   }
@@ -52,6 +59,37 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   );
 
   return selected;
+}
+
+async function buildIsCellMasteredCheck() {
+  const masteryRecords = await getAllTagMastery();
+  return buildCellDecisionHelpers([], masteryRecords).isCellMastered;
+}
+
+/**
+ * Picks up to `count` real problems for one active cell, falling back to
+ * its ranked adjacent cells (docs/traversal-algorithm-spec.md §3 ranking:
+ * friction ascending, population descending, unmastered preferred) if the
+ * cell itself can't fill the share. Never reaches outside the cell graph.
+ */
+async function selectProblemsForCellWithFallback(cellId, count, usedIds, selectionContext) {
+  const { availableProblems, settingsMaxDifficulty, isCellMastered } = selectionContext;
+  const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, settingsMaxDifficulty);
+  if (picks.length >= count) return picks;
+
+  const localUsedIds = new Set([...usedIds, ...picks.map((p) => p.id)]);
+  const candidates = rankAdjacentCells(cellId, isCellMastered);
+
+  for (const candidate of candidates) {
+    if (picks.length >= count) break;
+    const morePicks = await selectProblemsForCell(
+      candidate.cell, count - picks.length, availableProblems, localUsedIds, settingsMaxDifficulty
+    );
+    morePicks.forEach((p) => localUsedIds.add(p.id));
+    picks.push(...morePicks);
+  }
+
+  return picks;
 }
 
 function splitCountAcrossCells(count, numActiveCells) {
