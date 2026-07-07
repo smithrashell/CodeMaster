@@ -43,10 +43,6 @@ export {
 import {
   loadProblemSelectionContext,
   logProblemSelectionStart,
-  calculateTagDifficultyAllowances,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems
 } from "./problemSelectionHelpers.js";
 
 const openDB = () => dbHelper.openDB();
@@ -431,6 +427,12 @@ export async function fetchAdditionalProblems(
   logger.info("fetchAdditionalProblems called with isOnboarding:", isOnboarding);
 
   try {
+    // loadProblemSelectionContext is still used purely for its
+    // availableProblems computation (attempted-exclusion + difficulty-cap
+    // filtering) -- the tag/ladder scoring it also prepares
+    // (enhancedFocusTags, ladders, tagRelationshipsRaw) is no longer
+    // consulted here. Cell-based selection (and its own adjacent-cell
+    // fallback, see cellProblemSelection.js) is the only source.
     const context = await loadProblemSelectionContext(currentDifficultyCap, fetchAllProblems);
     logProblemSelectionStart(numNewProblems, context);
 
@@ -439,37 +441,8 @@ export async function fetchAdditionalProblems(
     const selectedProblems = await selectProblemsFromActiveCells(
       numNewProblems, cellAvailableProblems, settings?.maxDifficulty
     );
-    const cellSelectedCount = selectedProblems.length;
-    const usedProblemIds = new Set([...excludeIds, ...selectedProblems.map((p) => p.id)]);
 
-    const remainingAfterCells = numNewProblems - selectedProblems.length;
-    if (remainingAfterCells > 0) {
-      logger.info(
-        `Cell-based selection found ${cellSelectedCount}/${numNewProblems}; falling back to tag/ladder pipeline for the rest`
-      );
-
-      const tagDifficultyAllowances = calculateTagDifficultyAllowances(
-        context.enhancedFocusTags, context.masteryData, context.tagRelationshipsRaw
-      );
-
-      const fallbackResult = await selectPrimaryAndExpansionProblems(
-        remainingAfterCells, context, tagDifficultyAllowances, currentDifficultyCap, usedProblemIds
-      );
-      selectedProblems.push(...fallbackResult.selectedProblems);
-      fallbackResult.usedProblemIds.forEach((id) => usedProblemIds.add(id));
-
-      await expandWithRemainingFocusTags({
-        numNewProblems, selectedProblems, usedProblemIds, context, currentDifficultyCap
-      });
-
-      fillRemainingWithRandomProblems(
-        numNewProblems, selectedProblems, usedProblemIds, context.availableProblems
-      );
-    }
-
-    logger.info(
-      `Final selection: ${selectedProblems.length} problems (${cellSelectedCount} from active cells, ${selectedProblems.length - cellSelectedCount} from fallback)`
-    );
+    logger.info(`Final selection: ${selectedProblems.length}/${numNewProblems} problems from active cells`);
     return selectedProblems;
   } catch (error) {
     logger.error("Error in fetchAdditionalProblems:", error);

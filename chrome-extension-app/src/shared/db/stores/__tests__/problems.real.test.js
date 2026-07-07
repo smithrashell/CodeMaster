@@ -89,12 +89,7 @@ import { selectProblemsFromActiveCells } from '../cellProblemSelection.js';
 import { StorageService } from '../../../services/storage/storageService.js';
 import { AttemptsService } from '../../../services/attempts/attemptsService.js';
 import { SessionService } from '../../../services/session/sessionService.js';
-import {
-  loadProblemSelectionContext,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems,
-} from '../problemSelectionHelpers.js';
+import { loadProblemSelectionContext } from '../problemSelectionHelpers.js';
 
 import {
   updateProblemsWithRatings,
@@ -858,19 +853,16 @@ describe('fixCorruptedDifficultyFields', () => {
 // =========================================================================
 
 describe('fetchAdditionalProblems', () => {
-  it('returns selected problems from the selection pipeline', async () => {
-    const mockProblems = [
+  it('returns problems from cell-based selection', async () => {
+    const cellProblems = [
       { id: 1, title: 'p1' },
       { id: 2, title: 'p2' },
     ];
-
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: mockProblems,
-      usedProblemIds: new Set([1, 2]),
-    });
+    selectProblemsFromActiveCells.mockResolvedValueOnce(cellProblems);
 
     const result = await fetchAdditionalProblems(5, new Set(), [], []);
-    expect(result).toHaveLength(2);
+
+    expect(result).toEqual(cellProblems);
     expect(loadProblemSelectionContext).toHaveBeenCalled();
   });
 
@@ -881,12 +873,7 @@ describe('fetchAdditionalProblems', () => {
     expect(result).toEqual([]);
   });
 
-  it('passes options through to the selection pipeline', async () => {
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [],
-      usedProblemIds: new Set(),
-    });
-
+  it('passes options through to loadProblemSelectionContext', async () => {
     await fetchAdditionalProblems(3, new Set(), [], [], {
       currentDifficultyCap: 'Medium',
       isOnboarding: true,
@@ -895,72 +882,35 @@ describe('fetchAdditionalProblems', () => {
     expect(loadProblemSelectionContext).toHaveBeenCalledWith('Medium', expect.any(Function));
   });
 
-  it('calls expandWithRemainingFocusTags and fillRemainingWithRandomProblems', async () => {
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [],
-      usedProblemIds: new Set(),
-    });
-
-    await fetchAdditionalProblems(5);
-
-    expect(expandWithRemainingFocusTags).toHaveBeenCalled();
-    expect(fillRemainingWithRandomProblems).toHaveBeenCalled();
-  });
-
-  it('uses cell-based selection as the primary source, passing settings.maxDifficulty through', async () => {
-    const cellProblems = [{ id: 10, title: 'cell-p1' }, { id: 11, title: 'cell-p2' }];
-    selectProblemsFromActiveCells.mockResolvedValueOnce(cellProblems);
+  it('passes settings.maxDifficulty through to cell-based selection', async () => {
     StorageService.getSettings.mockResolvedValueOnce({ maxDifficulty: 'Medium' });
 
-    const result = await fetchAdditionalProblems(2, new Set());
+    await fetchAdditionalProblems(2, new Set());
 
-    expect(result).toEqual(cellProblems);
     expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'Medium');
   });
 
-  it('does not fall back to the tag/ladder pipeline when cell-based selection fully satisfies the count', async () => {
-    selectProblemsFromActiveCells.mockResolvedValueOnce([
-      { id: 20, title: 'cell-p1' },
-      { id: 21, title: 'cell-p2' },
-    ]);
-
-    const result = await fetchAdditionalProblems(2, new Set());
-
-    expect(result).toHaveLength(2);
-    expect(selectPrimaryAndExpansionProblems).not.toHaveBeenCalled();
-    expect(expandWithRemainingFocusTags).not.toHaveBeenCalled();
-    expect(fillRemainingWithRandomProblems).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the tag/ladder pipeline only for the gap cell-based selection could not fill', async () => {
-    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 30, title: 'cell-p1' }]);
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [{ id: 40, title: 'fallback-p1' }, { id: 41, title: 'fallback-p2' }],
-      usedProblemIds: new Set([30, 40, 41]),
-    });
-
-    const result = await fetchAdditionalProblems(3, new Set());
-
-    // 1 from cells + 2 from fallback = 3, and the fallback was only asked for the gap (2), not the full count (3)
-    expect(result).toHaveLength(3);
-    // Assert the count arg directly rather than the whole call (the usedProblemIds
-    // Set argument is mutated by production code after this call, so a
-    // toHaveBeenCalledWith Set match would reflect its later, not call-time, contents).
-    expect(selectPrimaryAndExpansionProblems.mock.calls[0][0]).toBe(2);
-  });
-
-  it('excludes already-used problem ids from the fallback pipeline\'s exclusion set', async () => {
-    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 50, title: 'cell-p1' }]);
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [],
-      usedProblemIds: new Set(),
+  it('excludes already-used problem ids from the pool passed to cell-based selection', async () => {
+    loadProblemSelectionContext.mockResolvedValueOnce({
+      enhancedFocusTags: [],
+      masteryData: {},
+      tagRelationshipsRaw: [],
+      availableProblems: [{ id: 99 }, { id: 100 }],
     });
 
     await fetchAdditionalProblems(2, new Set([99]));
 
-    const excludeSetPassed = selectPrimaryAndExpansionProblems.mock.calls[0][4];
-    expect(excludeSetPassed.has(99)).toBe(true); // original excludeIds preserved
-    expect(excludeSetPassed.has(50)).toBe(true); // cell-selected id also excluded from fallback
+    const poolPassed = selectProblemsFromActiveCells.mock.calls[0][1];
+    expect(poolPassed.some((p) => p.id === 99)).toBe(false);
+    expect(poolPassed.some((p) => p.id === 100)).toBe(true);
+  });
+
+  it('returns fewer than requested when cell-based selection cannot fill the count (no tag/ladder or random fallback)', async () => {
+    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 1, title: 'p1' }]);
+
+    const result = await fetchAdditionalProblems(5, new Set());
+
+    expect(result).toHaveLength(1);
   });
 });
 
