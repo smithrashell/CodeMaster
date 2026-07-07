@@ -2,6 +2,7 @@ import { initializePatternLaddersForOnboarding } from "../problem/problemladderS
 import { buildTagRelationships } from "../../db/stores/tag_relationships.js";
 import { insertStandardProblems } from "../../db/stores/standard_problems.js";
 import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
+import { calculateTagMastery } from "../../db/stores/tag_mastery.js";
 import { insertStrategyData } from "../../db/stores/strategy_data.js";
 import { buildProblemRelationships } from "./relationshipService.js";
 import { StorageService } from "../storage/storageService.js";
@@ -55,8 +56,12 @@ export async function onboardUserIfNeeded() {
     const needsClassificationRefresh =
       standardProblems.length > 0 &&
       standardProblems.some((p) => p.primary_ds === undefined);
+    // Existing tag_mastery records from before the node-mastery migration lack
+    // node_type entirely. Vacuously false on an empty store, so fresh installs
+    // (which build mastery organically per-attempt) never trigger this.
+    const needsMasteryBackfill = tagMastery.some((r) => r.node_type === undefined);
 
-    if (!isMissingStandardData && !isMissingUserData && !needsClassificationRefresh) {
+    if (!isMissingStandardData && !isMissingUserData && !needsClassificationRefresh && !needsMasteryBackfill) {
       logger.info("✅ Onboarding skipped — all data present.");
       return { success: true, message: "All data present" };
     }
@@ -64,6 +69,11 @@ export async function onboardUserIfNeeded() {
     if (needsClassificationRefresh && !isMissingStandardData) {
       logger.info("🔄 Refreshing standard problems with DS×Technique classification...");
       await seedStandardProblems();
+    }
+
+    if (needsMasteryBackfill) {
+      logger.info("🔄 Backfilling node mastery from attempt history...");
+      await calculateTagMastery();
     }
 
     if (isMissingStandardData) {

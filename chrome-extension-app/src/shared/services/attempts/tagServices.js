@@ -12,6 +12,7 @@ import {
   checkFocusAreasGraduation as checkFocusAreasGraduationHelper,
   graduateFocusAreas as graduateFocusAreasHelper,
 } from "./tagServicesHelpers.js";
+import { getAllNodeIds } from "../../constants/masteryNodes.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -173,11 +174,20 @@ async function getCurrentTier() {
     const tierRequest = relationshipsStore
       .index("by_classification")
       .getAll(tier);
-    const tierTags = await new Promise((resolve, reject) => {
+    const tierTagsRaw = await new Promise((resolve, reject) => {
       tierRequest.onsuccess = () =>
         resolve(tierRequest.result.map((t) => t.id));
       tierRequest.onerror = () => reject(tierRequest.error);
     });
+
+    // Only DS/technique nodes can ever be `mastered` under the node-mastery
+    // model (see tag_mastery.js) -- scoping tier progression to that
+    // intersection keeps the 80% mastery threshold reachable. Without this,
+    // any tier-1 tag lacking a node (e.g. legacy/noise tags still present in
+    // tag_relationships) would count toward tierTags.length but could never
+    // contribute to masteredTags, permanently inflating the threshold.
+    const nodeIdSet = new Set(getAllNodeIds());
+    const tierTags = tierTagsRaw.filter((tag) => nodeIdSet.has(tag));
 
     // Use actual 'mastered' field from database which considers both success rate AND min_attempts_required
     const masteredTags = masteryData

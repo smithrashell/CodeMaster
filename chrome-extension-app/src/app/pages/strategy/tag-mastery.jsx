@@ -53,7 +53,8 @@ export function TagMastery() {
     if (backfillRan.current || !appState?.masteryData) return;
     const needsBackfill = appState.masteryData.some(
       t => !Array.isArray(t.attempted_problem_ids) ||
-           (Array.isArray(t.recent_results) && t.recent_results.length > 0 && t.total_attempts === 0)
+           (Array.isArray(t.recent_results) && t.recent_results.length > 0 && t.total_attempts === 0) ||
+           !t.node_type
     );
     if (!needsBackfill) return;
     backfillRan.current = true;
