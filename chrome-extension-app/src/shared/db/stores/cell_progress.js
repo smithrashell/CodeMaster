@@ -1,5 +1,7 @@
 import { dbHelper } from "../index.js";
 import { CELL_DIFFICULTY_WINDOW_SIZE } from "../../utils/leitner/Utils.js";
+import { getProblemClassification, isCreditable } from "../../constants/masteryNodes.js";
+import { getCellProblemCounts } from "../../constants/cellStats.js";
 
 /**
  * cell_progress — DS×Technique cell-scoped traversal state (current
@@ -296,4 +298,94 @@ export async function getAllCellProgress() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+/**
+ * Rebuilds cell_progress state from full attempt history by REPLAYING each
+ * attempt, in the order it really happened, through the exact same
+ * incremental functions used live (updateCellProgressForAttempt +
+ * evaluateDifficultyStep) — not a retroactive guess. This reconstructs
+ * current_difficulty/recent_results/consecutive_fails/probe_difficulty
+ * exactly as if the stepping logic had been running the whole time,
+ * including probes correctly resolving against the next real historical
+ * attempt in that cell.
+ *
+ * Mirrors calculateTagMastery's replay-from-attempts pattern in
+ * tag_mastery.js, at cell granularity instead of node granularity.
+ * @param {IDBDatabase} db
+ * @param {string} [settingsMaxDifficulty] - current settings.maxDifficulty, applied throughout the replay
+ * @returns {Promise<Map<string, Object>>} cell id -> rebuilt cell_progress record
+ */
+export async function buildCellProgressFromAttempts(db, settingsMaxDifficulty) {
+  const allAttempts = await new Promise((resolve, reject) => {
+    const tx = db.transaction("attempts", "readonly");
+    const store = tx.objectStore("attempts");
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+  const sortedAttempts = allAttempts
+    .filter((a) => a.attempt_date)
+    .sort((a, b) => new Date(a.attempt_date) - new Date(b.attempt_date));
+
+  const cellProgressByCell = new Map();
+
+  for (const attempt of sortedAttempts) {
+    const classification = getProblemClassification({
+      leetcode_id: attempt.leetcode_id,
+      problem_id: attempt.problem_id
+    });
+    if (!isCreditable(classification)) continue;
+
+    const problemId = attempt.leetcode_id || attempt.problem_id;
+    const attemptDate = attempt.attempt_date instanceof Date
+      ? attempt.attempt_date.toISOString()
+      : attempt.attempt_date;
+    const { cell, primary_ds: primaryDs, primary_technique: primaryTechnique } = classification;
+    const problemCounts = getCellProblemCounts(cell);
+
+    let cellProgress = cellProgressByCell.get(cell);
+    if (!cellProgress) {
+      cellProgress = initializeCellProgress(cell, primaryDs, primaryTechnique, problemCounts);
+      cellProgressByCell.set(cell, cellProgress);
+    }
+
+    updateCellProgressForAttempt(cellProgress, problemId, attempt.success, attemptDate);
+    evaluateDifficultyStep(cellProgress, attempt.success, problemCounts, settingsMaxDifficulty);
+  }
+
+  return cellProgressByCell;
+}
+
+/**
+ * Rebuilds every cell_progress record from attempt history and writes them.
+ * Used both as a user-triggered recompute and as the one-time migration
+ * backfill for existing users who have attempt history but predate this
+ * store's existence (see onboardingService.js's needsCellProgressBackfill).
+ * @param {string} [settingsMaxDifficulty]
+ * @returns {Promise<void>}
+ */
+export async function calculateCellProgress(settingsMaxDifficulty) {
+  try {
+    const db = await openDB();
+    const cellProgressByCell = await buildCellProgressFromAttempts(db, settingsMaxDifficulty);
+
+    const transaction = db.transaction(["cell_progress"], "readwrite");
+    const store = transaction.objectStore("cell_progress");
+
+    for (const record of cellProgressByCell.values()) {
+      await saveCellProgressRecord(store, record);
+    }
+
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(new Error("Transaction aborted"));
+    });
+
+    console.log(`✅ Cell progress backfilled for ${cellProgressByCell.size} cells`);
+  } catch (error) {
+    console.error("❌ Error calculating cell progress:", error);
+  }
 }

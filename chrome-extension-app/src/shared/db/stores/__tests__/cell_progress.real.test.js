@@ -10,7 +10,16 @@ jest.mock('../../index.js', () => ({
   dbHelper: { openDB: jest.fn() },
 }));
 
+// Only buildCellProgressFromAttempts/calculateCellProgress touch this --
+// mocked so replay tests can use synthetic classifications while cellStats.js
+// (unmocked below) still supplies real problemCounts/difficulty data.
+jest.mock('../../../constants/masteryNodes.js', () => ({
+  getProblemClassification: jest.fn(),
+  isCreditable: jest.fn(),
+}));
+
 import { dbHelper } from '../../index.js';
+import { getProblemClassification, isCreditable } from '../../../constants/masteryNodes.js';
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
 import {
   initializeCellProgress,
@@ -23,6 +32,8 @@ import {
   normalizeMaxDifficulty,
   getCellProgress,
   getAllCellProgress,
+  buildCellProgressFromAttempts,
+  calculateCellProgress,
 } from '../cell_progress.js';
 
 let testDb;
@@ -448,6 +459,133 @@ describe('getAllCellProgress', () => {
   it('returns an empty array when the store is empty', async () => {
     const result = await getAllCellProgress();
     expect(result).toEqual([]);
+  });
+});
+
+describe('buildCellProgressFromAttempts / calculateCellProgress', () => {
+  function mockClassificationsById(classificationsByProblemId) {
+    getProblemClassification.mockImplementation((problem) => {
+      const id = problem.leetcode_id || problem.id || problem.problem_id;
+      return classificationsByProblemId[id] || null;
+    });
+    isCreditable.mockImplementation((cls) => !!cls && cls.cell_status !== 'fallback');
+  }
+
+  it('replays attempts in chronological order regardless of DB insertion order', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+    });
+    // Seeded out of chronological order -- the store insertion order must not matter.
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a2', problem_id: 1, success: true, attempt_date: '2026-01-02T00:00:00.000Z', time_spent: 100 },
+      { id: 'a1', problem_id: 1, success: false, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+    const record = cellProgressByCell.get('array::two pointers');
+
+    expect(record.total_attempts).toBe(2);
+    expect(record.successful_attempts).toBe(1);
+    // Correct chronological order means the LAST attempt replayed is the
+    // success (2026-01-02) -- if order were reversed, recent_results would
+    // read [true, false] instead of [false, true].
+    expect(record.recent_results).toEqual([false, true]);
+    expect(record.last_active_at).toBe('2026-01-02T00:00:00.000Z');
+  });
+
+  it('starts an all-Hard cell at "hard" during replay (real pattern_stats.json data)', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::monotonic queue', primary_ds: 'array', primary_technique: 'monotonic queue' },
+    });
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+
+    expect(cellProgressByCell.get('array::monotonic queue').current_difficulty).toBe('hard');
+  });
+
+  it('resolves a pending probe against the next real historical attempt in that cell', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+    });
+    // 3 consecutive fails at easy trigger a probe (to a lower tier, but
+    // array::two pointers has no tier below easy, so the probe collapses to
+    // a floor reset instead of a real step-down -- either way, the 4th
+    // attempt (a success) must be replayed AFTER the fail streak, proving
+    // ordering-sensitive state carries correctly across the whole replay).
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: false, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+      { id: 'a2', problem_id: 1, success: false, attempt_date: '2026-01-02T00:00:00.000Z', time_spent: 100 },
+      { id: 'a3', problem_id: 1, success: false, attempt_date: '2026-01-03T00:00:00.000Z', time_spent: 100 },
+      { id: 'a4', problem_id: 1, success: true, attempt_date: '2026-01-04T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+    const record = cellProgressByCell.get('array::two pointers');
+
+    expect(record.total_attempts).toBe(4);
+    expect(record.consecutive_fails).toBe(0); // the trailing success reset it
+  });
+
+  it('skips attempts that resolve to no classification or a fallback cell', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+      2: { cell: 'unknown::unknown', cell_status: 'fallback' },
+    });
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+      { id: 'a2', problem_id: 2, success: true, attempt_date: '2026-01-02T00:00:00.000Z', time_spent: 100 },
+      { id: 'a3', problem_id: 999, success: true, attempt_date: '2026-01-03T00:00:00.000Z', time_spent: 100 }, // no classification at all
+    ]);
+
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+
+    expect(cellProgressByCell.size).toBe(1);
+    expect(cellProgressByCell.has('array::two pointers')).toBe(true);
+  });
+
+  it('returns an empty map when there are no attempts', async () => {
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+    expect(cellProgressByCell.size).toBe(0);
+  });
+
+  it('builds separate records per distinct cell', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+      2: { cell: 'graph::depth-first search', primary_ds: 'graph', primary_technique: 'depth-first search' },
+    });
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+      { id: 'a2', problem_id: 2, success: false, attempt_date: '2026-01-02T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
+
+    expect(cellProgressByCell.size).toBe(2);
+    expect(cellProgressByCell.get('array::two pointers').successful_attempts).toBe(1);
+    expect(cellProgressByCell.get('graph::depth-first search').successful_attempts).toBe(0);
+  });
+
+  it('calculateCellProgress writes the rebuilt records to the real store', async () => {
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+    });
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    await calculateCellProgress();
+
+    const stored = await readAll(testDb.db, 'cell_progress');
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ cell: 'array::two pointers', total_attempts: 1, successful_attempts: 1 });
+  });
+
+  it('calculateCellProgress does not throw when there are no attempts (fresh user, harmless no-op)', async () => {
+    await expect(calculateCellProgress()).resolves.toBeUndefined();
+    expect(await readAll(testDb.db, 'cell_progress')).toEqual([]);
   });
 });
 
