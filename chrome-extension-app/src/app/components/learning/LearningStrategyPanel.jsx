@@ -30,6 +30,22 @@ const GateRow = ({ label, passed, current, required }) => (
   </Group>
 );
 
+// Breadth gate only applies to DS/technique nodes (node_type set on tagMeta
+// once a tag is part of the DS×Technique taxonomy) -- non-node tags don't
+// track a touched-counterpart set, so no row is returned for them.
+const buildBreadthGate = (meta, tagData) => {
+  if (!meta?.breadth_gate) return null;
+  const touchedField = meta.node_type === 'ds' ? 'techniques_touched' : 'ds_touched';
+  const touchedCount = tagData?.[touchedField]?.length ?? 0;
+  const breadthRequired = meta.breadth_gate.minRequired ?? 2;
+  return {
+    label: meta.node_type === 'ds' ? 'Technique Breadth' : 'DS Breadth',
+    passed: touchedCount >= breadthRequired,
+    current: touchedCount,
+    required: breadthRequired
+  };
+};
+
 const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect }) => {
   const tagData = pathData.find(t => t.tag === selectedTag);
   const meta = flowData?.tagMeta?.[selectedTag];
@@ -43,7 +59,7 @@ const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect })
   const threshold = meta?.mastery_threshold ?? 0.80;
   const thresholdPct = Math.round(threshold * 100);
   const uniqueProblems = tagData?.attempted_problem_ids?.length ?? 0;
-  const minUnique = Math.ceil(minAttempts * 0.7);
+  const minUnique = meta?.min_unique_required ?? Math.ceil(minAttempts * 0.7);
   const recentResults = tagData?.recent_results;
   const accuracy = Array.isArray(recentResults) && recentResults.length > 0
     ? Math.round((recentResults.filter(Boolean).length / recentResults.length) * 100)
@@ -51,7 +67,8 @@ const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect })
   const ladder = meta?.ladderCoverage || { attempted: 0, total: 0, percentage: 0 };
   const ladderPct = Math.round(ladder.percentage * 100);
   const ladderCompleted = ladder.total > 0 && uniqueProblems >= ladder.total;
-  const ladderPassed = ladderPct >= 70 || ladderCompleted;
+  // No pattern ladder for this node -> gate passes vacuously (matches evaluateMasteryGates)
+  const ladderPassed = ladder.total === 0 || ladderPct >= 70 || ladderCompleted;
 
   const gates = [
     { label: 'Volume', passed: totalAttempts >= minAttempts, current: totalAttempts, required: minAttempts },
@@ -59,6 +76,10 @@ const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect })
     { label: 'Accuracy', passed: accuracy >= thresholdPct, current: `${accuracy}%`, required: `${thresholdPct}%` },
     { label: 'Ladder Progress', passed: ladderPassed, current: `${ladder.attempted}/${ladder.total}`, required: '70%' }
   ];
+
+  const breadthGate = buildBreadthGate(meta, tagData);
+  if (breadthGate) gates.push(breadthGate);
+
   const passedCount = gates.filter(g => g.passed).length;
 
   const dist = meta?.difficulty_distribution || {};
@@ -77,8 +98,8 @@ const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect })
       <Card p="sm" withBorder radius="md" style={{ backgroundColor: 'var(--cm-card-bg)' }}>
         <Group justify="space-between" mb={6}>
           <Text size="xs" c="dimmed">Mastery Gates</Text>
-          <Badge size="xs" variant="light" color={passedCount === 4 ? 'green' : 'blue'}>
-            {passedCount}/4
+          <Badge size="xs" variant="light" color={passedCount === gates.length ? 'green' : 'blue'}>
+            {passedCount}/{gates.length}
           </Badge>
         </Group>
         {gates.map(g => <GateRow key={g.label} {...g} />)}
