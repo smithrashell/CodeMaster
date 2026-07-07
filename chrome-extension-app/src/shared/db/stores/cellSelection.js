@@ -86,14 +86,15 @@ async function pickResumeCellFromHistory() {
 /**
  * Builds the shouldMove/isCellMastered closures (and a cell-keyed progress
  * map) that advanceActiveCells and selectResumeCell need, from real
- * cell_progress + tag_mastery records. Shared by pickResumeCellFromHistory
- * and advanceActiveCellsAfterAttempt so the DS/technique node lookup logic
- * lives in exactly one place.
+ * cell_progress + tag_mastery records. Shared by pickResumeCellFromHistory,
+ * advanceActiveCellsAfterAttempt, and cellProblemSelection.js's
+ * adjacent-cell fallback ranking, so the DS/technique node lookup logic
+ * lives in exactly one place. Exported for that last case.
  * @param {Object[]} cellProgressRecords
  * @param {Object[]} masteryRecords
  * @returns {{shouldMove:(cellId:string)=>boolean, isCellMastered:(cellId:string)=>boolean, cellProgressByCell:Map<string,Object>}}
  */
-function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
+export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
   const masteryByNode = new Map(masteryRecords.map((m) => [m.tag, m]));
   const cellProgressByCell = new Map(cellProgressRecords.map((r) => [r.cell, r]));
 
