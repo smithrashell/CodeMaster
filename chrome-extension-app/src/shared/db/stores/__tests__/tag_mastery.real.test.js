@@ -268,6 +268,22 @@ describe('updateTagMasteryForAttempt', () => {
     expect(cells).toEqual(['array::two pointers', 'graph::depth-first search']);
   });
 
+  it('initializes a Hard-only cell at "hard", not the naive "easy" default (real pattern_stats.json data)', async () => {
+    // array::monotonic queue is genuinely {easy:0, medium:0, hard:3} in the
+    // real bundled taxonomy — this is the exact scenario the cellStats.js
+    // wiring exists to get right (see cell_progress.js's initializeCellProgress).
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'monotonic queue' })
+    );
+    await seedStore(testDb.db, 'pattern_ladders', []);
+
+    await updateTagMasteryForAttempt({ title: 'Sliding Window Maximum', leetcode_id: 239 }, { success: true });
+
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    const cellRecord = cellRecords.find(c => c.cell === 'array::monotonic queue');
+    expect(cellRecord.current_difficulty).toBe('hard');
+  });
+
   it('sets mastered=true when all mastery gates including breadth are satisfied', async () => {
     getNodeConfig.mockReturnValue(makeNodeConfig({ breadthGate: { minRequired: 1 } }));
     await seedStore(testDb.db, 'tag_mastery', [

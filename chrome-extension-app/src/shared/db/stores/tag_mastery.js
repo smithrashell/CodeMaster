@@ -14,6 +14,7 @@ import {
   saveCellProgressRecord,
   updateCellProgressForAttempt
 } from "./cell_progress.js";
+import { getCellProblemCounts } from "../../constants/cellStats.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -166,10 +167,25 @@ async function updateTagMasteryRecords(db, nodes, context) {
 
 async function updateCellProgressForContext(cellProgressStore, context) {
   const existing = await getCellProgressRecord(cellProgressStore, context.cell);
-  const cellProgress = existing || initializeCellProgress(context.cell, context.primaryDs, context.primaryTechnique);
+  // A brand-new cell must start at the lowest difficulty it actually has
+  // problems for, not a hardcoded "easy" — some cells (e.g. array::monotonic
+  // queue) have zero Easy/Medium problems. getCellProblemCounts is a pure
+  // in-memory lookup (pattern_stats.json is already fully bundled), so this
+  // costs nothing extra per attempt.
+  const cellProgress = existing || initializeCellProgress(
+    context.cell,
+    context.primaryDs,
+    context.primaryTechnique,
+    getCellProblemCounts(context.cell)
+  );
 
   const problemId = context.problem.leetcode_id || context.problem.id || context.problem.problem_id;
   updateCellProgressForAttempt(cellProgress, problemId, context.isSuccess, context.attemptDate);
+
+  // NOTE: difficulty-stepping (evaluateDifficultyStep) is deliberately not
+  // called here yet -- it also needs settings.maxDifficulty threaded through
+  // from the caller (attemptsService.js has no settings dependency today),
+  // which is a separate wiring decision, not implied by this lookup module.
 
   await saveCellProgressRecord(cellProgressStore, cellProgress);
 }
