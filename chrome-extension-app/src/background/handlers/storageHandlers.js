@@ -4,7 +4,13 @@
  */
 
 import { StorageService } from "../../shared/services/storage/storageService.js";
-import { backupIndexedDB, getBackupFile } from "../../shared/db/migrations/backupDB.js";
+import {
+  backupIndexedDB,
+  getBackupFile,
+  createDownloadableBackup,
+  getBackupableStoreNames,
+  restoreIndexedDB,
+} from "../../shared/db/migrations/backupDB.js";
 import { getWelcomeBackStrategy, createDiagnosticSession, processDiagnosticResults, createAdaptiveRecalibrationSession, processAdaptiveSessionCompletion } from "../../shared/services/schedule/recalibrationService.js";
 import { adaptiveLimitsService } from "../../shared/services/attempts/adaptiveLimitsService.js";
 
@@ -34,6 +40,39 @@ export const storageHandlers = {
         console.error("Error getting backup file:", error);
         sendResponse({ error: error.message });
       });
+    return true;
+  },
+
+  getBackupableStoreNames: (_request, _dependencies, sendResponse, finishRequest) => {
+    getBackupableStoreNames()
+      .then((storeNames) => sendResponse({ status: "success", storeNames }))
+      .catch((error) => {
+        console.error("Error listing backupable stores:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
+    return true;
+  },
+
+  createSelectiveBackup: (request, _dependencies, sendResponse, finishRequest) => {
+    createDownloadableBackup(request.storeNames)
+      .then((backup) => sendResponse({ status: "success", backup }))
+      .catch((error) => {
+        console.error("Error creating selective backup:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
+    return true;
+  },
+
+  restoreFromBackupFile: (request, _dependencies, sendResponse, finishRequest) => {
+    restoreIndexedDB(request.backupData, request.storeNames)
+      .then((result) => sendResponse({ status: "success", ...result }))
+      .catch((error) => {
+        console.error("Error restoring from backup:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
     return true;
   },
 

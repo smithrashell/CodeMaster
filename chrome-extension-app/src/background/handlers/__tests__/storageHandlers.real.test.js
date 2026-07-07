@@ -24,6 +24,9 @@ jest.mock('../../../shared/services/storage/storageService.js', () => ({
 jest.mock('../../../shared/db/migrations/backupDB.js', () => ({
   backupIndexedDB: jest.fn(),
   getBackupFile: jest.fn(),
+  createDownloadableBackup: jest.fn(),
+  getBackupableStoreNames: jest.fn(),
+  restoreIndexedDB: jest.fn(),
 }));
 
 jest.mock('../../../shared/services/schedule/recalibrationService.js', () => ({
@@ -46,7 +49,13 @@ jest.mock('../../../shared/services/attempts/adaptiveLimitsService.js', () => ({
 import { storageHandlers } from '../storageHandlers.js';
 
 import { StorageService } from '../../../shared/services/storage/storageService.js';
-import { backupIndexedDB, getBackupFile } from '../../../shared/db/migrations/backupDB.js';
+import {
+  backupIndexedDB,
+  getBackupFile,
+  createDownloadableBackup,
+  getBackupableStoreNames,
+  restoreIndexedDB,
+} from '../../../shared/db/migrations/backupDB.js';
 import {
   getWelcomeBackStrategy,
   createDiagnosticSession,
@@ -120,6 +129,93 @@ describe('storageHandlers', () => {
       await flush();
 
       expect(sendResponse).toHaveBeenCalledWith({ error: 'read fail' });
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // getBackupableStoreNames
+  // -----------------------------------------------------------------------
+  describe('getBackupableStoreNames', () => {
+    it('returns the store name list on success', async () => {
+      getBackupableStoreNames.mockResolvedValue(['problems', 'sessions']);
+
+      const sendResponse = sr();
+      const finishRequest = fr();
+      storageHandlers.getBackupableStoreNames({}, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', storeNames: ['problems', 'sessions'] });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+
+    it('returns an error status on failure', async () => {
+      getBackupableStoreNames.mockRejectedValue(new Error('list fail'));
+
+      const sendResponse = sr();
+      storageHandlers.getBackupableStoreNames({}, noDeps, sendResponse, fr());
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'error', message: 'list fail' });
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // createSelectiveBackup
+  // -----------------------------------------------------------------------
+  describe('createSelectiveBackup', () => {
+    it('passes storeNames through and returns the backup on success', async () => {
+      const backup = { stores: { problems: { data: [] } } };
+      createDownloadableBackup.mockResolvedValue(backup);
+
+      const sendResponse = sr();
+      const finishRequest = fr();
+      storageHandlers.createSelectiveBackup({ storeNames: ['problems'] }, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(createDownloadableBackup).toHaveBeenCalledWith(['problems']);
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', backup });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+
+    it('returns an error status on failure', async () => {
+      createDownloadableBackup.mockRejectedValue(new Error('backup fail'));
+
+      const sendResponse = sr();
+      storageHandlers.createSelectiveBackup({ storeNames: [] }, noDeps, sendResponse, fr());
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'error', message: 'backup fail' });
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // restoreFromBackupFile
+  // -----------------------------------------------------------------------
+  describe('restoreFromBackupFile', () => {
+    it('passes backupData and storeNames through and returns the result on success', async () => {
+      restoreIndexedDB.mockResolvedValue({ restored: ['problems'] });
+      const backupData = { stores: { problems: { data: [] } } };
+
+      const sendResponse = sr();
+      const finishRequest = fr();
+      storageHandlers.restoreFromBackupFile(
+        { backupData, storeNames: ['problems'] }, noDeps, sendResponse, finishRequest
+      );
+      await flush();
+
+      expect(restoreIndexedDB).toHaveBeenCalledWith(backupData, ['problems']);
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', restored: ['problems'] });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+
+    it('returns an error status on failure', async () => {
+      restoreIndexedDB.mockRejectedValue(new Error('restore fail'));
+
+      const sendResponse = sr();
+      storageHandlers.restoreFromBackupFile({ backupData: {} }, noDeps, sendResponse, fr());
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ status: 'error', message: 'restore fail' });
     });
   });
 
