@@ -2,6 +2,7 @@ import { dbHelper } from "../index.js";
 import { getAllStandardProblems } from "./standard_problems.js";
 import { MASTERY_WINDOW_SIZE } from "../../utils/leitner/Utils.js";
 import { evaluateMasteryGates } from "./tagMasteryGateHelpers.js";
+import { getProblemClassification, isCreditable, getNodeConfig } from "../../constants/masteryNodes.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -77,62 +78,54 @@ async function writeMasteryToDatabase(tagMasteryStore, record) {
   });
 }
 
-// Incremental tag mastery update for a single attempt
+// Incremental node mastery update for a single attempt.
+// Credits exactly the problem's primary_ds node and primary_technique node
+// (not every LC tag) — see docs/traversal-algorithm-spec.md.
 export async function updateTagMasteryForAttempt(problem, attempt) {
   try {
     const db = await openDB();
-    const { tags, isSuccess, attemptDate } = prepareAttemptData(problem, attempt);
+    const { nodes, isSuccess, attemptDate } = prepareAttemptData(problem, attempt);
 
-    if (tags.length === 0) {
-      console.warn(`⚠️ No valid tags found for problem "${problem.title}", skipping tag mastery update`);
+    if (nodes.length === 0) {
+      console.warn(`⚠️ Problem "${problem.title}" is unclassified or has no DS×Technique cell, skipping mastery credit`);
       return;
     }
 
-    const tagRelationships = await fetchTagRelationships(db, tags);
-    const context = { problem, isSuccess, attemptDate, tagRelationships };
-    await updateTagMasteryRecords(db, tags, context);
+    const context = { problem, isSuccess, attemptDate };
+    await updateTagMasteryRecords(db, nodes, context);
 
-    console.log("✅ Tag mastery updated for attempt");
+    console.log("✅ Node mastery updated for attempt");
   } catch (error) {
-    console.error("❌ Error updating tag mastery for attempt:", error);
+    console.error("❌ Error updating node mastery for attempt:", error);
     throw error;
   }
 }
 
 function prepareAttemptData(problem, attempt) {
-  const tags = (problem.tags || [])
-    .filter(tag => tag && typeof tag === 'string' && tag.trim().length > 0)
-    .map(normalizeTag);
   const isSuccess = attempt.success;
   const attemptDate = new Date().toISOString();
+  const classification = getProblemClassification(problem);
 
-  console.log(`🧠 Updating tag mastery for attempt on problem "${problem.title}":`, {
-    originalTags: problem.tags,
-    filteredTags: tags,
+  if (!isCreditable(classification)) {
+    return { nodes: [], isSuccess, attemptDate };
+  }
+
+  // Each attempt credits both axes of its cell: the DS node's touched-techniques
+  // set records the technique as its counterpart, and vice versa — this is the
+  // breadth signal the mastery gates check (see evaluateMasteryGates).
+  const nodes = [
+    { id: classification.primary_ds, node_type: "ds", counterpart: classification.primary_technique },
+    { id: classification.primary_technique, node_type: "technique", counterpart: classification.primary_ds }
+  ];
+
+  console.log(`🧠 Updating node mastery for attempt on problem "${problem.title}":`, {
+    cell: classification.cell,
+    nodes: nodes.map(n => n.id),
     success: isSuccess,
     problemId: problem.leetcode_id || problem.id
   });
 
-  return { tags, isSuccess, attemptDate };
-}
-
-async function fetchTagRelationships(db, tags) {
-  const tagRelationships = {};
-  const tagRelTx = db.transaction(["tag_relationships"], "readonly");
-  const tagRelStore = tagRelTx.objectStore("tag_relationships");
-
-  for (const tag of tags) {
-    const tagRel = await new Promise((resolve, reject) => {
-      const request = tagRelStore.get(tag);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    if (tagRel) {
-      tagRelationships[tag] = tagRel;
-    }
-  }
-
-  return tagRelationships;
+  return { nodes, isSuccess, attemptDate };
 }
 
 export async function getLadderCoverage(db, tag) {
@@ -165,29 +158,35 @@ export async function getLadderCoverage(db, tag) {
   }
 }
 
-async function updateTagMasteryRecords(db, tags, context) {
+async function updateTagMasteryRecords(db, nodes, context) {
   // CRITICAL FIX: Fetch all ladder coverage data BEFORE starting the transaction
   // to prevent transaction timeout when awaiting async operations
   const ladderCoverageMap = new Map();
-  for (const tag of tags) {
-    const coverage = await getLadderCoverage(db, tag);
-    ladderCoverageMap.set(tag, coverage);
+  for (const node of nodes) {
+    const coverage = await getLadderCoverage(db, node.id);
+    ladderCoverageMap.set(node.id, coverage);
   }
 
   // Now start the transaction and do all updates synchronously
   const transaction = db.transaction(["tag_mastery"], "readwrite");
   const tagMasteryStore = transaction.objectStore("tag_mastery");
 
-  for (const tag of tags) {
-    const currentRecord = await getMasteryRecord(tagMasteryStore, tag);
-    const masteryData = initializeMasteryData(currentRecord, tag);
+  for (const node of nodes) {
+    const currentRecord = await getMasteryRecord(tagMasteryStore, node.id);
+    const masteryData = initializeMasteryData(currentRecord, node);
 
-    updateMasteryCounters(masteryData, context.problem, context.isSuccess, context.attemptDate);
+    updateMasteryCounters(masteryData, node, context.problem, context.isSuccess, context.attemptDate);
     const masteryRatio = calculateMasteryRatio(masteryData);
-    const masteryRequirements = getMasteryRequirements(context.tagRelationships, tag);
-    const ladderCoverage = ladderCoverageMap.get(tag); // Get from pre-fetched map
-    const gates = updateMasteryStatus(masteryData, masteryRatio, masteryRequirements, ladderCoverage, context.attemptDate);
-    logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates);
+    const masteryRequirements = getMasteryRequirements(node.id);
+    const ladderCoverage = ladderCoverageMap.get(node.id); // Get from pre-fetched map
+    const breadthCount = new Set(masteryData[touchedField(node.node_type)]).size;
+    const gates = updateMasteryStatus(masteryData, masteryRatio, {
+      requirements: masteryRequirements,
+      ladderCoverage,
+      attemptDate: context.attemptDate,
+      breadthCount
+    });
+    logMasteryUpdate(node.id, masteryData, masteryRatio, ladderCoverage, gates);
 
     await saveMasteryRecord(tagMasteryStore, masteryData);
   }
@@ -200,6 +199,11 @@ async function updateTagMasteryRecords(db, tags, context) {
   });
 }
 
+// A DS node's breadth is measured by distinct techniques touched, and vice versa.
+function touchedField(nodeType) {
+  return nodeType === "ds" ? "techniques_touched" : "ds_touched";
+}
+
 function getMasteryRecord(tagMasteryStore, tag) {
   return new Promise((resolve, reject) => {
     const request = tagMasteryStore.get(tag);
@@ -208,9 +212,9 @@ function getMasteryRecord(tagMasteryStore, tag) {
   });
 }
 
-function initializeMasteryData(currentRecord, tag) {
-  return currentRecord || {
-    tag: normalizeTag(tag),
+function initializeMasteryData(currentRecord, node) {
+  const masteryData = currentRecord || {
+    tag: node.id,
     total_attempts: 0,
     successful_attempts: 0,
     attempted_problem_ids: [],
@@ -220,9 +224,17 @@ function initializeMasteryData(currentRecord, tag) {
     mastery_date: null,
     last_practiced: null
   };
+
+  // Defensive backfill: a record predating the node-mastery migration (or a
+  // record touched for the first time) may be missing these fields.
+  if (masteryData.node_type === undefined) masteryData.node_type = node.node_type;
+  const field = touchedField(node.node_type);
+  if (!Array.isArray(masteryData[field])) masteryData[field] = [];
+
+  return masteryData;
 }
 
-function updateMasteryCounters(masteryData, problem, isSuccess, attemptDate) {
+function updateMasteryCounters(masteryData, node, problem, isSuccess, attemptDate) {
   masteryData.total_attempts += 1;
   if (isSuccess) {
     masteryData.successful_attempts += 1;
@@ -238,9 +250,17 @@ function updateMasteryCounters(masteryData, problem, isSuccess, attemptDate) {
   }
 
   masteryData.attempted_problem_ids = masteryData.attempted_problem_ids || [];
-  const problemId = problem.problem_id || problem.leetcode_id || problem.id;
+  // Leetcode-id-space first so incremental uniques share the same id space as
+  // the attempt-history backfill (which only has leetcode ids to join on).
+  const problemId = problem.leetcode_id || problem.id || problem.problem_id;
   if (problemId && !masteryData.attempted_problem_ids.includes(problemId)) {
     masteryData.attempted_problem_ids.push(problemId);
+  }
+
+  const field = touchedField(node.node_type);
+  if (!Array.isArray(masteryData[field])) masteryData[field] = [];
+  if (!masteryData[field].includes(node.counterpart)) {
+    masteryData[field].push(node.counterpart);
   }
 }
 
@@ -253,17 +273,18 @@ function calculateMasteryRatio(masteryData) {
     : 0;
 }
 
-function getMasteryRequirements(tagRelationships, tag) {
-  const tagRel = tagRelationships[tag];
-  const masteryThreshold = tagRel?.mastery_threshold || 0.80;
-  const minAttemptsRequired = tagRel?.min_attempts_required || 6;
-  const minUniqueRequired = Math.ceil(minAttemptsRequired * 0.7);
+function getMasteryRequirements(nodeId) {
+  const config = getNodeConfig(nodeId);
+  const masteryThreshold = config?.masteryThreshold ?? 0.80;
+  const minAttemptsRequired = config?.minAttemptsRequired ?? 6;
+  const minUniqueRequired = config?.minUniqueRequired ?? Math.ceil(minAttemptsRequired * 0.7);
   const minLadderCoverage = 0.70; // 70% of pattern ladder must be completed
+  const breadthMinRequired = config?.breadthGate?.minRequired ?? null;
 
-  return { masteryThreshold, minAttemptsRequired, minUniqueRequired, minLadderCoverage };
+  return { masteryThreshold, minAttemptsRequired, minUniqueRequired, minLadderCoverage, breadthMinRequired };
 }
 
-function updateMasteryStatus(masteryData, masteryRatio, requirements, ladderCoverage, attemptDate) {
+function updateMasteryStatus(masteryData, masteryRatio, { requirements, ladderCoverage, attemptDate, breadthCount }) {
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
   const wasAlreadyMastered = masteryData.mastered;
 
@@ -273,7 +294,8 @@ function updateMasteryStatus(masteryData, masteryRatio, requirements, ladderCove
     masteryRatio,
     ladderCoverage,
     requirements,
-    wasAlreadyMastered
+    wasAlreadyMastered,
+    breadthCount
   });
 
   masteryData.mastered = gates.mastered;
@@ -289,6 +311,7 @@ function logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates)
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
   const cumulativeRate = masteryData.total_attempts > 0
     ? masteryData.successful_attempts / masteryData.total_attempts : 0;
+  const touched = masteryData.techniques_touched || masteryData.ds_touched;
 
   console.log(`🧠 Updated mastery for "${tag}":`, {
     totalAttempts: masteryData.total_attempts,
@@ -301,7 +324,8 @@ function logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates)
       volume: `${gates.volumeOK ? '✅' : '❌'} ${masteryData.total_attempts}`,
       unique: `${gates.uniqueOK ? '✅' : '❌'} ${uniqueProblems}`,
       accuracy: `${gates.accuracyOK ? '✅' : '❌'} ${(masteryRatio * 100).toFixed(1)}%`,
-      ladder: `${gates.ladderOK ? '✅' : '❌'} ${ladderCoverage.attempted}/${ladderCoverage.total} (${(ladderCoverage.percentage * 100).toFixed(0)}%)`
+      ladder: `${gates.ladderOK ? '✅' : '❌'} ${ladderCoverage.attempted}/${ladderCoverage.total} (${(ladderCoverage.percentage * 100).toFixed(0)}%)`,
+      breadth: `${gates.breadthOK ? '✅' : '❌'} ${touched ? touched.length : 'n/a'}`
     }
   });
 }
