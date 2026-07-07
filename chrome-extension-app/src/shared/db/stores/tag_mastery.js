@@ -13,7 +13,8 @@ import {
   getCellProgressRecord,
   saveCellProgressRecord,
   updateCellProgressForAttempt,
-  evaluateDifficultyStep
+  evaluateDifficultyStep,
+  calculateCellProgress
 } from "./cell_progress.js";
 import { getCellProblemCounts } from "../../constants/cellStats.js";
 import { StorageService } from "../../services/storage/storageService.js";
@@ -350,6 +351,19 @@ export async function calculateTagMastery() {
     console.log("✅ Node mastery calculation complete.");
   } catch (error) {
     console.error("❌ Error calculating node mastery:", error);
+  }
+
+  // Cell-level progress (current_difficulty, per-cell recent_results, etc.)
+  // is rebuilt in the same pass, from the same attempt history, replayed
+  // through the same incremental functions used live — see
+  // cell_progress.js's calculateCellProgress and
+  // docs/traversal-algorithm-spec.md. Kept as its own try/catch: a failure
+  // in one recompute must not prevent the other from completing.
+  try {
+    const settings = await StorageService.getSettings();
+    await calculateCellProgress(settings?.maxDifficulty);
+  } catch (error) {
+    console.error("❌ Error calculating cell progress:", error);
   }
 }
 
