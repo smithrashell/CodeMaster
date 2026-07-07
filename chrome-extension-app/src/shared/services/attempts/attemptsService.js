@@ -10,6 +10,7 @@ import FocusCoordinationService from "../focus/focusCoordinationService.js";
 import { debug, success, system } from "../../utils/logging/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { updateTagMasteryForAttempt } from "../../db/stores/tag_mastery.js";
+import { advanceActiveCellsAfterAttempt } from "../../db/stores/cellSelection.js";
 import { updateProblemRelationships } from "../../db/stores/problem_relationships.js";
 import { updatePatternLaddersOnAttempt } from "../problem/problemladderService.js";
 
@@ -421,6 +422,17 @@ class SessionAttributionEngine {
       }
     } catch (error) {
       console.error("❌ Error updating tag mastery for attempt:", error);
+    }
+
+    try {
+      // Re-evaluates whether the active cell(s) should move or change
+      // concurrency now that cell_progress reflects this attempt. Own
+      // try/catch, same as tag mastery above — a failure here must not
+      // block the rest of attempt processing.
+      await advanceActiveCellsAfterAttempt();
+      console.log("✅ Active cells advanced for attempt");
+    } catch (error) {
+      console.error("❌ Error advancing active cells for attempt:", error);
     }
 
     try {

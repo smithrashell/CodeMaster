@@ -85,6 +85,10 @@ jest.mock('../../../db/stores/tag_mastery.js', () => ({
   updateTagMasteryForAttempt: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../../db/stores/cellSelection.js', () => ({
+  advanceActiveCellsAfterAttempt: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock('../../../db/stores/problem_relationships.js', () => ({
   updateProblemRelationships: jest.fn().mockResolvedValue(undefined),
 }));
@@ -107,6 +111,7 @@ import { ProblemService } from '../../problem/problemService.js';
 import { calculateLeitnerBox as _calculateLeitnerBox } from '../../../utils/leitner/leitnerSystem.js';
 import { createAttemptRecord } from '../../../utils/leitner/Utils.js';
 import { updateTagMasteryForAttempt } from '../../../db/stores/tag_mastery.js';
+import { advanceActiveCellsAfterAttempt } from '../../../db/stores/cellSelection.js';
 import { updateProblemRelationships } from '../../../db/stores/problem_relationships.js';
 import { updatePatternLaddersOnAttempt } from '../../problem/problemladderService.js';
 import { AttemptsService } from '../attemptsService.js';
@@ -371,6 +376,23 @@ describe('AttemptsService.addAttempt - post-attempt updates', () => {
     await AttemptsService.addAttempt(buildAttemptData({ success: true }), buildProblem());
 
     expect(updateTagMasteryForAttempt).toHaveBeenCalled();
+  });
+
+  it('should advance active cells after attempt', async () => {
+    getLatestSessionByType.mockResolvedValue(null);
+
+    await AttemptsService.addAttempt(buildAttemptData({ success: true }), buildProblem());
+
+    expect(advanceActiveCellsAfterAttempt).toHaveBeenCalled();
+  });
+
+  it('should not fail attempt if advancing active cells throws', async () => {
+    getLatestSessionByType.mockResolvedValue(null);
+    advanceActiveCellsAfterAttempt.mockRejectedValueOnce(new Error('active cell error'));
+
+    const result = await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
+
+    expect(result.message).toBe('Attempt added and problem updated successfully');
   });
 
   it('should update problem relationships after attempt', async () => {
