@@ -20,6 +20,7 @@ import { generateSessionAnalytics } from "./dashboardSessionAnalyticsHelpers.js"
 import { buildDynamicTagRelationships } from "./dashboardMasteryHelpers.js";
 import { getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships.js";
 import { getLadderCoverage } from "../../../shared/db/stores/tag_mastery.js";
+import { getNodeConfig } from "../../../shared/constants/masteryNodes.js";
 import { dbHelper } from "../../../shared/db/index.js";
 import { calculateReflectionInsights } from "./dashboardProductivityHelpers.js";
 import { generateGoalsData } from "./dashboardGoalsHelpers.js";
@@ -441,10 +442,17 @@ export async function getLearningPathData(options = {}, getDashboardStatistics) 
     const tagMeta = {};
     for (const entry of tagRelEntries) {
       const ladder = await getLadderCoverage(db, entry.id);
+      // Node config (DS×Technique taxonomy) is authoritative for mastery
+      // thresholds once a tag is a real node — tag_relationships' own
+      // threshold fields are only a fallback for non-node tags.
+      const nodeConfig = getNodeConfig(entry.id);
       tagMeta[entry.id] = {
         difficulty_distribution: entry.difficulty_distribution,
-        mastery_threshold: entry.mastery_threshold,
-        min_attempts_required: entry.min_attempts_required,
+        mastery_threshold: nodeConfig?.masteryThreshold ?? entry.mastery_threshold,
+        min_attempts_required: nodeConfig?.minAttemptsRequired ?? entry.min_attempts_required,
+        min_unique_required: nodeConfig?.minUniqueRequired ?? null,
+        breadth_gate: nodeConfig?.breadthGate ?? null,
+        node_type: nodeConfig?.node_type ?? null,
         related_tags: entry.related_tags,
         classification: entry.classification,
         ladderCoverage: ladder
