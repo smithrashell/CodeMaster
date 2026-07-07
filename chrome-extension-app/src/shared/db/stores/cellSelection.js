@@ -1,0 +1,228 @@
+import { StorageService } from "../../services/storage/storageService.js";
+import { getAdjacentCells, getCellStats } from "../../constants/cellStats.js";
+
+/**
+ * cellSelection — the DS×Technique cell traversal decision engine:
+ * which cell(s) are currently active, when to move to an adjacent cell,
+ * and when to widen/narrow concurrency (1 vs 2 active cells). See
+ * docs/traversal-algorithm-spec.md §1, §3, §4.
+ *
+ * Persistence uses the existing session_state store (StorageService.get/
+ * setSessionState), the same mechanism tagServices.js's checkTierProgression
+ * already uses for tier_progress_${tier} — despite the store's name, this is
+ * durable across sessions and browser restarts, not per-session scratch
+ * state.
+ *
+ * The decision functions below are pure — callers assemble whatever DB
+ * records they need (cell_progress, DS/technique mastery) into the plain
+ * booleans/maps these functions take, mirroring how evaluateDifficultyStep
+ * in cell_progress.js is structured.
+ */
+
+const ACTIVE_CELLS_KEY = "active_cells";
+
+// The natural entry point: highest-adjacency, highest-population cell,
+// validated separately to reach every other cell within 2 hops
+// (docs/traversal-algorithm-spec.md §3).
+export const START_CELL = "array::counting";
+
+const PROMOTE_ACCURACY_THRESHOLD = 0.70;
+const DEMOTE_ACCURACY_THRESHOLD = 0.50;
+const MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK = 3;
+const MAX_CONCURRENT_CELLS = 2;
+
+// ---------------------------------------------------------------------------
+// Active-cell pointer persistence
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns the current active-cell pointer, initializing to the cold-start
+ * default if none exists yet (fresh install, or first run after this
+ * feature ships for an existing user).
+ * @returns {Promise<Array<{cell:string, role:"primary"|"secondary", activated_at:string}>>}
+ */
+export async function getActiveCells() {
+  const stored = await StorageService.getSessionState(ACTIVE_CELLS_KEY);
+  if (stored && Array.isArray(stored.cells) && stored.cells.length > 0) {
+    return stored.cells;
+  }
+  return initializeActiveCells();
+}
+
+/**
+ * Resets the active-cell pointer to the cold-start default and persists it.
+ * @returns {Promise<Array<{cell, role, activated_at}>>}
+ */
+export async function initializeActiveCells() {
+  const cells = [{ cell: START_CELL, role: "primary", activated_at: new Date().toISOString() }];
+  await setActiveCells(cells);
+  return cells;
+}
+
+/**
+ * Persists the active-cell pointer.
+ * @param {Array<{cell, role, activated_at}>} cells
+ * @returns {Promise<Array<{cell, role, activated_at}>>}
+ */
+export async function setActiveCells(cells) {
+  await StorageService.setSessionState(ACTIVE_CELLS_KEY, { cells, updated_at: new Date().toISOString() });
+  return cells;
+}
+
+// ---------------------------------------------------------------------------
+// Candidate ranking (docs/traversal-algorithm-spec.md §3)
+// ---------------------------------------------------------------------------
+
+/**
+ * Ranks a cell's friction-2 adjacent candidates for the next move: friction
+ * ascending (all single-axis moves in this taxonomy are friction 2 — see
+ * spec §3, diagonal/friction-4 moves are never required), then
+ * totalProblems descending (biggest pool wins ties), then deprioritizing
+ * candidates whose DS and technique nodes are both already mastered (no new
+ * signal left to gain there).
+ * @param {string} currentCell
+ * @param {(cellId:string) => boolean} isCellMastered - true if both nodes backing this cell are already mastered
+ * @returns {Array<{cell:string, via:string, direction:string|null, friction:number, totalProblems:number}>}
+ */
+export function rankAdjacentCells(currentCell, isCellMastered) {
+  const adjacent = getAdjacentCells(currentCell);
+  return [...adjacent].sort((a, b) => {
+    if (a.friction !== b.friction) return a.friction - b.friction;
+    if (a.totalProblems !== b.totalProblems) return b.totalProblems - a.totalProblems;
+    const aMastered = isCellMastered(a.cell);
+    const bMastered = isCellMastered(b.cell);
+    if (aMastered !== bMastered) return aMastered ? 1 : -1; // unmastered candidates first
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Move triggers (docs/traversal-algorithm-spec.md §1)
+// ---------------------------------------------------------------------------
+
+/**
+ * True once every problem in the cell (across all difficulties) has been
+ * attempted — nothing left to serve, independent of mastery status.
+ * @param {Object} cellProgress - the cell's cell_progress record (may be undefined for a never-visited cell)
+ * @param {string} cellId
+ * @returns {boolean}
+ */
+export function isCellExhausted(cellProgress, cellId) {
+  const stats = getCellStats(cellId);
+  if (!stats || stats.totalProblems <= 0) return false;
+  const uniqueAttempted = new Set(cellProgress?.attempted_problem_ids || []).size;
+  return uniqueAttempted >= stats.totalProblems;
+}
+
+/**
+ * True once mastery gates on both the DS and technique node backing this
+ * cell are satisfied — forces a move rather than allowing indefinite
+ * reinforcement reps in an already-mastered cell (decided in
+ * docs/traversal-algorithm-spec.md §1: "force a move once mastery gates are
+ * satisfied").
+ * @param {Object} dsMasteryRecord - tag_mastery record for the cell's primary_ds
+ * @param {Object} techniqueMasteryRecord - tag_mastery record for the cell's primary_technique
+ * @returns {boolean}
+ */
+export function isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) {
+  return !!dsMasteryRecord?.mastered && !!techniqueMasteryRecord?.mastered;
+}
+
+/**
+ * Combines both move triggers.
+ * @param {Object} cellProgress
+ * @param {string} cellId
+ * @param {Object} dsMasteryRecord
+ * @param {Object} techniqueMasteryRecord
+ * @returns {boolean}
+ */
+export function shouldMoveFromCell(cellProgress, cellId, dsMasteryRecord, techniqueMasteryRecord) {
+  return isCellExhausted(cellProgress, cellId) || isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord);
+}
+
+// ---------------------------------------------------------------------------
+// Concurrency (docs/traversal-algorithm-spec.md §4)
+// ---------------------------------------------------------------------------
+
+function windowedAccuracy(recentResults) {
+  if (!Array.isArray(recentResults) || recentResults.length === 0) return null;
+  return recentResults.filter(Boolean).length / recentResults.length;
+}
+
+/**
+ * Whether a second concurrent cell can be added, based on the primary
+ * active cell's own recent-window accuracy (its cell_progress.recent_results
+ * — the same windowed-accuracy computation style already used for mastery
+ * gating, applied here to the cell's own window rather than a node's).
+ * @param {Array<{cell, role, activated_at}>} activeCells
+ * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record
+ * @returns {boolean}
+ */
+export function shouldPromoteConcurrency(activeCells, cellProgressByCell) {
+  if (activeCells.length >= MAX_CONCURRENT_CELLS) return false;
+  const primary = activeCells.find((c) => c.role === "primary");
+  if (!primary) return false;
+  const recent = cellProgressByCell.get(primary.cell)?.recent_results;
+  if (!Array.isArray(recent) || recent.length < MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK) return false;
+  return windowedAccuracy(recent) >= PROMOTE_ACCURACY_THRESHOLD;
+}
+
+/**
+ * Whether the secondary cell should be dropped — triggered by ANY active
+ * cell's recent-window accuracy falling below the demotion threshold. Drops
+ * back to 1 (the primary); the secondary is always what gets cut.
+ * @param {Array<{cell, role, activated_at}>} activeCells
+ * @param {Map<string, Object>} cellProgressByCell
+ * @returns {boolean}
+ */
+export function shouldDemoteConcurrency(activeCells, cellProgressByCell) {
+  if (activeCells.length < 2) return false;
+  return activeCells.some((active) => {
+    const recent = cellProgressByCell.get(active.cell)?.recent_results;
+    if (!Array.isArray(recent) || recent.length === 0) return false;
+    return windowedAccuracy(recent) < DEMOTE_ACCURACY_THRESHOLD;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Orchestration
+// ---------------------------------------------------------------------------
+
+/**
+ * Computes the next active-cells state from the current one. Pure — does
+ * NOT persist; callers pass the result to setActiveCells. Order of
+ * operations: resolve any required per-cell moves first, then evaluate
+ * concurrency (promote/demote) against the resulting cell set.
+ * @param {Array<{cell, role, activated_at}>} activeCells - current pointer
+ * @param {(cellId:string) => boolean} shouldMove - true if this active cell must move now (isCellExhausted/isCellToppedOut, caller-assembled)
+ * @param {(cellId:string) => boolean} isCellMastered - both nodes mastered, for ranking tiebreak
+ * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record, for concurrency accuracy checks
+ * @returns {Array<{cell, role, activated_at}>}
+ */
+export function advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell) {
+  const now = new Date().toISOString();
+
+  let next = activeCells.map((active) => {
+    if (!shouldMove(active.cell)) return active;
+
+    const candidates = rankAdjacentCells(active.cell, isCellMastered);
+    const nextCell = candidates[0]?.cell;
+    if (!nextCell) return active; // no adjacent cell available -- stay put defensively
+
+    return { cell: nextCell, role: active.role, activated_at: now };
+  });
+
+  if (shouldDemoteConcurrency(next, cellProgressByCell)) {
+    next = next.filter((c) => c.role === "primary");
+  } else if (shouldPromoteConcurrency(next, cellProgressByCell)) {
+    const primary = next.find((c) => c.role === "primary");
+    const activeIds = new Set(next.map((c) => c.cell));
+    const candidates = rankAdjacentCells(primary.cell, isCellMastered);
+    const secondaryCandidate = candidates.find((c) => !activeIds.has(c.cell));
+    if (secondaryCandidate) {
+      next = [...next, { cell: secondaryCandidate.cell, role: "secondary", activated_at: now }];
+    }
+  }
+
+  return next;
+}
