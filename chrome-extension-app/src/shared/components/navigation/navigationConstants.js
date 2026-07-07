@@ -21,5 +21,5 @@ export const subLinksData = {
   "/progress": ["Learning Progress", "Goals"],
   "/sessions": ["Session History", "Productivity Insights"],
   "/strategy": ["Tag Mastery", "Learning Path"],
-  "/settings": ["General", "Appearance", "Accessibility"],
+  "/settings": ["General", "Appearance", "Accessibility", "Data Backup"],
 };

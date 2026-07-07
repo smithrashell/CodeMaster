@@ -14,6 +14,7 @@ import { LearningPath } from "../pages/strategy/learning-path.jsx";
 import { General } from "../pages/settings/general.jsx";
 import { Appearance } from "../pages/settings/appearance.jsx";
 import { Accessibility } from "../pages/settings/accessibility.jsx";
+import { DataBackup } from "../pages/settings/data-backup.jsx";
 import { HelpPage } from "../pages/help/index.jsx";
 import { DashboardPage } from "../pages/layout/DashboardLayout";
 import ErrorBoundary from "../../shared/components/error/ErrorBoundary";
@@ -66,6 +67,7 @@ const createSettingsRoutes = () => (
     <Route path="general" element={createProtectedRoute("General Settings", General)} />
     <Route path="appearance" element={createProtectedRoute("Appearance Settings", Appearance)} />
     <Route path="accessibility" element={createProtectedRoute("Accessibility Settings", Accessibility)} />
+    <Route path="data-backup" element={createProtectedRoute("Data Backup", DataBackup)} />
   </Route>
 );
 
