@@ -97,6 +97,10 @@ export const TAG_MASTERY_SCHEMA = {
     successRate: COMMON_TYPES.successRate,
     lastAttemptDate: COMMON_TYPES.timestamp,
     mastery: { type: "number", minimum: 0, maximum: 1 },
+    // DS×Technique node-mastery fields (docs/traversal-algorithm-spec.md)
+    node_type: { type: "string", enum: ["ds", "technique"] },
+    techniques_touched: { type: "array", items: { type: "string", minLength: 1 } },
+    ds_touched: { type: "array", items: { type: "string", minLength: 1 } },
   },
   additionalProperties: false,
 };
@@ -113,6 +117,11 @@ export const STANDARD_PROBLEMS_SCHEMA = {
     isPremium: { type: "boolean" },
     acRate: { type: "number", minimum: 0, maximum: 100 },
     frequency: { type: "number", minimum: 0 },
+    // DS×Technique classification fields (docs/traversal-algorithm-spec.md)
+    primary_ds: { type: "string", minLength: 1 },
+    primary_technique: { type: "string", minLength: 1 },
+    cell: { type: "string", minLength: 1 },
+    cell_status: { type: "string", enum: ["confirmed", "novel", "fallback"] },
   },
   additionalProperties: false,
 };

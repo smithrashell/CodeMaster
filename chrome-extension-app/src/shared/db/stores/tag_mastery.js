@@ -1,72 +1,17 @@
 import { dbHelper } from "../index.js";
-import { getAllStandardProblems } from "./standard_problems.js";
 import { MASTERY_WINDOW_SIZE } from "../../utils/leitner/Utils.js";
 import { evaluateMasteryGates } from "./tagMasteryGateHelpers.js";
-import { getProblemClassification, isCreditable, getNodeConfig } from "../../constants/masteryNodes.js";
+import {
+  getProblemClassification,
+  isCreditable,
+  getNodeConfig,
+  getAllNodeIds,
+  isDsNode
+} from "../../constants/masteryNodes.js";
 
 const openDB = () => dbHelper.openDB();
 
 const normalizeTag = (tag) => tag.trim().toLowerCase();
-
-export async function insertDefaultTagMasteryRecords() {
-  const db = await openDB();
-
-  // 🔹 First: read from tag_relationships (you can await this safely)
-  const tagRelationships = await new Promise((resolve, reject) => {
-    const tagTx = db.transaction("tag_relationships", "readonly");
-    const tagStore = tagTx.objectStore("tag_relationships");
-    const req = tagStore.getAll();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-
-  if (!tagRelationships || tagRelationships.length === 0) {
-    console.warn(
-      "⚠️ No tag_relationships found. Skipping tag_mastery initialization."
-    );
-    return;
-  }
-
-  // 🔹 Then check if tag_mastery already has records
-  const existingMastery = await new Promise((resolve, reject) => {
-    const checkTx = db.transaction("tag_mastery", "readonly");
-    const checkStore = checkTx.objectStore("tag_mastery");
-    const req = checkStore.getAll();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-
-  if (existingMastery.length > 0) {
-    console.log("🎯 tag_mastery already initialized.");
-    return;
-  }
-
-  // 🔹 Now write inside a fresh transaction without any await in-between
-  const writeTx = db.transaction("tag_mastery", "readwrite");
-  const masteryStore = writeTx.objectStore("tag_mastery");
-
-  for (const t of tagRelationships) {
-    masteryStore.put({
-      tag: normalizeTag(t.id),
-      total_attempts: 0,
-      successful_attempts: 0,
-      attempted_problem_ids: [],
-      decay_score: 1,
-      mastered: false,
-      strength: 0,
-      mastery_date: null,
-      last_practiced: null
-    });
-  }
-
-  await new Promise((resolve, reject) => {
-    writeTx.oncomplete = () => resolve();
-    writeTx.onerror = () => reject(writeTx.error);
-    writeTx.onabort = () => reject(writeTx.error);
-  });
-
-  console.log(`✅ Initialized ${tagRelationships.length} tag_mastery records.`);
-}
 
 
 
@@ -338,124 +283,152 @@ function saveMasteryRecord(tagMasteryStore, masteryData) {
   });
 }
 
+// Full recompute of node mastery from attempt history. Rebuilds every one of
+// the 40 DS/technique nodes (writing zeros for untouched ones) and prunes any
+// record outside that universe -- legacy flat-tag records, pre-migration
+// cruft. Attempts remain the source of truth and can always be replayed, so
+// nothing is lost by pruning. Used both as a user-triggered "Recalculate
+// Mastery" action and as the one-time migration backfill (see onboarding).
 export async function calculateTagMastery() {
   try {
     const db = await openDB();
-
-    const standardProblems = await getAllStandardProblems();
-
-    const tagStats = await buildTagStatsFromAttempts(db, standardProblems);
-
-    // Fetch tag relationships for mastery requirements
-    const tagRelationships = {};
-    const allTagRels = await new Promise((resolve, reject) => {
-      const tx = db.transaction(["tag_relationships"], "readonly");
-      const store = tx.objectStore("tag_relationships");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    allTagRels.forEach(rel => {
-      tagRelationships[normalizeTag(rel.id)] = rel;
-    });
-
-    // Fetch all ladder coverage BEFORE starting the readwrite transaction
-    const ladderCoverageMap = new Map();
-    for (const [tag] of tagStats.entries()) {
-      ladderCoverageMap.set(tag, await getLadderCoverage(db, tag));
-    }
-
-    // Read existing mastery for demotion hysteresis
-    const existingMastery = await new Promise((resolve, reject) => {
-      const tx = db.transaction("tag_mastery", "readonly");
-      const store = tx.objectStore("tag_mastery");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    const existingMasteryMap = new Map(existingMastery.map(m => [m.tag, m]));
-
-    // Write complete records to tag_mastery
-    const updateTransaction = db.transaction(["tag_mastery"], "readwrite");
-    const tagMasteryStore = updateTransaction.objectStore("tag_mastery");
-
-    for (const [tag, stats] of tagStats.entries()) {
-      const daysSinceLast = stats.last_practiced
-        ? (Date.now() - new Date(stats.last_practiced)) / (1000 * 60 * 60 * 24)
-        : 0;
-
-      const cumulativeRatio = stats.total_attempts > 0
-        ? stats.successful_attempts / stats.total_attempts : 0;
-
-      const masteryRatio = stats.recent_results.length > 0
-        ? stats.recent_results.filter(Boolean).length / stats.recent_results.length
-        : cumulativeRatio;
-
-      const decayScore = stats.total_attempts > 0
-        ? (1 - cumulativeRatio) * daysSinceLast : 1;
-
-      const tagRel = tagRelationships[tag];
-      const masteryThreshold = tagRel?.mastery_threshold || 0.80;
-      const minAttemptsRequired = tagRel?.min_attempts_required || 6;
-      const uniqueProblems = stats.attempted_problem_ids.length;
-      const minUniqueRequired = Math.ceil(minAttemptsRequired * 0.7);
-      const minLadderCoverage = 0.70;
-      const ladderCoverage = ladderCoverageMap.get(tag);
-
-      const wasAlreadyMastered = existingMasteryMap.get(tag)?.mastered === true;
-      const gates = evaluateMasteryGates({
-        totalAttempts: stats.total_attempts,
-        uniqueProblems,
-        masteryRatio,
-        ladderCoverage,
-        requirements: { masteryThreshold, minAttemptsRequired, minUniqueRequired, minLadderCoverage },
-        wasAlreadyMastered
-      });
-      const mastered = gates.mastered;
-
-      const strength = Math.round(masteryRatio * 100);
-      const existingMasteryDate = existingMasteryMap.get(tag)?.mastery_date;
-      const masteryDate = mastered
-        ? (wasAlreadyMastered ? existingMasteryDate : new Date().toISOString())
-        : null;
-
-      console.log(`🧠 Writing mastery for "${tag}":`, {
-        totalAttempts: stats.total_attempts,
-        successfulAttempts: stats.successful_attempts,
-        uniqueProblems,
-        mastered,
-        windowedAccuracy: `${(masteryRatio * 100).toFixed(1)}% (last ${stats.recent_results.length})`,
-        cumulativeAccuracy: `${(cumulativeRatio * 100).toFixed(1)}%`,
-      });
-
-      await writeMasteryToDatabase(tagMasteryStore, {
-        tag,
-        total_attempts: stats.total_attempts,
-        successful_attempts: stats.successful_attempts,
-        attempted_problem_ids: stats.attempted_problem_ids,
-        decay_score: decayScore,
-        mastered,
-        strength,
-        mastery_date: masteryDate,
-        last_practiced: stats.last_practiced,
-        recent_results: stats.recent_results,
-      });
-    }
-
-    console.log("✅ Tag mastery calculation complete.");
+    const nodeStats = await buildNodeStatsFromAttempts(db);
+    const context = await prepareRecomputeContext(db);
+    await writeRecomputedNodeMastery(db, nodeStats, context);
+    console.log("✅ Node mastery calculation complete.");
   } catch (error) {
-    console.error("❌ Error calculating tag mastery:", error);
+    console.error("❌ Error calculating node mastery:", error);
   }
 }
 
-async function buildTagStatsFromAttempts(db, standardProblems) {
-  const problemTagMap = new Map();
-  for (const p of standardProblems) {
-    const pid = p.id;
-    if (pid && Array.isArray(p.tags)) {
-      problemTagMap.set(String(pid), p.tags.map(t => normalizeTag(t)));
+async function prepareRecomputeContext(db) {
+  const allNodeIds = getAllNodeIds();
+
+  // Fetch all ladder coverage BEFORE starting the readwrite transaction
+  const ladderCoverageMap = new Map();
+  for (const nodeId of allNodeIds) {
+    ladderCoverageMap.set(nodeId, await getLadderCoverage(db, nodeId));
+  }
+
+  // Read existing mastery for demotion hysteresis and pruning
+  const existingMastery = await new Promise((resolve, reject) => {
+    const tx = db.transaction("tag_mastery", "readonly");
+    const store = tx.objectStore("tag_mastery");
+    const req = store.getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const existingMasteryMap = new Map(existingMastery.map(m => [m.tag, m]));
+
+  return { allNodeIds, ladderCoverageMap, existingMastery, existingMasteryMap };
+}
+
+async function writeRecomputedNodeMastery(db, nodeStats, context) {
+  const { allNodeIds, ladderCoverageMap, existingMastery, existingMasteryMap } = context;
+  const nodeIdSet = new Set(allNodeIds);
+  const transaction = db.transaction(["tag_mastery"], "readwrite");
+  const tagMasteryStore = transaction.objectStore("tag_mastery");
+
+  for (const record of existingMastery) {
+    if (!nodeIdSet.has(record.tag)) {
+      tagMasteryStore.delete(record.tag);
     }
   }
+
+  for (const nodeId of allNodeIds) {
+    const stats = nodeStats.get(nodeId) || emptyNodeStats(nodeId);
+    const record = buildRecomputedRecord(nodeId, stats, {
+      ladderCoverage: ladderCoverageMap.get(nodeId),
+      existingRecord: existingMasteryMap.get(nodeId)
+    });
+    await writeMasteryToDatabase(tagMasteryStore, record);
+  }
+
+  await new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(new Error('Transaction aborted'));
+  });
+}
+
+function emptyNodeStats(nodeId) {
+  return {
+    node_type: isDsNode(nodeId) ? "ds" : "technique",
+    total_attempts: 0,
+    successful_attempts: 0,
+    attempted_problem_ids: [],
+    recent_results: [],
+    last_practiced: null,
+    touched: new Set()
+  };
+}
+
+function buildRecomputedRecord(nodeId, stats, { ladderCoverage, existingRecord }) {
+  const daysSinceLast = stats.last_practiced
+    ? (Date.now() - new Date(stats.last_practiced)) / (1000 * 60 * 60 * 24)
+    : 0;
+
+  const cumulativeRatio = stats.total_attempts > 0
+    ? stats.successful_attempts / stats.total_attempts : 0;
+
+  const masteryRatio = stats.recent_results.length > 0
+    ? stats.recent_results.filter(Boolean).length / stats.recent_results.length
+    : cumulativeRatio;
+
+  const decayScore = stats.total_attempts > 0
+    ? (1 - cumulativeRatio) * daysSinceLast : 1;
+
+  const requirements = getMasteryRequirements(nodeId);
+  const uniqueProblems = stats.attempted_problem_ids.length;
+  const breadthCount = stats.touched.size;
+
+  // Only trust a prior mastered flag as demotion-hysteresis grace if it was
+  // itself computed under the node-mastery model -- inflated pre-migration
+  // flat-tag records must not grant a grace period they never earned.
+  const wasAlreadyMastered = existingRecord?.node_type !== undefined && existingRecord?.mastered === true;
+
+  const gates = evaluateMasteryGates({
+    totalAttempts: stats.total_attempts,
+    uniqueProblems,
+    masteryRatio,
+    ladderCoverage,
+    requirements,
+    wasAlreadyMastered,
+    breadthCount
+  });
+
+  const strength = Math.round(masteryRatio * 100);
+  const masteryDate = gates.mastered
+    ? (wasAlreadyMastered ? existingRecord?.mastery_date : new Date().toISOString())
+    : null;
+
+  console.log(`🧠 Writing mastery for "${nodeId}":`, {
+    totalAttempts: stats.total_attempts,
+    successfulAttempts: stats.successful_attempts,
+    uniqueProblems,
+    breadthCount,
+    mastered: gates.mastered,
+    windowedAccuracy: `${(masteryRatio * 100).toFixed(1)}% (last ${stats.recent_results.length})`,
+    cumulativeAccuracy: `${(cumulativeRatio * 100).toFixed(1)}%`
+  });
+
+  return {
+    tag: nodeId,
+    node_type: stats.node_type,
+    [touchedField(stats.node_type)]: Array.from(stats.touched),
+    total_attempts: stats.total_attempts,
+    successful_attempts: stats.successful_attempts,
+    attempted_problem_ids: stats.attempted_problem_ids,
+    decay_score: decayScore,
+    mastered: gates.mastered,
+    strength,
+    mastery_date: masteryDate,
+    last_practiced: stats.last_practiced,
+    recent_results: stats.recent_results
+  };
+}
+
+async function buildNodeStatsFromAttempts(db) {
   const allAttempts = await new Promise((resolve, reject) => {
     const tx = db.transaction("attempts", "readonly");
     const store = tx.objectStore("attempts");
@@ -468,45 +441,62 @@ async function buildTagStatsFromAttempts(db, standardProblems) {
     .filter(a => a.attempt_date)
     .sort((a, b) => new Date(a.attempt_date) - new Date(b.attempt_date));
 
-  const tagStats = new Map();
+  const nodeStats = new Map();
   for (const attempt of sortedAttempts) {
-    const pid = String(attempt.leetcode_id || attempt.problem_id);
-    const tags = problemTagMap.get(pid);
-    if (!tags) continue;
+    const classification = getProblemClassification({
+      leetcode_id: attempt.leetcode_id,
+      problem_id: attempt.problem_id
+    });
+    if (!isCreditable(classification)) continue;
 
-    for (const tag of tags) {
-      if (!tagStats.has(tag)) {
-        tagStats.set(tag, {
-          total_attempts: 0,
-          successful_attempts: 0,
-          attempted_problem_ids: [],
-          recent_results: [],
-          last_practiced: null,
-        });
-      }
-      const entry = tagStats.get(tag);
-      entry.total_attempts += 1;
-      if (attempt.success) entry.successful_attempts += 1;
+    const pid = attempt.leetcode_id || attempt.problem_id;
+    const attemptDate = attempt.attempt_date instanceof Date
+      ? attempt.attempt_date.toISOString()
+      : attempt.attempt_date;
 
-      if (pid && !entry.attempted_problem_ids.includes(pid)) {
-        entry.attempted_problem_ids.push(pid);
-      }
+    const nodes = [
+      { id: classification.primary_ds, node_type: "ds", counterpart: classification.primary_technique },
+      { id: classification.primary_technique, node_type: "technique", counterpart: classification.primary_ds }
+    ];
 
-      entry.recent_results.push(!!attempt.success);
-      if (entry.recent_results.length > MASTERY_WINDOW_SIZE) {
-        entry.recent_results = entry.recent_results.slice(-MASTERY_WINDOW_SIZE);
-      }
-
-      const attemptDate = attempt.attempt_date instanceof Date
-        ? attempt.attempt_date.toISOString()
-        : attempt.attempt_date;
-      if (!entry.last_practiced || attemptDate > entry.last_practiced) {
-        entry.last_practiced = attemptDate;
-      }
+    for (const node of nodes) {
+      accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate);
     }
   }
 
-  return tagStats;
+  return nodeStats;
+}
+
+function accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate) {
+  if (!nodeStats.has(node.id)) {
+    nodeStats.set(node.id, {
+      node_type: node.node_type,
+      total_attempts: 0,
+      successful_attempts: 0,
+      attempted_problem_ids: [],
+      recent_results: [],
+      last_practiced: null,
+      touched: new Set()
+    });
+  }
+  const entry = nodeStats.get(node.id);
+  entry.total_attempts += 1;
+  if (attempt.success) entry.successful_attempts += 1;
+
+  if (pid !== undefined && pid !== null && !entry.attempted_problem_ids.includes(pid)) {
+    entry.attempted_problem_ids.push(pid);
+  }
+
+  entry.recent_results.push(!!attempt.success);
+  if (entry.recent_results.length > MASTERY_WINDOW_SIZE) {
+    entry.recent_results = entry.recent_results.slice(-MASTERY_WINDOW_SIZE);
+  }
+
+  entry.touched.add(node.counterpart);
+
+  if (!entry.last_practiced || attemptDate > entry.last_practiced) {
+    entry.last_practiced = attemptDate;
+  }
 }
 
 export async function getTagMastery() {

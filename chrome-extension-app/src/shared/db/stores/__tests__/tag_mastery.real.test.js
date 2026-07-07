@@ -35,6 +35,8 @@ jest.mock('../../../constants/masteryNodes.js', () => ({
   getProblemClassification: jest.fn(),
   isCreditable: jest.fn((cls) => !!cls && cls.cell_status !== 'fallback'),
   getNodeConfig: jest.fn(),
+  getAllNodeIds: jest.fn(() => ['array', 'graph', 'two pointers', 'depth-first search']),
+  isDsNode: jest.fn((id) => ['array', 'graph'].includes(id)),
 }));
 
 import { dbHelper } from '../../index.js';
@@ -46,7 +48,6 @@ import {
   readAll,
 } from '../../../../../test/testDbHelper.js';
 import {
-  insertDefaultTagMasteryRecords,
   updateTagMasteryForAttempt,
   calculateTagMastery,
   getTagMastery,
@@ -72,16 +73,6 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 // Helper factories
 // ---------------------------------------------------------------------------
-function makeTagRelationship(id, overrides = {}) {
-  return {
-    id,
-    classification: 'algorithm',
-    mastery_threshold: 0.80,
-    min_attempts_required: 6,
-    ...overrides,
-  };
-}
-
 function makeMasteryRecord(tag, overrides = {}) {
   return {
     tag,
@@ -94,29 +85,6 @@ function makeMasteryRecord(tag, overrides = {}) {
     mastery_date: null,
     last_practiced: null,
     recent_results: [],
-    ...overrides,
-  };
-}
-
-function makeProblem(overrides = {}) {
-  return {
-    problem_id: 'p1',
-    title: 'Two Sum',
-    tags: ['array', 'hash-table'],
-    leetcode_id: 1,
-    attempt_stats: { total_attempts: 0, successful_attempts: 0 },
-    last_attempt_date: null,
-    ...overrides,
-  };
-}
-
-function makeStandardProblem(overrides = {}) {
-  return {
-    id: 's1',
-    slug: 'two-sum',
-    title: 'Two Sum',
-    tags: ['array', 'hash-table'],
-    difficulty: 'Easy',
     ...overrides,
   };
 }
@@ -148,87 +116,6 @@ function makeNodeConfig(overrides = {}) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// insertDefaultTagMasteryRecords
-// ---------------------------------------------------------------------------
-describe('insertDefaultTagMasteryRecords', () => {
-  it('inserts default records for each tag_relationship when tag_mastery is empty', async () => {
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('Array'),
-      makeTagRelationship('Hash Table'),
-    ]);
-
-    await insertDefaultTagMasteryRecords();
-
-    const records = await readAll(testDb.db, 'tag_mastery');
-    expect(records).toHaveLength(2);
-    expect(records.map(r => r.tag).sort()).toEqual(['array', 'hash table']);
-
-    // Verify default field values
-    for (const record of records) {
-      expect(record.total_attempts).toBe(0);
-      expect(record.successful_attempts).toBe(0);
-      expect(record.attempted_problem_ids).toEqual([]);
-      expect(record.decay_score).toBe(1);
-      expect(record.mastered).toBe(false);
-      expect(record.strength).toBe(0);
-      expect(record.mastery_date).toBeNull();
-      expect(record.last_practiced).toBeNull();
-    }
-  });
-
-  it('skips initialization when no tag_relationships exist', async () => {
-    // tag_relationships is empty
-    await insertDefaultTagMasteryRecords();
-
-    const records = await readAll(testDb.db, 'tag_mastery');
-    expect(records).toHaveLength(0);
-  });
-
-  it('skips initialization when tag_mastery already has records', async () => {
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('Array'),
-      makeTagRelationship('Tree'),
-    ]);
-    // Pre-seed one mastery record
-    await seedStore(testDb.db, 'tag_mastery', [
-      makeMasteryRecord('array'),
-    ]);
-
-    await insertDefaultTagMasteryRecords();
-
-    // Should still only have the one pre-seeded record (not duplicated)
-    const records = await readAll(testDb.db, 'tag_mastery');
-    expect(records).toHaveLength(1);
-    expect(records[0].tag).toBe('array');
-  });
-
-  it('normalizes tag ids to lowercase and trimmed', async () => {
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('  Dynamic Programming  '),
-    ]);
-
-    await insertDefaultTagMasteryRecords();
-
-    const records = await readAll(testDb.db, 'tag_mastery');
-    expect(records).toHaveLength(1);
-    expect(records[0].tag).toBe('dynamic programming');
-  });
-
-  it('handles multiple tag_relationships with varying casing', async () => {
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('Binary Search'),
-      makeTagRelationship('dynamic programming'),
-      makeTagRelationship('GRAPH'),
-    ]);
-
-    await insertDefaultTagMasteryRecords();
-
-    const records = await readAll(testDb.db, 'tag_mastery');
-    const tags = records.map(r => r.tag).sort();
-    expect(tags).toEqual(['binary search', 'dynamic programming', 'graph']);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // updateTagMasteryForAttempt
@@ -878,172 +765,157 @@ describe('windowed mastery', () => {
 // calculateTagMastery
 // ---------------------------------------------------------------------------
 describe('calculateTagMastery', () => {
-  it('builds tag stats from attempts and writes complete records', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
-      makeStandardProblem({ id: 's2', tags: ['tree'] }),
-    ]);
-    await seedStore(testDb.db, 'problems', [
-      makeProblem({
-        problem_id: 'p1',
-        tags: ['array'],
-        attempt_stats: { total_attempts: 10, successful_attempts: 9 },
-        last_attempt_date: new Date().toISOString(),
-      }),
-    ]);
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('array'),
-      makeTagRelationship('tree'),
-    ]);
-    await seedStore(testDb.db, 'pattern_ladders', [
-      makePatternLadder('array', [
-        { id: 'p1', attempted: true },
-        { id: 'p2', attempted: true },
-        { id: 'p3', attempted: true },
-      ]),
-      makePatternLadder('tree', []),
-    ]);
+  // getAllNodeIds is mocked (top of file) to this fixed 4-node universe so
+  // "writes all node records" assertions have a known, small count to check.
+  function makeAttempt(overrides = {}) {
+    return {
+      id: `a-${Math.random()}`,
+      leetcode_id: 1,
+      success: true,
+      attempt_date: new Date().toISOString(),
+      ...overrides,
+    };
+  }
 
-    // Should resolve without throwing (catches internally if transaction fails)
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
+  beforeEach(() => {
+    getNodeConfig.mockReturnValue(makeNodeConfig({ breadthGate: { minRequired: 1 } }));
   });
 
-  it('exercises tag stats accumulation with user problems having tags not in standard problems', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
+  it('credits both nodes for each classified attempt and writes every node in the universe', async () => {
+    getProblemClassification.mockImplementation((p) =>
+      p.leetcode_id === 1 ? makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' }) : null
+    );
+    await seedStore(testDb.db, 'attempts', [
+      makeAttempt({ leetcode_id: 1, success: true }),
+      makeAttempt({ leetcode_id: 1, success: false }),
     ]);
-    await seedStore(testDb.db, 'problems', [
-      makeProblem({
-        problem_id: 'p1',
-        tags: ['exotic-tag'],
-        attempt_stats: { total_attempts: 3, successful_attempts: 2 },
-        last_attempt_date: new Date().toISOString(),
-      }),
-    ]);
-    await seedStore(testDb.db, 'tag_relationships', []);
-    await seedStore(testDb.db, 'pattern_ladders', []);
-
-    // The function will attempt to process both 'array' and 'exotic-tag'
-    // Tags not in standard_problems are skipped by buildTagStatsFromAttempts
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
-  });
-
-  it('catches errors gracefully when openDB rejects', async () => {
-    dbHelper.openDB.mockRejectedValue(new Error('DB failure'));
-
-    // Should not throw
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
-  });
-
-  it('handles standard problems with non-array tags gracefully', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      { id: 's1', slug: 'test', title: 'Test', tags: null, difficulty: 'Easy' },
-      { id: 's2', slug: 'test2', title: 'Test2', difficulty: 'Medium' },
-    ]);
-    await seedStore(testDb.db, 'problems', []);
-    await seedStore(testDb.db, 'tag_relationships', []);
     await seedStore(testDb.db, 'pattern_ladders', []);
 
     await calculateTagMastery();
 
-    // Non-array tags in standard_problems are skipped
     const records = await readAll(testDb.db, 'tag_mastery');
-    expect(records).toHaveLength(0);
+    // Mocked getAllNodeIds() returns 4 ids -- every one gets a record, touched or not
+    expect(records).toHaveLength(4);
+    const arrayRec = records.find(r => r.tag === 'array');
+    expect(arrayRec.node_type).toBe('ds');
+    expect(arrayRec.total_attempts).toBe(2);
+    expect(arrayRec.successful_attempts).toBe(1);
+    expect(arrayRec.techniques_touched).toEqual(['two pointers']);
+    const techRec = records.find(r => r.tag === 'two pointers');
+    expect(techRec.node_type).toBe('technique');
+    expect(techRec.ds_touched).toEqual(['array']);
+    // Untouched nodes are still written, with zeroed stats
+    const graphRec = records.find(r => r.tag === 'graph');
+    expect(graphRec.total_attempts).toBe(0);
+    expect(graphRec.mastered).toBe(false);
+    expect(graphRec.decay_score).toBe(1);
   });
 
-  it('exercises tag_relationships fetching and normalization', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
+  it('skips attempts that resolve to no classification or a fallback cell', async () => {
+    getProblemClassification.mockImplementation((p) => {
+      if (p.leetcode_id === 1) return makeClassification({ cell_status: 'fallback' });
+      return null; // leetcode_id 2: unresolvable
+    });
+    await seedStore(testDb.db, 'attempts', [
+      makeAttempt({ leetcode_id: 1 }),
+      makeAttempt({ leetcode_id: 2 }),
     ]);
-    await seedStore(testDb.db, 'problems', [
-      makeProblem({
-        problem_id: 'p1',
-        tags: ['array'],
-        attempt_stats: { total_attempts: 10, successful_attempts: 10 },
-        last_attempt_date: new Date().toISOString(),
-      }),
+    await seedStore(testDb.db, 'pattern_ladders', []);
+
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records.find(r => r.tag === 'array').total_attempts).toBe(0);
+  });
+
+  it('prunes existing records outside the 40-node universe', async () => {
+    await seedStore(testDb.db, 'tag_mastery', [
+      { tag: 'ordered set', total_attempts: 5, mastered: false }, // legacy flat tag, not a node
+      makeMasteryRecord('array', { node_type: 'ds' }),
     ]);
-    await seedStore(testDb.db, 'tag_relationships', [
-      makeTagRelationship('Array', { mastery_threshold: 0.90, min_attempts_required: 8 }),
+    await seedStore(testDb.db, 'attempts', []);
+    await seedStore(testDb.db, 'pattern_ladders', []);
+
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records.find(r => r.tag === 'ordered set')).toBeUndefined();
+    expect(records.find(r => r.tag === 'array')).toBeDefined();
+  });
+
+  it('does not grant demotion hysteresis grace to a pre-migration record lacking node_type', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    getNodeConfig.mockReturnValue(
+      makeNodeConfig({ masteryThreshold: 0.80, minAttemptsRequired: 1, minUniqueRequired: 1, breadthGate: { minRequired: 1 } })
+    );
+    // Pre-migration record: mastered=true but no node_type field at all
+    await seedStore(testDb.db, 'tag_mastery', [
+      { tag: 'array', mastered: true, mastery_date: '2024-01-01T00:00:00.000Z', total_attempts: 50, successful_attempts: 50, attempted_problem_ids: [] },
     ]);
+    await seedStore(testDb.db, 'attempts', [makeAttempt({ leetcode_id: 1, success: false })]);
+    await seedStore(testDb.db, 'pattern_ladders', []);
+
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    // 0% accuracy < 80% threshold; no hysteresis grace since the prior record predates node mastery
+    expect(records.find(r => r.tag === 'array').mastered).toBe(false);
+  });
+
+  it('grants demotion hysteresis grace to a record already computed under node mastery', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    getNodeConfig.mockReturnValue(
+      makeNodeConfig({ masteryThreshold: 0.80, minAttemptsRequired: 1, minUniqueRequired: 1, breadthGate: { minRequired: 1 } })
+    );
+    await seedStore(testDb.db, 'tag_mastery', [
+      {
+        tag: 'array', node_type: 'ds', mastered: true, mastery_date: '2025-01-01T00:00:00.000Z',
+        total_attempts: 0, successful_attempts: 0, attempted_problem_ids: [],
+      },
+    ]);
+    // 19 successes then 1 failure recorded via attempt history -> windowed rate 19/20 = 95%, still >= demotion threshold
+    const attempts = Array.from({ length: 19 }, (_, i) => makeAttempt({ leetcode_id: i + 2, success: true }));
+    attempts.push(makeAttempt({ leetcode_id: 1, success: false }));
+    await seedStore(testDb.db, 'attempts', attempts);
+    await seedStore(testDb.db, 'pattern_ladders', []);
+
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records.find(r => r.tag === 'array').mastered).toBe(true);
+  });
+
+  it('integrates ladder coverage into the mastery gate', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    getNodeConfig.mockReturnValue(
+      makeNodeConfig({ masteryThreshold: 0.5, minAttemptsRequired: 1, minUniqueRequired: 1, breadthGate: { minRequired: 1 } })
+    );
+    await seedStore(testDb.db, 'attempts', [makeAttempt({ leetcode_id: 1, success: true })]);
     await seedStore(testDb.db, 'pattern_ladders', [
       makePatternLadder('array', [
-        { id: 'p1', attempted: true },
-        { id: 'p2', attempted: true },
+        { id: 1, attempted: true },
+        { id: 2, attempted: false },
+        { id: 3, attempted: false },
+        { id: 4, attempted: false },
       ]),
     ]);
 
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    // 1/4 = 25% < 70% ladder threshold -> not mastered despite other gates passing
+    expect(records.find(r => r.tag === 'array').mastered).toBe(false);
   });
 
-  it('exercises decay score and mastery ratio computation', async () => {
-    const oldDate = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
-    ]);
-    await seedStore(testDb.db, 'problems', [
-      makeProblem({
-        problem_id: 'p1',
-        tags: ['array'],
-        attempt_stats: { total_attempts: 4, successful_attempts: 2 },
-        last_attempt_date: oldDate,
-      }),
-    ]);
-    await seedStore(testDb.db, 'tag_relationships', []);
-    await seedStore(testDb.db, 'pattern_ladders', []);
+  it('resolves without throwing when openDB rejects', async () => {
+    dbHelper.openDB.mockRejectedValue(new Error('DB failure'));
 
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
-  });
-
-  it('exercises last_attempt_date tracking across multiple user problems', async () => {
-    const newerDate = '2025-06-15T10:00:00.000Z';
-    const olderDate = '2025-01-01T10:00:00.000Z';
-
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
-    ]);
-    await seedStore(testDb.db, 'problems', [
-      makeProblem({
-        problem_id: 'p1',
-        tags: ['array'],
-        attempt_stats: { total_attempts: 2, successful_attempts: 1 },
-        last_attempt_date: olderDate,
-      }),
-      makeProblem({
-        problem_id: 'p2',
-        tags: ['array'],
-        attempt_stats: { total_attempts: 3, successful_attempts: 2 },
-        last_attempt_date: newerDate,
-      }),
-    ]);
-    await seedStore(testDb.db, 'tag_relationships', []);
-    await seedStore(testDb.db, 'pattern_ladders', []);
-
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
-  });
-
-  it('exercises handling user problems with missing attempt_stats', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['array'] }),
-    ]);
-    await seedStore(testDb.db, 'problems', [
-      { problem_id: 'p1', title: 'Test', tags: ['array'] }, // no attempt_stats
-    ]);
-    await seedStore(testDb.db, 'tag_relationships', []);
-    await seedStore(testDb.db, 'pattern_ladders', []);
-
-    await expect(calculateTagMastery()).resolves.toBeUndefined();
-  });
-
-  it('exercises zero-attempt tags with decay_score default of 1', async () => {
-    await seedStore(testDb.db, 'standard_problems', [
-      makeStandardProblem({ id: 's1', tags: ['graph'] }),
-    ]);
-    await seedStore(testDb.db, 'problems', []);
-    await seedStore(testDb.db, 'tag_relationships', []);
-    await seedStore(testDb.db, 'pattern_ladders', []);
-
-    // graph tag has 0 attempts -> decayScore = 1 (default)
     await expect(calculateTagMastery()).resolves.toBeUndefined();
   });
 });
