@@ -41,6 +41,7 @@ export async function onboardUserIfNeeded() {
     const tagMastery = await getAllFromStore("tag_mastery");
     const tagRelationships = await getAllFromStore("tag_relationships");
     const strategyData = await getAllFromStore("strategy_data");
+    const cellProgress = await getAllFromStore("cell_progress");
 
     const isMissingStandardData =
       standardProblems.length === 0 ||
@@ -60,8 +61,21 @@ export async function onboardUserIfNeeded() {
     // node_type entirely. Vacuously false on an empty store, so fresh installs
     // (which build mastery organically per-attempt) never trigger this.
     const needsMasteryBackfill = tagMastery.some((r) => r.node_type === undefined);
+    // cell_progress is a separate, LATER migration point than node mastery.
+    // A user who already passed needsMasteryBackfill (node_type already set)
+    // will never trip that check again, so it can't be relied on to also
+    // catch "cell_progress didn't exist yet when node mastery was migrated."
+    // tagMastery.length > 0 keeps this vacuously false for genuinely fresh
+    // installs (nothing to backfill, cell_progress will populate organically).
+    const needsCellProgressBackfill = cellProgress.length === 0 && tagMastery.length > 0;
 
-    if (!isMissingStandardData && !isMissingUserData && !needsClassificationRefresh && !needsMasteryBackfill) {
+    if (
+      !isMissingStandardData &&
+      !isMissingUserData &&
+      !needsClassificationRefresh &&
+      !needsMasteryBackfill &&
+      !needsCellProgressBackfill
+    ) {
       logger.info("✅ Onboarding skipped — all data present.");
       return { success: true, message: "All data present" };
     }
@@ -71,8 +85,11 @@ export async function onboardUserIfNeeded() {
       await seedStandardProblems();
     }
 
-    if (needsMasteryBackfill) {
-      logger.info("🔄 Backfilling node mastery from attempt history...");
+    if (needsMasteryBackfill || needsCellProgressBackfill) {
+      // calculateTagMastery() rebuilds both node mastery AND cell_progress
+      // (cell_progress.js's calculateCellProgress runs internally) from the
+      // same attempt history in one pass.
+      logger.info("🔄 Backfilling node mastery and cell progress from attempt history...");
       await calculateTagMastery();
     }
 
