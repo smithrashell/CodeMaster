@@ -7,6 +7,8 @@ import { fetchProblemById } from "./standard_problems.js";
 import { v4 as uuidv4 } from "uuid";
 
 import { SessionService } from "../../services/session/sessionService.js";
+import { StorageService } from "../../services/storage/storageService.js";
+import { selectProblemsFromActiveCells } from "./cellProblemSelection.js";
 import logger from "../../utils/logging/logger.js";
 
 // Re-export selection helpers for backwards compatibility
@@ -432,23 +434,42 @@ export async function fetchAdditionalProblems(
     const context = await loadProblemSelectionContext(currentDifficultyCap, fetchAllProblems);
     logProblemSelectionStart(numNewProblems, context);
 
-    const tagDifficultyAllowances = calculateTagDifficultyAllowances(
-      context.enhancedFocusTags, context.masteryData, context.tagRelationshipsRaw
+    const settings = await StorageService.getSettings();
+    const cellAvailableProblems = context.availableProblems.filter((p) => !excludeIds.has(p.id));
+    const selectedProblems = await selectProblemsFromActiveCells(
+      numNewProblems, cellAvailableProblems, settings?.maxDifficulty
     );
+    const cellSelectedCount = selectedProblems.length;
+    const usedProblemIds = new Set([...excludeIds, ...selectedProblems.map((p) => p.id)]);
 
-    const { selectedProblems, usedProblemIds } = await selectPrimaryAndExpansionProblems(
-      numNewProblems, context, tagDifficultyAllowances, currentDifficultyCap, excludeIds
+    const remainingAfterCells = numNewProblems - selectedProblems.length;
+    if (remainingAfterCells > 0) {
+      logger.info(
+        `Cell-based selection found ${cellSelectedCount}/${numNewProblems}; falling back to tag/ladder pipeline for the rest`
+      );
+
+      const tagDifficultyAllowances = calculateTagDifficultyAllowances(
+        context.enhancedFocusTags, context.masteryData, context.tagRelationshipsRaw
+      );
+
+      const fallbackResult = await selectPrimaryAndExpansionProblems(
+        remainingAfterCells, context, tagDifficultyAllowances, currentDifficultyCap, usedProblemIds
+      );
+      selectedProblems.push(...fallbackResult.selectedProblems);
+      fallbackResult.usedProblemIds.forEach((id) => usedProblemIds.add(id));
+
+      await expandWithRemainingFocusTags({
+        numNewProblems, selectedProblems, usedProblemIds, context, currentDifficultyCap
+      });
+
+      fillRemainingWithRandomProblems(
+        numNewProblems, selectedProblems, usedProblemIds, context.availableProblems
+      );
+    }
+
+    logger.info(
+      `Final selection: ${selectedProblems.length} problems (${cellSelectedCount} from active cells, ${selectedProblems.length - cellSelectedCount} from fallback)`
     );
-
-    await expandWithRemainingFocusTags({
-      numNewProblems, selectedProblems, usedProblemIds, context, currentDifficultyCap
-    });
-
-    fillRemainingWithRandomProblems(
-      numNewProblems, selectedProblems, usedProblemIds, context.availableProblems
-    );
-
-    logger.info(`Final selection: ${selectedProblems.length} problems`);
     return selectedProblems;
   } catch (error) {
     logger.error("Error in fetchAdditionalProblems:", error);

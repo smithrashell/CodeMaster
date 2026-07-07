@@ -61,6 +61,14 @@ jest.mock('../standard_problems.js', () => ({
   fetchProblemById: jest.fn().mockResolvedValue(null),
 }));
 
+jest.mock('../cellProblemSelection.js', () => ({
+  selectProblemsFromActiveCells: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('../../../services/storage/storageService.js', () => ({
+  StorageService: { getSettings: jest.fn().mockResolvedValue({ maxDifficulty: 'all' }) },
+}));
+
 jest.mock('../../../services/attempts/attemptsService.js', () => ({
   AttemptsService: { addAttempt: jest.fn().mockResolvedValue(undefined) },
 }));
@@ -77,6 +85,8 @@ jest.mock('../../../services/session/sessionService.js', () => ({
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
 import { dbHelper } from '../../index.js';
 import { getAllStandardProblems, fetchProblemById } from '../standard_problems.js';
+import { selectProblemsFromActiveCells } from '../cellProblemSelection.js';
+import { StorageService } from '../../../services/storage/storageService.js';
 import { AttemptsService } from '../../../services/attempts/attemptsService.js';
 import { SessionService } from '../../../services/session/sessionService.js';
 import {
@@ -895,6 +905,62 @@ describe('fetchAdditionalProblems', () => {
 
     expect(expandWithRemainingFocusTags).toHaveBeenCalled();
     expect(fillRemainingWithRandomProblems).toHaveBeenCalled();
+  });
+
+  it('uses cell-based selection as the primary source, passing settings.maxDifficulty through', async () => {
+    const cellProblems = [{ id: 10, title: 'cell-p1' }, { id: 11, title: 'cell-p2' }];
+    selectProblemsFromActiveCells.mockResolvedValueOnce(cellProblems);
+    StorageService.getSettings.mockResolvedValueOnce({ maxDifficulty: 'Medium' });
+
+    const result = await fetchAdditionalProblems(2, new Set());
+
+    expect(result).toEqual(cellProblems);
+    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'Medium');
+  });
+
+  it('does not fall back to the tag/ladder pipeline when cell-based selection fully satisfies the count', async () => {
+    selectProblemsFromActiveCells.mockResolvedValueOnce([
+      { id: 20, title: 'cell-p1' },
+      { id: 21, title: 'cell-p2' },
+    ]);
+
+    const result = await fetchAdditionalProblems(2, new Set());
+
+    expect(result).toHaveLength(2);
+    expect(selectPrimaryAndExpansionProblems).not.toHaveBeenCalled();
+    expect(expandWithRemainingFocusTags).not.toHaveBeenCalled();
+    expect(fillRemainingWithRandomProblems).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the tag/ladder pipeline only for the gap cell-based selection could not fill', async () => {
+    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 30, title: 'cell-p1' }]);
+    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
+      selectedProblems: [{ id: 40, title: 'fallback-p1' }, { id: 41, title: 'fallback-p2' }],
+      usedProblemIds: new Set([30, 40, 41]),
+    });
+
+    const result = await fetchAdditionalProblems(3, new Set());
+
+    // 1 from cells + 2 from fallback = 3, and the fallback was only asked for the gap (2), not the full count (3)
+    expect(result).toHaveLength(3);
+    // Assert the count arg directly rather than the whole call (the usedProblemIds
+    // Set argument is mutated by production code after this call, so a
+    // toHaveBeenCalledWith Set match would reflect its later, not call-time, contents).
+    expect(selectPrimaryAndExpansionProblems.mock.calls[0][0]).toBe(2);
+  });
+
+  it('excludes already-used problem ids from the fallback pipeline\'s exclusion set', async () => {
+    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 50, title: 'cell-p1' }]);
+    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
+      selectedProblems: [],
+      usedProblemIds: new Set(),
+    });
+
+    await fetchAdditionalProblems(2, new Set([99]));
+
+    const excludeSetPassed = selectPrimaryAndExpansionProblems.mock.calls[0][4];
+    expect(excludeSetPassed.has(99)).toBe(true); // original excludeIds preserved
+    expect(excludeSetPassed.has(50)).toBe(true); // cell-selected id also excluded from fallback
   });
 });
 
