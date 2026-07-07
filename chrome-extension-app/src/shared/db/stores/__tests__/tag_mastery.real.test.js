@@ -39,8 +39,18 @@ jest.mock('../../../constants/masteryNodes.js', () => ({
   isDsNode: jest.fn((id) => ['array', 'graph'].includes(id)),
 }));
 
+// StorageService.getSettings() detects "content script context" via
+// window.location.protocol, which is always true-ish under jsdom -- it would
+// silently ignore anything seeded in the real settings store and always
+// return hardcoded defaults. Mock it directly instead so maxDifficulty is
+// actually controllable per test.
+jest.mock('../../../services/storage/storageService.js', () => ({
+  StorageService: { getSettings: jest.fn() },
+}));
+
 import { dbHelper } from '../../index.js';
 import { getProblemClassification, getNodeConfig } from '../../../constants/masteryNodes.js';
+import { StorageService } from '../../../services/storage/storageService.js';
 import {
   createTestDb,
   closeTestDb,
@@ -64,6 +74,9 @@ let testDb;
 beforeEach(async () => {
   testDb = await createTestDb();
   dbHelper.openDB.mockImplementation(() => Promise.resolve(testDb.db));
+  // Matches the real default (_createDefaultSettings in storageService.js) --
+  // no difficulty cap unless a test explicitly overrides it.
+  StorageService.getSettings.mockResolvedValue({ maxDifficulty: 'all' });
 });
 
 afterEach(() => {
@@ -282,6 +295,38 @@ describe('updateTagMasteryForAttempt', () => {
     const cellRecords = await readAll(testDb.db, 'cell_progress');
     const cellRecord = cellRecords.find(c => c.cell === 'array::monotonic queue');
     expect(cellRecord.current_difficulty).toBe('hard');
+  });
+
+  it('steps a cell up in difficulty across real attempts when accuracy clears the threshold (default settings, no cap)', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    await seedStore(testDb.db, 'pattern_ladders', []);
+    // beforeEach already sets maxDifficulty: 'all' (no cap)
+
+    for (let i = 1; i <= 3; i++) {
+      await updateTagMasteryForAttempt({ title: `P${i}`, leetcode_id: i }, { success: true });
+    }
+
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    const cellRecord = cellRecords.find(c => c.cell === 'array::two pointers');
+    expect(cellRecord.current_difficulty).toBe('medium');
+  });
+
+  it('does not step a cell above the user\'s configured maxDifficulty even at 100% accuracy', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    await seedStore(testDb.db, 'pattern_ladders', []);
+    StorageService.getSettings.mockResolvedValue({ maxDifficulty: 'Easy' });
+
+    for (let i = 1; i <= 3; i++) {
+      await updateTagMasteryForAttempt({ title: `P${i}`, leetcode_id: i }, { success: true });
+    }
+
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    const cellRecord = cellRecords.find(c => c.cell === 'array::two pointers');
+    expect(cellRecord.current_difficulty).toBe('easy');
   });
 
   it('sets mastered=true when all mastery gates including breadth are satisfied', async () => {

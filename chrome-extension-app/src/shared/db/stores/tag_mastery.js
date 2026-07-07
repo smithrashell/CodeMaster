@@ -12,9 +12,11 @@ import {
   initializeCellProgress,
   getCellProgressRecord,
   saveCellProgressRecord,
-  updateCellProgressForAttempt
+  updateCellProgressForAttempt,
+  evaluateDifficultyStep
 } from "./cell_progress.js";
 import { getCellProblemCounts } from "../../constants/cellStats.js";
+import { StorageService } from "../../services/storage/storageService.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -43,7 +45,14 @@ export async function updateTagMasteryForAttempt(problem, attempt) {
       return;
     }
 
-    const context = { problem, isSuccess, attemptDate, cell, primaryDs, primaryTechnique };
+    // Fetched before the transaction opens, same reason ladder coverage is
+    // pre-fetched below — avoid awaiting async work inside a live IndexedDB
+    // transaction. settings.maxDifficulty is a hard ceiling on cell difficulty
+    // step-ups (docs/traversal-algorithm-spec.md §5) — never bypassed by the
+    // adaptive stepping logic, same relationship the whole-session adaptive
+    // cap already has with it (applyUserDifficultyCeiling, sessions.js).
+    const settings = await StorageService.getSettings();
+    const context = { problem, isSuccess, attemptDate, cell, primaryDs, primaryTechnique, maxDifficulty: settings?.maxDifficulty };
     await updateTagMasteryRecords(db, nodes, context);
 
     console.log("✅ Node mastery updated for attempt");
@@ -172,20 +181,17 @@ async function updateCellProgressForContext(cellProgressStore, context) {
   // queue) have zero Easy/Medium problems. getCellProblemCounts is a pure
   // in-memory lookup (pattern_stats.json is already fully bundled), so this
   // costs nothing extra per attempt.
+  const problemCounts = getCellProblemCounts(context.cell);
   const cellProgress = existing || initializeCellProgress(
     context.cell,
     context.primaryDs,
     context.primaryTechnique,
-    getCellProblemCounts(context.cell)
+    problemCounts
   );
 
   const problemId = context.problem.leetcode_id || context.problem.id || context.problem.problem_id;
   updateCellProgressForAttempt(cellProgress, problemId, context.isSuccess, context.attemptDate);
-
-  // NOTE: difficulty-stepping (evaluateDifficultyStep) is deliberately not
-  // called here yet -- it also needs settings.maxDifficulty threaded through
-  // from the caller (attemptsService.js has no settings dependency today),
-  // which is a separate wiring decision, not implied by this lookup module.
+  evaluateDifficultyStep(cellProgress, context.isSuccess, problemCounts, context.maxDifficulty);
 
   await saveCellProgressRecord(cellProgressStore, cellProgress);
 }
