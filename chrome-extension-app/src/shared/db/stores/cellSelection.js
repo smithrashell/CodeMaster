@@ -1,5 +1,7 @@
 import { StorageService } from "../../services/storage/storageService.js";
 import { getAdjacentCells, getCellStats } from "../../constants/cellStats.js";
+import { getAllCellProgress } from "./cell_progress.js";
+import { getAllTagMastery } from "./tag_mastery.js";
 
 /**
  * cellSelection — the DS×Technique cell traversal decision engine:
@@ -50,13 +52,52 @@ export async function getActiveCells() {
 }
 
 /**
- * Resets the active-cell pointer to the cold-start default and persists it.
+ * Resets the active-cell pointer, choosing a sensible resume point when the
+ * user already has cell history instead of blindly defaulting to
+ * START_CELL — a user who already completed problems before this pointer
+ * existed should not be sent back to array::counting regardless of where
+ * their real progress is. Falls back to START_CELL only when there is
+ * genuinely no cell_progress history yet (a real fresh user).
  * @returns {Promise<Array<{cell, role, activated_at}>>}
  */
 export async function initializeActiveCells() {
-  const cells = [{ cell: START_CELL, role: "primary", activated_at: new Date().toISOString() }];
+  const resumeCell = await pickResumeCellFromHistory();
+  const cells = [{ cell: resumeCell || START_CELL, role: "primary", activated_at: new Date().toISOString() }];
   await setActiveCells(cells);
   return cells;
+}
+
+/**
+ * Fetches real cell_progress + mastery history and picks a resume cell via
+ * selectResumeCell. Returns null when there's no history at all (the
+ * caller falls back to START_CELL in that case).
+ * @returns {Promise<string|null>}
+ */
+async function pickResumeCellFromHistory() {
+  const cellProgressRecords = await getAllCellProgress();
+  if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
+
+  const masteryRecords = await getAllTagMastery();
+  const masteryByNode = new Map(masteryRecords.map((m) => [m.tag, m]));
+  const cellProgressByCell = new Map(cellProgressRecords.map((r) => [r.cell, r]));
+
+  const shouldMove = (cellId) => {
+    const stats = getCellStats(cellId);
+    if (!stats) return false;
+    return shouldMoveFromCell(
+      cellProgressByCell.get(cellId),
+      cellId,
+      masteryByNode.get(stats.primary_ds),
+      masteryByNode.get(stats.primary_technique)
+    );
+  };
+  const isCellMasteredCheck = (cellId) => {
+    const stats = getCellStats(cellId);
+    if (!stats) return false;
+    return isCellToppedOut(masteryByNode.get(stats.primary_ds), masteryByNode.get(stats.primary_technique));
+  };
+
+  return selectResumeCell(cellProgressRecords, shouldMove, isCellMasteredCheck);
 }
 
 /**
@@ -94,6 +135,35 @@ export function rankAdjacentCells(currentCell, isCellMastered) {
     if (aMastered !== bMastered) return aMastered ? 1 : -1; // unmastered candidates first
     return 0;
   });
+}
+
+/**
+ * Picks the best cell to resume at for a user who already has cell_progress
+ * history, instead of blindly cold-starting at START_CELL. Prefers the most
+ * recently active cell that doesn't need to move yet; if it does need to
+ * move (exhausted or topped out), applies the same movement logic used in
+ * steady state (rankAdjacentCells) to find where it should move to instead
+ * of resuming somewhere stale.
+ * @param {Object[]} cellProgressRecords - every cell_progress record (getAllCellProgress())
+ * @param {(cellId:string) => boolean} shouldMove
+ * @param {(cellId:string) => boolean} isCellMastered
+ * @returns {string|null} the resume cell id, or null if there's truly nothing to resume from
+ */
+export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered) {
+  if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
+
+  const sortedByRecency = [...cellProgressRecords].sort(
+    (a, b) => new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0)
+  );
+
+  for (const record of sortedByRecency) {
+    if (!shouldMove(record.cell)) return record.cell;
+
+    const candidates = rankAdjacentCells(record.cell, isCellMastered);
+    if (candidates[0]) return candidates[0].cell;
+  }
+
+  return null; // every known cell needs to move and has nowhere to go (defensive, shouldn't happen)
 }
 
 // ---------------------------------------------------------------------------

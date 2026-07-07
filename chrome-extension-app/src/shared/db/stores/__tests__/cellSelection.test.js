@@ -5,12 +5,26 @@ jest.mock('../../../services/storage/storageService.js', () => ({
   },
 }));
 
+// pickResumeCellFromHistory's DB reads -- mocked so the new resume-cell tests
+// are deterministic instead of depending on the shared global fake-indexeddb
+// instance (test/setup.js installs fake-indexeddb/auto for every test file)
+// happening to be empty.
+jest.mock('../cell_progress.js', () => ({
+  getAllCellProgress: jest.fn(),
+}));
+jest.mock('../tag_mastery.js', () => ({
+  getAllTagMastery: jest.fn(),
+}));
+
 import { StorageService } from '../../../services/storage/storageService.js';
+import { getAllCellProgress } from '../cell_progress.js';
+import { getAllTagMastery } from '../tag_mastery.js';
 import {
   getActiveCells,
   initializeActiveCells,
   setActiveCells,
   rankAdjacentCells,
+  selectResumeCell,
   isCellExhausted,
   isCellToppedOut,
   shouldMoveFromCell,
@@ -23,6 +37,9 @@ import {
 beforeEach(() => {
   jest.clearAllMocks();
   StorageService.setSessionState.mockResolvedValue({ status: 'success' });
+  // Default: no history -- pickResumeCellFromHistory returns null, callers fall back to START_CELL.
+  getAllCellProgress.mockResolvedValue([]);
+  getAllTagMastery.mockResolvedValue([]);
 });
 
 describe('START_CELL', () => {
@@ -75,11 +92,89 @@ describe('getActiveCells / initializeActiveCells / setActiveCells', () => {
     );
   });
 
-  it('initializeActiveCells persists and returns the cold-start default', async () => {
+  it('initializeActiveCells persists and returns the cold-start default when there is no cell history', async () => {
     const cells = await initializeActiveCells();
 
     expect(cells).toEqual([expect.objectContaining({ cell: START_CELL, role: 'primary' })]);
     expect(StorageService.setSessionState).toHaveBeenCalled();
+  });
+
+  it('initializeActiveCells resumes at real history instead of START_CELL for an existing user', async () => {
+    // A user with prior attempts already has a cell_progress record for
+    // array::two pointers -- this is the exact "I already have attempts,
+    // don't send me back to array::counting" scenario.
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::two pointers', attempted_problem_ids: [1, 2], last_active_at: '2026-01-01T00:00:00.000Z' },
+    ]);
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', mastered: false },
+      { tag: 'two pointers', mastered: false },
+    ]);
+
+    const cells = await initializeActiveCells();
+
+    expect(cells).toEqual([expect.objectContaining({ cell: 'array::two pointers', role: 'primary' })]);
+  });
+
+  it('initializeActiveCells moves off a resumed cell that is already exhausted or topped out', async () => {
+    // array::monotonic queue has totalProblems: 3 (real pattern_stats.json data)
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], last_active_at: '2026-01-01T00:00:00.000Z' },
+    ]);
+    getAllTagMastery.mockResolvedValue([]);
+
+    const cells = await initializeActiveCells();
+
+    expect(cells[0].cell).not.toBe('array::monotonic queue');
+    expect(cells[0].cell).not.toBe(START_CELL); // resumed via movement logic, not the hardcoded default
+  });
+});
+
+describe('selectResumeCell', () => {
+  it('returns null when there is no history at all', () => {
+    expect(selectResumeCell([], () => false, () => false)).toBeNull();
+    expect(selectResumeCell(null, () => false, () => false)).toBeNull();
+  });
+
+  it('picks the most recently active cell when it does not need to move', () => {
+    const records = [
+      { cell: 'array::two pointers', last_active_at: '2026-01-01T00:00:00.000Z' },
+      { cell: 'array::backtracking', last_active_at: '2026-01-03T00:00:00.000Z' },
+      { cell: 'array::greedy', last_active_at: '2026-01-02T00:00:00.000Z' },
+    ];
+
+    const resumeCell = selectResumeCell(records, () => false, () => false);
+
+    expect(resumeCell).toBe('array::backtracking'); // most recent last_active_at
+  });
+
+  it('moves off the most recent cell via rankAdjacentCells when it needs to move', () => {
+    const records = [{ cell: 'array::backtracking', last_active_at: '2026-01-01T00:00:00.000Z' }];
+
+    const resumeCell = selectResumeCell(records, () => true, () => false);
+
+    expect(resumeCell).toBe('array::dynamic programming'); // real top-ranked neighbor
+  });
+
+  it('falls through to the next-most-recent cell if the top one needs to move and has no candidates', () => {
+    const records = [
+      { cell: 'not-a-real-cell::nope', last_active_at: '2026-01-02T00:00:00.000Z' },
+      { cell: 'array::two pointers', last_active_at: '2026-01-01T00:00:00.000Z' },
+    ];
+    const shouldMove = (cellId) => cellId === 'not-a-real-cell::nope';
+
+    const resumeCell = selectResumeCell(records, shouldMove, () => false);
+
+    expect(resumeCell).toBe('array::two pointers');
+  });
+
+  it('treats a missing last_active_at as oldest', () => {
+    const records = [
+      { cell: 'array::two pointers', last_active_at: null },
+      { cell: 'array::backtracking', last_active_at: '2026-01-01T00:00:00.000Z' },
+    ];
+
+    expect(selectResumeCell(records, () => false, () => false)).toBe('array::backtracking');
   });
 });
 
