@@ -18,6 +18,8 @@ import {
   saveCellProgressRecord,
   updateCellProgressForAttempt,
   setCellDifficulty,
+  evaluateDifficultyStep,
+  availableDifficulties,
   getCellProgress,
   getAllCellProgress,
 } from '../cell_progress.js';
@@ -34,7 +36,7 @@ afterEach(() => {
 });
 
 describe('initializeCellProgress', () => {
-  it('builds a default record starting at easy difficulty', () => {
+  it('builds a default record starting at easy difficulty when no problemCounts given', () => {
     const record = initializeCellProgress('array::two pointers', 'array', 'two pointers');
     expect(record).toEqual({
       cell: 'array::two pointers',
@@ -45,8 +47,39 @@ describe('initializeCellProgress', () => {
       attempted_problem_ids: [],
       current_difficulty: 'easy',
       recent_results: [],
+      consecutive_fails: 0,
+      probe_difficulty: null,
       last_active_at: null,
     });
+  });
+
+  it('starts at easy when problemCounts has easy problems', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', { easy: 5, medium: 10, hard: 2 });
+    expect(record.current_difficulty).toBe('easy');
+  });
+
+  it('starts at the lowest available difficulty when the cell has no easy problems', () => {
+    // e.g. array::monotonic queue in the real taxonomy: easy=0, medium=0, hard=3
+    const record = initializeCellProgress('array::monotonic queue', 'array', 'monotonic queue', { easy: 0, medium: 0, hard: 3 });
+    expect(record.current_difficulty).toBe('hard');
+  });
+
+  it('starts at medium when the cell has no easy but has medium problems', () => {
+    const record = initializeCellProgress('array::monotonic queue', 'array', 'monotonic queue', { easy: 0, medium: 4, hard: 3 });
+    expect(record.current_difficulty).toBe('medium');
+  });
+});
+
+describe('availableDifficulties', () => {
+  it('returns only tiers with a nonzero population, in ascending order', () => {
+    expect(availableDifficulties({ easy: 1, medium: 0, hard: 5 })).toEqual(['easy', 'hard']);
+    expect(availableDifficulties({ easy: 0, medium: 0, hard: 3 })).toEqual(['hard']);
+    expect(availableDifficulties({ easy: 2, medium: 3, hard: 1 })).toEqual(['easy', 'medium', 'hard']);
+  });
+
+  it('handles missing/undefined problemCounts gracefully', () => {
+    expect(availableDifficulties(undefined)).toEqual([]);
+    expect(availableDifficulties({})).toEqual([]);
   });
 });
 
@@ -115,19 +148,167 @@ describe('updateCellProgressForAttempt', () => {
 });
 
 describe('setCellDifficulty', () => {
-  it('changes current_difficulty and resets recent_results', () => {
+  it('changes current_difficulty and resets recent_results, consecutive_fails, and probe_difficulty', () => {
     const record = initializeCellProgress('array::two pointers', 'array', 'two pointers');
     updateCellProgressForAttempt(record, 1, true, '2026-01-01T00:00:00.000Z');
     updateCellProgressForAttempt(record, 2, false, '2026-01-02T00:00:00.000Z');
+    record.consecutive_fails = 2;
+    record.probe_difficulty = 'easy';
     expect(record.recent_results).toHaveLength(2);
 
     setCellDifficulty(record, 'medium');
 
     expect(record.current_difficulty).toBe('medium');
     expect(record.recent_results).toEqual([]);
+    expect(record.consecutive_fails).toBe(0);
+    expect(record.probe_difficulty).toBeNull();
     // Volume/attempted-id history is untouched by a difficulty change
     expect(record.total_attempts).toBe(2);
     expect(record.attempted_problem_ids).toEqual([1, 2]);
+  });
+});
+
+describe('evaluateDifficultyStep', () => {
+  const counts = { easy: 5, medium: 5, hard: 5 };
+
+  it('steps up one level after 3 attempts clear 80% accuracy', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    updateCellProgressForAttempt(record, 1, true, 't1');
+    evaluateDifficultyStep(record, true, counts);
+    updateCellProgressForAttempt(record, 2, true, 't2');
+    evaluateDifficultyStep(record, true, counts);
+    updateCellProgressForAttempt(record, 3, true, 't3');
+    evaluateDifficultyStep(record, true, counts);
+
+    expect(record.current_difficulty).toBe('medium');
+    expect(record.recent_results).toEqual([]); // reset by the step
+  });
+
+  it('does not step up before the minimum sample size is reached', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    updateCellProgressForAttempt(record, 1, true, 't1');
+    evaluateDifficultyStep(record, true, counts);
+    updateCellProgressForAttempt(record, 2, true, 't2');
+    evaluateDifficultyStep(record, true, counts);
+
+    expect(record.current_difficulty).toBe('easy');
+  });
+
+  it('does not step up when accuracy is below 80%', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    [true, true, false].forEach((success, i) => {
+      updateCellProgressForAttempt(record, i + 1, success, `t${i}`);
+      evaluateDifficultyStep(record, success, counts);
+    });
+
+    // 2/3 = 66.7% < 80%
+    expect(record.current_difficulty).toBe('easy');
+  });
+
+  it('never steps up past the highest available difficulty', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'hard';
+
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, true, `t${i}`);
+      evaluateDifficultyStep(record, true, counts);
+    }
+
+    expect(record.current_difficulty).toBe('hard');
+  });
+
+  it('triggers a probe (not a demotion) on 3 consecutive fails', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'medium';
+
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, false, `t${i}`);
+      evaluateDifficultyStep(record, false, counts);
+    }
+
+    // Still at medium -- only a probe was queued, not a real demotion
+    expect(record.current_difficulty).toBe('medium');
+    expect(record.probe_difficulty).toBe('easy');
+  });
+
+  it('resumes at the original difficulty when the probe succeeds', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'medium';
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, false, `t${i}`);
+      evaluateDifficultyStep(record, false, counts);
+    }
+    expect(record.probe_difficulty).toBe('easy');
+
+    // The probe problem (served at easy) succeeds
+    updateCellProgressForAttempt(record, 4, true, 't4');
+    evaluateDifficultyStep(record, true, counts);
+
+    expect(record.current_difficulty).toBe('medium'); // unchanged
+    expect(record.probe_difficulty).toBeNull();
+    expect(record.consecutive_fails).toBe(0);
+  });
+
+  it('steps down for real when the probe also fails', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'medium';
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, false, `t${i}`);
+      evaluateDifficultyStep(record, false, counts);
+    }
+    expect(record.probe_difficulty).toBe('easy');
+
+    // The probe problem (served at easy) also fails -- confirms a real gap
+    updateCellProgressForAttempt(record, 4, false, 't4');
+    evaluateDifficultyStep(record, false, counts);
+
+    expect(record.current_difficulty).toBe('easy'); // stepped down for real
+    expect(record.probe_difficulty).toBeNull();
+    expect(record.consecutive_fails).toBe(0);
+    expect(record.recent_results).toEqual([]); // window reset for the new tier
+  });
+
+  it('logs a floor condition and resets the fail streak instead of probing below the lowest available difficulty', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    // current_difficulty defaults to "easy" -- already the floor
+
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, false, `t${i}`);
+      evaluateDifficultyStep(record, false, counts);
+    }
+
+    expect(record.current_difficulty).toBe('easy');
+    expect(record.probe_difficulty).toBeNull();
+    expect(record.consecutive_fails).toBe(0);
+  });
+
+  it('never probes below a cell whose only tier is Hard', () => {
+    const hardOnly = { easy: 0, medium: 0, hard: 3 };
+    const record = initializeCellProgress('array::monotonic queue', 'array', 'monotonic queue', hardOnly);
+    expect(record.current_difficulty).toBe('hard');
+
+    for (let i = 1; i <= 3; i++) {
+      updateCellProgressForAttempt(record, i, false, `t${i}`);
+      evaluateDifficultyStep(record, false, hardOnly);
+    }
+
+    expect(record.current_difficulty).toBe('hard');
+    expect(record.probe_difficulty).toBeNull();
+  });
+
+  it('resets consecutive_fails to 0 on any success at the current difficulty', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    updateCellProgressForAttempt(record, 1, false, 't1');
+    evaluateDifficultyStep(record, false, counts);
+    updateCellProgressForAttempt(record, 2, false, 't2');
+    evaluateDifficultyStep(record, false, counts);
+    expect(record.consecutive_fails).toBe(2);
+
+    updateCellProgressForAttempt(record, 3, true, 't3');
+    evaluateDifficultyStep(record, true, counts);
+
+    expect(record.consecutive_fails).toBe(0);
+    expect(record.probe_difficulty).toBeNull();
   });
 });
 

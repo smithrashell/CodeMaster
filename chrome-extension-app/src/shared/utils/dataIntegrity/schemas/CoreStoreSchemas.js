@@ -117,6 +117,8 @@ export const CELL_PROGRESS_SCHEMA = {
     attempted_problem_ids: { type: "array", items: { type: "integer", minimum: 1 } },
     current_difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
     recent_results: { type: "array", items: { type: "boolean" } },
+    consecutive_fails: { type: "integer", minimum: 0 },
+    probe_difficulty: { type: ["string", "null"], enum: ["easy", "medium", "hard", null] },
     last_active_at: COMMON_TYPES.timestamp,
   },
   additionalProperties: false,
