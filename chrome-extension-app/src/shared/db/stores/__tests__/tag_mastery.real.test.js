@@ -97,10 +97,12 @@ function makePatternLadder(tag, problems = []) {
 }
 
 function makeClassification(overrides = {}) {
+  const primary_ds = overrides.primary_ds ?? 'array';
+  const primary_technique = overrides.primary_technique ?? 'two pointers';
   return {
-    primary_ds: 'array',
-    primary_technique: 'two pointers',
-    cell: 'array::two pointers',
+    primary_ds,
+    primary_technique,
+    cell: `${primary_ds}::${primary_technique}`,
     cell_status: 'confirmed',
     ...overrides,
   };
@@ -149,6 +151,20 @@ describe('updateTagMasteryForAttempt', () => {
     expect(arrayRec.last_practiced).toBeTruthy();
     expect(techRec.node_type).toBe('technique');
     expect(techRec.ds_touched).toEqual(['array']);
+
+    // Same attempt also writes a cell_progress record, in the same transaction
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    expect(cellRecords).toHaveLength(1);
+    expect(cellRecords[0]).toMatchObject({
+      cell: 'array::two pointers',
+      primary_ds: 'array',
+      primary_technique: 'two pointers',
+      total_attempts: 1,
+      successful_attempts: 1,
+      current_difficulty: 'easy',
+      attempted_problem_ids: [1],
+      recent_results: [true],
+    });
   });
 
   it('increments counters on an existing mastery record', async () => {
@@ -213,6 +229,7 @@ describe('updateTagMasteryForAttempt', () => {
 
     const records = await readAll(testDb.db, 'tag_mastery');
     expect(records).toHaveLength(0);
+    expect(await readAll(testDb.db, 'cell_progress')).toHaveLength(0);
   });
 
   it('skips update when the problem is fallback-classified', async () => {
@@ -224,6 +241,7 @@ describe('updateTagMasteryForAttempt', () => {
 
     const records = await readAll(testDb.db, 'tag_mastery');
     expect(records).toHaveLength(0);
+    expect(await readAll(testDb.db, 'cell_progress')).toHaveLength(0);
   });
 
   it('credits different nodes for problems in different cells', async () => {
@@ -243,6 +261,11 @@ describe('updateTagMasteryForAttempt', () => {
     expect(records).toHaveLength(4);
     const tags = records.map(r => r.tag).sort();
     expect(tags).toEqual(['array', 'depth-first search', 'graph', 'two pointers']);
+
+    // Two distinct cells visited -> two distinct cell_progress records
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    const cells = cellRecords.map(c => c.cell).sort();
+    expect(cells).toEqual(['array::two pointers', 'graph::depth-first search']);
   });
 
   it('sets mastered=true when all mastery gates including breadth are satisfied', async () => {

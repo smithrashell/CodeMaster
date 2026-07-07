@@ -8,6 +8,12 @@ import {
   getAllNodeIds,
   isDsNode
 } from "../../constants/masteryNodes.js";
+import {
+  initializeCellProgress,
+  getCellProgressRecord,
+  saveCellProgressRecord,
+  updateCellProgressForAttempt
+} from "./cell_progress.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -29,14 +35,14 @@ async function writeMasteryToDatabase(tagMasteryStore, record) {
 export async function updateTagMasteryForAttempt(problem, attempt) {
   try {
     const db = await openDB();
-    const { nodes, isSuccess, attemptDate } = prepareAttemptData(problem, attempt);
+    const { nodes, isSuccess, attemptDate, cell, primaryDs, primaryTechnique } = prepareAttemptData(problem, attempt);
 
     if (nodes.length === 0) {
       console.warn(`⚠️ Problem "${problem.title}" is unclassified or has no DS×Technique cell, skipping mastery credit`);
       return;
     }
 
-    const context = { problem, isSuccess, attemptDate };
+    const context = { problem, isSuccess, attemptDate, cell, primaryDs, primaryTechnique };
     await updateTagMasteryRecords(db, nodes, context);
 
     console.log("✅ Node mastery updated for attempt");
@@ -70,7 +76,14 @@ function prepareAttemptData(problem, attempt) {
     problemId: problem.leetcode_id || problem.id
   });
 
-  return { nodes, isSuccess, attemptDate };
+  return {
+    nodes,
+    isSuccess,
+    attemptDate,
+    cell: classification.cell,
+    primaryDs: classification.primary_ds,
+    primaryTechnique: classification.primary_technique
+  };
 }
 
 export async function getLadderCoverage(db, tag) {
@@ -112,9 +125,14 @@ async function updateTagMasteryRecords(db, nodes, context) {
     ladderCoverageMap.set(node.id, coverage);
   }
 
-  // Now start the transaction and do all updates synchronously
-  const transaction = db.transaction(["tag_mastery"], "readwrite");
+  // Now start the transaction and do all updates synchronously. cell_progress
+  // is included in the SAME transaction as the DS/technique node writes below —
+  // one attempt updates its cell record and both parent nodes atomically, per
+  // docs/traversal-algorithm-spec.md §1 (a partial failure must not leave the
+  // cell's record out of sync with the nodes that aggregate it).
+  const transaction = db.transaction(["tag_mastery", "cell_progress"], "readwrite");
   const tagMasteryStore = transaction.objectStore("tag_mastery");
+  const cellProgressStore = transaction.objectStore("cell_progress");
 
   for (const node of nodes) {
     const currentRecord = await getMasteryRecord(tagMasteryStore, node.id);
@@ -136,12 +154,24 @@ async function updateTagMasteryRecords(db, nodes, context) {
     await saveMasteryRecord(tagMasteryStore, masteryData);
   }
 
+  await updateCellProgressForContext(cellProgressStore, context);
+
   // Wait for transaction to complete before returning
   await new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(new Error('Transaction aborted'));
   });
+}
+
+async function updateCellProgressForContext(cellProgressStore, context) {
+  const existing = await getCellProgressRecord(cellProgressStore, context.cell);
+  const cellProgress = existing || initializeCellProgress(context.cell, context.primaryDs, context.primaryTechnique);
+
+  const problemId = context.problem.leetcode_id || context.problem.id || context.problem.problem_id;
+  updateCellProgressForAttempt(cellProgress, problemId, context.isSuccess, context.attemptDate);
+
+  await saveCellProgressRecord(cellProgressStore, cellProgress);
 }
 
 // A DS node's breadth is measured by distinct techniques touched, and vice versa.
