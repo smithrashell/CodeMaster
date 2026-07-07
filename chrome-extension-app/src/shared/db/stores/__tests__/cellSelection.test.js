@@ -31,6 +31,7 @@ import {
   shouldPromoteConcurrency,
   shouldDemoteConcurrency,
   advanceActiveCells,
+  advanceActiveCellsAfterAttempt,
   START_CELL,
 } from '../cellSelection.js';
 
@@ -389,5 +390,71 @@ describe('advanceActiveCells', () => {
     // progress recorded yet for the new cell it moved into).
     expect(next).toHaveLength(1);
     expect(next[0].cell).toBe('array::dynamic programming');
+  });
+});
+
+describe('advanceActiveCellsAfterAttempt', () => {
+  it('persists a move when the active cell is exhausted', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      cells: [{ cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' }],
+    });
+    // array::monotonic queue has totalProblems: 3 -- fully attempted, must move.
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+    ]);
+    getAllTagMastery.mockResolvedValue([]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next).toHaveLength(1);
+    expect(next[0].cell).not.toBe('array::monotonic queue');
+    expect(StorageService.setSessionState).toHaveBeenCalledWith(
+      'active_cells',
+      expect.objectContaining({ cells: next })
+    );
+  });
+
+  it('does not persist when nothing changed (attempt was in a non-active cell, or performance is flat)', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      cells: [{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }],
+    });
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::two pointers', attempted_problem_ids: [1], recent_results: [true, false] },
+    ]);
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', mastered: false },
+      { tag: 'two pointers', mastered: false },
+    ]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next).toEqual([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    expect(StorageService.setSessionState).not.toHaveBeenCalled();
+  });
+
+  it('persists a promotion to 2 concurrent cells when the primary is doing well', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      cells: [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }],
+    });
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::backtracking', attempted_problem_ids: [1, 2, 3], recent_results: [true, true, true] },
+    ]);
+    getAllTagMastery.mockResolvedValue([]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next).toHaveLength(2);
+    expect(next[1]).toMatchObject({ cell: 'array::dynamic programming', role: 'secondary' });
+    expect(StorageService.setSessionState).toHaveBeenCalled();
+  });
+
+  it('cold-starts and returns the fresh pointer when nothing was stored yet', async () => {
+    StorageService.getSessionState.mockResolvedValue(null);
+    getAllCellProgress.mockResolvedValue([]);
+    getAllTagMastery.mockResolvedValue([]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next).toEqual([expect.objectContaining({ cell: START_CELL, role: 'primary' })]);
   });
 });

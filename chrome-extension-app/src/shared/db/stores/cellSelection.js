@@ -78,6 +78,22 @@ async function pickResumeCellFromHistory() {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const masteryRecords = await getAllTagMastery();
+  const { shouldMove, isCellMastered } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+
+  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered);
+}
+
+/**
+ * Builds the shouldMove/isCellMastered closures (and a cell-keyed progress
+ * map) that advanceActiveCells and selectResumeCell need, from real
+ * cell_progress + tag_mastery records. Shared by pickResumeCellFromHistory
+ * and advanceActiveCellsAfterAttempt so the DS/technique node lookup logic
+ * lives in exactly one place.
+ * @param {Object[]} cellProgressRecords
+ * @param {Object[]} masteryRecords
+ * @returns {{shouldMove:(cellId:string)=>boolean, isCellMastered:(cellId:string)=>boolean, cellProgressByCell:Map<string,Object>}}
+ */
+function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
   const masteryByNode = new Map(masteryRecords.map((m) => [m.tag, m]));
   const cellProgressByCell = new Map(cellProgressRecords.map((r) => [r.cell, r]));
 
@@ -91,13 +107,38 @@ async function pickResumeCellFromHistory() {
       masteryByNode.get(stats.primary_technique)
     );
   };
-  const isCellMasteredCheck = (cellId) => {
+  const isCellMastered = (cellId) => {
     const stats = getCellStats(cellId);
     if (!stats) return false;
     return isCellToppedOut(masteryByNode.get(stats.primary_ds), masteryByNode.get(stats.primary_technique));
   };
 
-  return selectResumeCell(cellProgressRecords, shouldMove, isCellMasteredCheck);
+  return { shouldMove, isCellMastered, cellProgressByCell };
+}
+
+/**
+ * Re-evaluates the active-cell pointer after a live attempt: fetches real
+ * cell_progress + mastery state, runs advanceActiveCells, and persists the
+ * result only if it actually changed. Safe to call after every attempt
+ * regardless of which cell it landed in — advanceActiveCells only acts on
+ * cells already in the active set, so an attempt elsewhere is a no-op today
+ * (until session generation becomes cell-aware and attempts always land on
+ * an active cell).
+ * @returns {Promise<Array<{cell, role, activated_at}>>}
+ */
+export async function advanceActiveCellsAfterAttempt() {
+  const activeCells = await getActiveCells();
+  const cellProgressRecords = await getAllCellProgress();
+  const masteryRecords = await getAllTagMastery();
+  const { shouldMove, isCellMastered, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+
+  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell);
+
+  if (JSON.stringify(next) !== JSON.stringify(activeCells)) {
+    await setActiveCells(next);
+  }
+
+  return next;
 }
 
 /**
