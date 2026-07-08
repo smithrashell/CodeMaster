@@ -72,6 +72,51 @@ export function filterProblemsByDifficultyCap(allProblems, currentDifficultyCap)
 }
 
 /**
+ * Loads just the available-problems pool for selection: standard problems
+ * minus already-attempted and permanently-excluded ids, minus anything
+ * above the session's difficulty cap.
+ *
+ * This is the leaner replacement for loadProblemSelectionContext on the
+ * live path (problems.js's fetchAdditionalProblems) now that cell-based
+ * selection (cellProblemSelection.js) is the only consumer -- it doesn't
+ * use tier progression, pattern ladders, or focus-tag data at all, so
+ * computing those on every session generation was pure waste: a tier
+ * calculation, a full pattern_ladders fetch, a focus-decision call, and a
+ * full tag_relationships read, all thrown away. loadProblemSelectionContext
+ * itself is left as-is (still correct, just unused by the live path) rather
+ * than gutting a function with its own separate contract.
+ * @param {string|null} currentDifficultyCap - Maximum difficulty allowed
+ * @param {Function} fetchAllProblems - Function to fetch all attempted problems
+ * @returns {Promise<{availableProblems: Object[]}>}
+ */
+export async function loadAvailableProblemsForSelection(currentDifficultyCap, fetchAllProblems) {
+  const allProblems = await getAllStandardProblems();
+
+  const [attemptedProblems, excludedIds] = await Promise.all([
+    fetchAllProblems(),
+    getExcludedIds()
+  ]);
+  const attemptedProblemIds = new Set(
+    attemptedProblems.map(p => Number(p.leetcode_id))
+  );
+  logger.info(`Excluding ${attemptedProblemIds.size} attempted problems from selection`);
+  logger.info(`Excluding ${excludedIds.size} permanently excluded problems from selection`);
+
+  let availableProblems = allProblems.filter(problem => {
+    const problemId = Number(problem.id || problem.leetcode_id);
+    return !attemptedProblemIds.has(problemId) && !excludedIds.has(problemId);
+  });
+  logger.info(`Available problems after filtering attempts + exclusions: ${availableProblems.length}/${allProblems.length}`);
+
+  if (currentDifficultyCap) {
+    availableProblems = filterProblemsByDifficultyCap(availableProblems, currentDifficultyCap);
+    logger.info(`Difficulty cap applied: ${currentDifficultyCap} (${availableProblems.length} problems)`);
+  }
+
+  return { availableProblems };
+}
+
+/**
  * Loads context needed for problem selection
  * @param {string|null} currentDifficultyCap - Maximum difficulty allowed
  * @param {Function} fetchAllProblems - Function to fetch all attempted problems

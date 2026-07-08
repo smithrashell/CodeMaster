@@ -18,15 +18,26 @@ jest.mock("../../../utils/logging/logger.js", () => {
   };
 });
 
+jest.mock("../standard_problems.js", () => ({
+  getAllStandardProblems: jest.fn(),
+}));
+
+jest.mock("../excludedProblems.js", () => ({
+  getExcludedIds: jest.fn(),
+}));
+
 import {
   normalizeTags,
   getDifficultyScore,
   filterProblemsByDifficultyCap,
+  loadAvailableProblemsForSelection,
   logProblemSelectionStart,
   calculateTagDifficultyAllowances,
   logSelectedProblems,
   fillRemainingWithRandomProblems
 } from "../problemSelectionHelpers";
+import { getAllStandardProblems } from "../standard_problems.js";
+import { getExcludedIds } from "../excludedProblems.js";
 
 describe("problemSelectionHelpers", () => {
   describe("normalizeTags", () => {
@@ -140,6 +151,63 @@ describe("problemSelectionHelpers", () => {
       const result = filterProblemsByDifficultyCap([], "Medium");
 
       expect(result).toEqual([]);
+    });
+  });
+
+  describe("loadAvailableProblemsForSelection", () => {
+    const fetchAllProblems = (attempted) => jest.fn().mockResolvedValue(attempted);
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+    });
+
+    it("excludes attempted and permanently-excluded problems", async () => {
+      getAllStandardProblems.mockResolvedValue([
+        { id: 1, leetcode_id: 1, difficulty: "Easy" },
+        { id: 2, leetcode_id: 2, difficulty: "Medium" },
+        { id: 3, leetcode_id: 3, difficulty: "Hard" },
+      ]);
+      getExcludedIds.mockResolvedValue(new Set([3]));
+
+      const { availableProblems } = await loadAvailableProblemsForSelection(
+        null, fetchAllProblems([{ leetcode_id: 1 }])
+      );
+
+      const ids = availableProblems.map((p) => p.id);
+      expect(ids).toEqual([2]);
+    });
+
+    it("applies the difficulty cap when provided", async () => {
+      getAllStandardProblems.mockResolvedValue([
+        { id: 1, leetcode_id: 1, difficulty: "Easy" },
+        { id: 2, leetcode_id: 2, difficulty: "Hard" },
+      ]);
+      getExcludedIds.mockResolvedValue(new Set());
+
+      const { availableProblems } = await loadAvailableProblemsForSelection("Easy", fetchAllProblems([]));
+
+      expect(availableProblems.map((p) => p.id)).toEqual([1]);
+    });
+
+    it("does not filter by difficulty when the cap is null", async () => {
+      getAllStandardProblems.mockResolvedValue([
+        { id: 1, leetcode_id: 1, difficulty: "Easy" },
+        { id: 2, leetcode_id: 2, difficulty: "Hard" },
+      ]);
+      getExcludedIds.mockResolvedValue(new Set());
+
+      const { availableProblems } = await loadAvailableProblemsForSelection(null, fetchAllProblems([]));
+
+      expect(availableProblems).toHaveLength(2);
+    });
+
+    it("returns only availableProblems -- no tier/ladder/focus data", async () => {
+      getAllStandardProblems.mockResolvedValue([{ id: 1, leetcode_id: 1, difficulty: "Easy" }]);
+      getExcludedIds.mockResolvedValue(new Set());
+
+      const result = await loadAvailableProblemsForSelection(null, fetchAllProblems([]));
+
+      expect(Object.keys(result)).toEqual(["availableProblems"]);
     });
   });
 
