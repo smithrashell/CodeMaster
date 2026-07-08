@@ -18,6 +18,7 @@ export {
   getSingleLadder,
   filterProblemsByDifficultyCap,
   loadProblemSelectionContext,
+  loadAvailableProblemsForSelection,
   logProblemSelectionStart,
   calculateTagDifficultyAllowances,
   logSelectedProblems,
@@ -40,10 +41,7 @@ export {
 } from "./problemsRetryHelpers.js";
 
 // Import selection helpers for internal use
-import {
-  loadProblemSelectionContext,
-  logProblemSelectionStart,
-} from "./problemSelectionHelpers.js";
+import { loadAvailableProblemsForSelection } from "./problemSelectionHelpers.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -427,17 +425,15 @@ export async function fetchAdditionalProblems(
   logger.info("fetchAdditionalProblems called with isOnboarding:", isOnboarding);
 
   try {
-    // loadProblemSelectionContext is still used purely for its
-    // availableProblems computation (attempted-exclusion + difficulty-cap
-    // filtering) -- the tag/ladder scoring it also prepares
-    // (enhancedFocusTags, ladders, tagRelationshipsRaw) is no longer
-    // consulted here. Cell-based selection (and its own adjacent-cell
-    // fallback, see cellProblemSelection.js) is the only source.
-    const context = await loadProblemSelectionContext(currentDifficultyCap, fetchAllProblems);
-    logProblemSelectionStart(numNewProblems, context);
+    // Cell-based selection (cellProblemSelection.js) is the only source now,
+    // and it only needs the available-problems pool -- tier progression,
+    // pattern ladders, and focus-tag data (what loadProblemSelectionContext
+    // also used to compute) are never consulted here, so there's no reason
+    // to pay for them on every session generation.
+    const { availableProblems } = await loadAvailableProblemsForSelection(currentDifficultyCap, fetchAllProblems);
 
     const settings = await StorageService.getSettings();
-    const cellAvailableProblems = context.availableProblems.filter((p) => !excludeIds.has(p.id));
+    const cellAvailableProblems = availableProblems.filter((p) => !excludeIds.has(p.id));
     const selectedProblems = await selectProblemsFromActiveCells(
       numNewProblems, cellAvailableProblems, settings?.maxDifficulty
     );

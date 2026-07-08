@@ -27,12 +27,7 @@ jest.mock('../problemSelectionHelpers.js', () => ({
   getDifficultyScore: jest.fn(() => 1),
   getSingleLadder: jest.fn(),
   filterProblemsByDifficultyCap: jest.fn(p => p),
-  loadProblemSelectionContext: jest.fn().mockResolvedValue({
-    enhancedFocusTags: [],
-    masteryData: {},
-    tagRelationshipsRaw: [],
-    availableProblems: [],
-  }),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
   logProblemSelectionStart: jest.fn(),
   calculateTagDifficultyAllowances: jest.fn(() => ({})),
   logSelectedProblems: jest.fn(),
@@ -89,7 +84,7 @@ import { selectProblemsFromActiveCells } from '../cellProblemSelection.js';
 import { StorageService } from '../../../services/storage/storageService.js';
 import { AttemptsService } from '../../../services/attempts/attemptsService.js';
 import { SessionService } from '../../../services/session/sessionService.js';
-import { loadProblemSelectionContext } from '../problemSelectionHelpers.js';
+import { loadAvailableProblemsForSelection } from '../problemSelectionHelpers.js';
 
 import {
   updateProblemsWithRatings,
@@ -863,23 +858,23 @@ describe('fetchAdditionalProblems', () => {
     const result = await fetchAdditionalProblems(5, new Set(), [], []);
 
     expect(result).toEqual(cellProblems);
-    expect(loadProblemSelectionContext).toHaveBeenCalled();
+    expect(loadAvailableProblemsForSelection).toHaveBeenCalled();
   });
 
   it('returns empty array on error', async () => {
-    loadProblemSelectionContext.mockRejectedValueOnce(new Error('context failed'));
+    loadAvailableProblemsForSelection.mockRejectedValueOnce(new Error('context failed'));
 
     const result = await fetchAdditionalProblems(5);
     expect(result).toEqual([]);
   });
 
-  it('passes options through to loadProblemSelectionContext', async () => {
+  it('passes options through to loadAvailableProblemsForSelection', async () => {
     await fetchAdditionalProblems(3, new Set(), [], [], {
       currentDifficultyCap: 'Medium',
       isOnboarding: true,
     });
 
-    expect(loadProblemSelectionContext).toHaveBeenCalledWith('Medium', expect.any(Function));
+    expect(loadAvailableProblemsForSelection).toHaveBeenCalledWith('Medium', expect.any(Function));
   });
 
   it('passes settings.maxDifficulty through to cell-based selection', async () => {
@@ -891,10 +886,7 @@ describe('fetchAdditionalProblems', () => {
   });
 
   it('excludes already-used problem ids from the pool passed to cell-based selection', async () => {
-    loadProblemSelectionContext.mockResolvedValueOnce({
-      enhancedFocusTags: [],
-      masteryData: {},
-      tagRelationshipsRaw: [],
+    loadAvailableProblemsForSelection.mockResolvedValueOnce({
       availableProblems: [{ id: 99 }, { id: 100 }],
     });
 
