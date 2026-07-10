@@ -26,7 +26,6 @@ import { getSessionById, getLatestSessionByType, evaluateDifficultyProgression, 
 import { buildRelationshipMap } from '../shared/db/stores/problem_relationships.js';
 import { addAttempt as addAttemptToDB, getMostRecentAttempt } from '../shared/db/stores/attempts.js';
 import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt } from '../shared/db/stores/tag_mastery.js';
-import { initializePatternLaddersForOnboarding, updatePatternLaddersOnAttempt } from '../shared/services/problem/problemladderService.js';
 
 /**
  * Helper function to create test problems in the `problems` store
@@ -262,8 +261,7 @@ export function initializeCoreBusinessTests() {
         standard_problems: await getAllFromStore('standard_problems'),
         tag_relationships: await getAllFromStore('tag_relationships'),
         problem_relationships: await getAllFromStore('problem_relationships'),
-        tag_mastery: await getAllFromStore('tag_mastery'),
-        pattern_ladders: await getAllFromStore('pattern_ladders')
+        tag_mastery: await getAllFromStore('tag_mastery')
       };
 
       if (verbose) {
@@ -271,20 +269,6 @@ export function initializeCoreBusinessTests() {
         for (const [store, data] of Object.entries(storeChecks)) {
           console.log(`  ${store}: ${data.length} records`);
         }
-      }
-
-      // Initialize pattern ladders if not already present (required for mastery gate tests)
-      if (storeChecks.pattern_ladders.length === 0) {
-        if (verbose) {
-          console.log('🔧 Initializing pattern ladders for test environment...');
-        }
-        await initializePatternLaddersForOnboarding();
-        if (verbose) {
-          const ladders = await getAllFromStore('pattern_ladders');
-          console.log(`✅ Pattern ladders initialized: ${ladders.length} ladders`);
-        }
-      } else if (verbose) {
-        console.log(`✅ Pattern ladders already initialized: ${storeChecks.pattern_ladders.length} ladders`);
       }
 
       if (verbose) {
@@ -440,8 +424,7 @@ export function initializeCoreBusinessTests() {
       { name: 'Multi-Session Type Coexistence', fn: testMultiSessionCoexistence },
       { name: 'Tracking Session Rotation', fn: testTrackingSessionRotation },
       { name: 'Session Completion Flow', fn: testSessionCompletionFlow },
-      { name: 'Focus Tag Progression', fn: testFocusTagProgression },
-      { name: 'Onboarding Initialization', fn: testOnboardingInitialization }
+      { name: 'Focus Tag Progression', fn: testFocusTagProgression }
     ];
 
     for (const test of tests) {
@@ -1322,9 +1305,6 @@ export function initializeCoreBusinessTests() {
     await addAttemptToDB(attemptRecord);
     await updateTagMasteryForAttempt(testProblem, attemptRecord);
 
-    // Use PRODUCTION code to update pattern ladders (same as in attemptsService.js)
-    await updatePatternLaddersOnAttempt(testProblem.leetcode_id || testProblem.id);
-
     return testProblem;
   }
 
@@ -1383,31 +1363,6 @@ export function initializeCoreBusinessTests() {
       const masteryThreshold = arrayTagRel?.mastery_threshold || 0.75;
       const minUniqueRequired = Math.ceil(minAttemptsRequired * 0.7);
       const arrayProblemIds = [1, 26, 27, 35, 53, 66, 80, 118, 119, 121, 152, 153, 169, 189, 217, 238, 268, 283, 287, 414];
-
-      // Create test-specific ladder with all test problems
-      const testLadder = {
-        tag: 'array',
-        lastUpdated: new Date().toISOString(),
-        problems: arrayProblemIds.map(id => ({
-          id,
-          leetcode_id: id,
-          attempted: false,
-          difficulty: 'Easy' // Doesn't matter for the test
-        }))
-      };
-
-      // Store the test ladder
-      const ladderTx = db.transaction(['pattern_ladders'], 'readwrite');
-      const ladderStore = ladderTx.objectStore('pattern_ladders');
-      await new Promise((resolve, reject) => {
-        const req = ladderStore.put(testLadder);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-
-      if (_verbose) {
-        console.log(`✅ Created test ladder for "array" with ${arrayProblemIds.length} problems`);
-      }
 
       // Clear previous test attempts
       const attemptsTx = db.transaction(['attempts'], 'readwrite');
@@ -2147,73 +2102,6 @@ export function initializeCoreBusinessTests() {
     }
   }
 
-  async function testOnboardingInitialization(_verbose) {
-    const start = Date.now();
-    try {
-      // Test simplified onboarding initialization - just verify data creation
-      // Already imported statically
-      // Already imported statically
-      // Already imported statically
-
-      // Check if pattern ladders already exist
-      const existingLadders = await getAllFromStore('pattern_ladders');
-      const hadExistingLadders = existingLadders.length > 0;
-
-      if (_verbose) {
-        console.log('Onboarding test:', {
-          existingLadders: existingLadders.length,
-          skippingInit: hadExistingLadders
-        });
-      }
-
-      // If no ladders exist, run initialization
-      if (!hadExistingLadders) {
-        await initializePatternLaddersForOnboarding();
-      }
-
-      // Verify: Pattern ladders exist
-      const ladders = await getAllFromStore('pattern_ladders');
-      const hasLadders = ladders.length > 0;
-
-      // NOTE: Tag mastery is no longer initialized during onboarding
-      // Tags are now added organically on first problem attempt
-      // This test only verifies ladder creation, not mastery initialization
-
-      // Verify: Focus tags have larger ladders (12 problems)
-      const arrayLadder = ladders.find(l => l.tag === 'array');
-      const hasArrayLadder = arrayLadder && arrayLadder.problems.length >= 5;
-
-      if (_verbose) {
-        console.log('After initialization:', {
-          ladders: ladders.length,
-          arrayLadderSize: arrayLadder?.problems.length
-        });
-      }
-
-      const success = hasLadders && hasArrayLadder;
-
-      return {
-        success,
-        details: `Onboarding: ladders=${hasLadders ? '✅' : '❌'} array=${hasArrayLadder ? '✅' : '❌'}`,
-        analysis: {
-          hadExistingLadders,
-          laddersCreated: ladders.length,
-          arrayLadderSize: arrayLadder?.problems.length || 0,
-          hasLadders,
-          hasArrayLadder,
-          note: 'Tag mastery initialized on first attempt, not during onboarding'
-        },
-        duration: Date.now() - start
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
-        duration: Date.now() - start
-      };
-    }
-  }
-
   // Simple test functions
   globalThis.testSimple = function() {
     console.log('✅ Simple test passed');
@@ -2384,8 +2272,7 @@ export function initializeCoreBusinessTests() {
   globalThis.testTrackingSessionRotation = wrapTest(testTrackingSessionRotation, 'testTrackingSessionRotation');
   globalThis.testSessionCompletionFlow = wrapTest(testSessionCompletionFlow, 'testSessionCompletionFlow');
   globalThis.testFocusTagProgression = wrapTest(testFocusTagProgression, 'testFocusTagProgression');
-  globalThis.testOnboardingInitialization = wrapTest(testOnboardingInitialization, 'testOnboardingInitialization');
   globalThis.testSessionDateSorting = wrapTest(testSessionDateSorting, 'testSessionDateSorting');
 
-  console.log('✅ Core business logic tests initialized - 20 individual test functions available');
+  console.log('✅ Core business logic tests initialized - 19 individual test functions available');
 }

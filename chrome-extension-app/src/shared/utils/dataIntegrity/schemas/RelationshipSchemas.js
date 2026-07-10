@@ -52,27 +52,3 @@ export const TAG_RELATIONSHIPS_SCHEMA = {
   },
   additionalProperties: false,
 };
-
-export const PATTERN_LADDERS_SCHEMA = {
-  type: "object",
-  required: ["tag", "problems"],
-  properties: {
-    tag: { type: "string", minLength: 1 },
-    last_updated: COMMON_TYPES.timestamp,
-    problems: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["id", "title", "difficulty", "tags"],
-        properties: {
-          id: { type: "integer", minimum: 1 },
-          title: { type: "string", minLength: 1 },
-          difficulty: COMMON_TYPES.difficulty,
-          tags: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
-        },
-        additionalProperties: false,
-      },
-    },
-  },
-  additionalProperties: false,
-};

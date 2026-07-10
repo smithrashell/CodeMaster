@@ -29,7 +29,7 @@ The services layer provides business logic abstraction between UI components and
 - `getCurrentLearningState()` - Analyzes current mastery across all tags
 - `getIntelligentFocusTags()` - Identifies tags needing focused practice
 - `updateTagMastery()` - Recalculates mastery scores after attempts
-- **Key Integration**: Database (tag_mastery, pattern_ladders), ScheduleService (FSRS calculations)
+- **Key Integration**: Database (tag_mastery), ScheduleService (FSRS calculations)
 
 ### 📈 **AttemptsService** (`attemptsService.js`)
 
@@ -130,14 +130,6 @@ The services layer provides business logic abstraction between UI components and
 - `getProblemLimits()` - Retrieves time limits for problems
 - `updateLimits()` - Adjusts limits based on difficulty and performance
 - **Integration**: limits store, TimerComponent
-
-### 🏗️ **ProblemLadderService** (`problemladderService.js`)
-
-**Purpose**: Pattern ladder progression management
-
-- `updateLadderProgress()` - Tracks progression through difficulty ladders
-- `getNextLadderProblem()` - Selects next problem in progression sequence
-- **Integration**: pattern_ladders store, TagService
 
 ### 🔄 **IndexedDBRetryService** (`IndexedDBRetryService.js`)
 

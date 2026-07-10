@@ -213,7 +213,6 @@ request.onupgradeneeded = (event) => {
 Sessions ↔ Attempts: sessions.id = attempts.sessionId
 Problems ↔ Attempts: problems.leetCodeID = attempts.problemId
 Tags ↔ Mastery: tag_relationships.id = tag_mastery.tag
-Tags ↔ Ladders: tag_relationships.id = pattern_ladders.tag
 Sessions ↔ Analytics: sessions.id = session_analytics.sessionId
 ```
 

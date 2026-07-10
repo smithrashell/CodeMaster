@@ -1,4 +1,3 @@
-import { initializePatternLaddersForOnboarding } from "../problem/problemladderService.js";
 import { buildTagRelationships } from "../../db/stores/tag_relationships.js";
 import { insertStandardProblems } from "../../db/stores/standard_problems.js";
 import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
@@ -190,11 +189,9 @@ async function seedStandardData() {
 async function seedUserData() {
   logger.info("🆕 Initializing user data...");
 
-  // Initialize user settings with defaults
+  // Initialize user settings with defaults. Tag/node mastery records are
+  // created organically on first attempt -- nothing to seed here.
   await initializeUserSettings();
-
-  // Initialize pattern ladders - tag mastery records created organically on first attempt
-  await initializePatternLaddersForOnboarding();
 }
 
 /**

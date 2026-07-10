@@ -36,7 +36,6 @@ export async function smartTeardown(helper, options = {}) {
       'tag_relationships'     // Static tag graph data
     ],
     EXPENSIVE_DERIVED: [
-      'pattern_ladders',      // Derived from static data but expensive to rebuild
       'problem_relationships' // Modified by tests but very expensive to rebuild
     ],
     TEST_SESSION: [
@@ -104,7 +103,7 @@ export async function createBaseline(helper) {
   }
 
   const DATA_CATEGORIES = {
-    EXPENSIVE_DERIVED: ['pattern_ladders', 'problem_relationships']
+    EXPENSIVE_DERIVED: ['problem_relationships']
   };
 
   if (helper.enableLogging) {
@@ -282,7 +281,7 @@ export async function smartTestIsolation(helper, options = {}) {
       // Slow: clear everything (will need re-seeding)
       const DATA_CATEGORIES_ALL = {
         STATIC: ['standard_problems', 'strategy_data', 'tag_relationships'],
-        EXPENSIVE_DERIVED: ['pattern_ladders', 'problem_relationships']
+        EXPENSIVE_DERIVED: ['problem_relationships']
       };
 
       for (const storeName of [...DATA_CATEGORIES_ALL.STATIC, ...DATA_CATEGORIES_ALL.EXPENSIVE_DERIVED]) {

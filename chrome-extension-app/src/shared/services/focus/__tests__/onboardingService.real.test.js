@@ -19,10 +19,6 @@ jest.mock('../../../utils/logging/logger.js', () => ({
   },
 }));
 
-jest.mock('../../problem/problemladderService.js', () => ({
-  initializePatternLaddersForOnboarding: jest.fn().mockResolvedValue(undefined),
-}));
-
 jest.mock('../../../db/stores/tag_relationships.js', () => ({
   buildTagRelationships: jest.fn().mockResolvedValue(undefined),
 }));
@@ -155,7 +151,6 @@ import { calculateTagMastery } from '../../../db/stores/tag_mastery.js';
 import { insertStrategyData } from '../../../db/stores/strategy_data.js';
 import { buildTagRelationships } from '../../../db/stores/tag_relationships.js';
 import { buildProblemRelationships } from '../relationshipService.js';
-import { initializePatternLaddersForOnboarding } from '../../problem/problemladderService.js';
 
 // ---------------------------------------------------------------------------
 // 3. Tests
@@ -213,7 +208,7 @@ describe('onboardingService', () => {
       const result = await onboardUserIfNeeded();
 
       expect(result).toEqual({ success: true, message: 'Onboarding completed' });
-      expect(initializePatternLaddersForOnboarding).toHaveBeenCalled();
+      expect(StorageService.getSettings).toHaveBeenCalled();
     });
 
     it('should seed both standard and user data when both are missing', async () => {
@@ -232,7 +227,7 @@ describe('onboardingService', () => {
 
       expect(result).toEqual({ success: true, message: 'Onboarding completed' });
       expect(insertStandardProblems).toHaveBeenCalled();
-      expect(initializePatternLaddersForOnboarding).toHaveBeenCalled();
+      expect(StorageService.getSettings).toHaveBeenCalled();
     });
 
     it('should return success with warning on error', async () => {

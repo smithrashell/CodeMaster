@@ -267,20 +267,6 @@ export function createSettingsStore(db) {
 }
 
 /**
- * Creates the pattern_ladders store with indexes
- * @param {IDBDatabase} db - Database instance
- */
-export function createPatternLaddersStore(db) {
-  if (!db.objectStoreNames.contains("pattern_ladders")) {
-    let patternLaddersStore = db.createObjectStore("pattern_ladders", {
-      keyPath: "tag",
-    });
-
-    ensureIndex(patternLaddersStore, "by_tag", "tag");
-  }
-}
-
-/**
  * Creates the session_analytics store with indexes
  * @param {IDBDatabase} db - Database instance
  */
@@ -431,7 +417,7 @@ export function createErrorReportsStore(db) {
 }
 
 /**
- * Declarative schema for all 17 CodeMaster stores.
+ * Declarative schema for all 16 CodeMaster stores.
  * Single source of truth used by both production DB upgrades and test helpers.
  * Each entry: { name, options: { keyPath, autoIncrement? }, indexes: [[name, keyPath, opts?]] }
  */
@@ -513,11 +499,6 @@ export const STORES = [
       ['by_problem_id1', 'problem_id1'],
       ['by_problem_id2', 'problem_id2'],
     ],
-  },
-  {
-    name: 'pattern_ladders',
-    options: { keyPath: 'tag' },
-    indexes: [['by_tag', 'tag']],
   },
   {
     name: 'session_analytics',

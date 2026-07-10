@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 50, // 🆙 Added by_primary_ds/by_primary_technique/by_cell indexes to standard_problems
+  version: 51, // 🆙 Removed dead pattern_ladders store (fully replaced by DS×Technique cell model)
   db: null,
   pendingConnection: null, // Track pending database connection promises
 
@@ -50,7 +50,7 @@ const dbHelper = {
     console.log('🔧 Attempting to recover with default database configuration...');
     try {
       this.dbName = "CodeMaster";
-      this.version = 50;
+      this.version = 51;
       this.db = null;
       this.pendingConnection = null;
 
@@ -202,8 +202,8 @@ const dbHelper = {
     const requiredStores = [
       'attempts', 'problems', 'sessions', 'settings', 'tag_mastery',
       'standard_problems', 'strategy_data', 'tag_relationships',
-      'problem_relationships', 'pattern_ladders', 'session_analytics',
-      'hint_interactions', 'user_actions', 'error_reports', 
+      'problem_relationships', 'session_analytics',
+      'hint_interactions', 'user_actions', 'error_reports',
       'limits', 'session_state', 'backup_storage', 'excluded_problems'
     ];
 

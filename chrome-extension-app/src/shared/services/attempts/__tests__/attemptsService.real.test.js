@@ -93,10 +93,6 @@ jest.mock('../../../db/stores/problem_relationships.js', () => ({
   updateProblemRelationships: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../../problem/problemladderService.js', () => ({
-  updatePatternLaddersOnAttempt: jest.fn().mockResolvedValue(undefined),
-}));
-
 jest.mock('uuid', () => ({
   v4: jest.fn(() => 'mock-uuid-' + Math.random().toString(36).slice(2, 8)),
 }));
@@ -113,7 +109,6 @@ import { createAttemptRecord } from '../../../utils/leitner/Utils.js';
 import { updateTagMasteryForAttempt } from '../../../db/stores/tag_mastery.js';
 import { advanceActiveCellsAfterAttempt } from '../../../db/stores/cellSelection.js';
 import { updateProblemRelationships } from '../../../db/stores/problem_relationships.js';
-import { updatePatternLaddersOnAttempt } from '../../problem/problemladderService.js';
 import { AttemptsService } from '../attemptsService.js';
 import {
   createTestDb,
@@ -403,14 +398,6 @@ describe('AttemptsService.addAttempt - post-attempt updates', () => {
     expect(updateProblemRelationships).toHaveBeenCalled();
   });
 
-  it('should update pattern ladders after attempt', async () => {
-    getLatestSessionByType.mockResolvedValue(null);
-
-    await AttemptsService.addAttempt(buildAttemptData(), buildProblem({ leetcode_id: 42 }));
-
-    expect(updatePatternLaddersOnAttempt).toHaveBeenCalledWith(42);
-  });
-
   it('should not fail attempt if tag mastery update throws', async () => {
     getLatestSessionByType.mockResolvedValue(null);
     updateTagMasteryForAttempt.mockRejectedValueOnce(new Error('mastery error'));
@@ -430,14 +417,6 @@ describe('AttemptsService.addAttempt - post-attempt updates', () => {
     expect(result.message).toBe('Attempt added and problem updated successfully');
   });
 
-  it('should not fail attempt if pattern ladder update throws', async () => {
-    getLatestSessionByType.mockResolvedValue(null);
-    updatePatternLaddersOnAttempt.mockRejectedValueOnce(new Error('ladder error'));
-
-    const result = await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
-
-    expect(result.message).toBe('Attempt added and problem updated successfully');
-  });
 });
 
 // ---------------------------------------------------------------------------

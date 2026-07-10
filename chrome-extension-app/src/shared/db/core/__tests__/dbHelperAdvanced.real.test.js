@@ -123,8 +123,8 @@ describe('smartTeardown', () => {
     clearConfigStores.mockResolvedValue();
 
     const result = await smartTeardown(helper, { preserveSeededData: false });
-    // 4 session + 3 static + 2 expensive = 9
-    expect(clearStoreWithLogging).toHaveBeenCalledTimes(9);
+    // 4 session + 3 static + 1 expensive = 8
+    expect(clearStoreWithLogging).toHaveBeenCalledTimes(8);
     expect(result.preserved).toEqual([]);
   });
 
@@ -197,8 +197,7 @@ describe('createBaseline', () => {
     const baseline = await createBaseline(helper);
 
     expect(baseline.id).toMatch(/^baseline_/);
-    expect(baseline.stores).toEqual(['pattern_ladders', 'problem_relationships']);
-    expect(baseline.data.pattern_ladders.count).toBe(2);
+    expect(baseline.stores).toEqual(['problem_relationships']);
     expect(baseline.data.problem_relationships.count).toBe(2);
     expect(globalThis._testBaseline).toBe(baseline);
   });
@@ -330,8 +329,8 @@ describe('smartTestIsolation', () => {
     clear.mockResolvedValue();
 
     const _result = await smartTestIsolation(helper, { useSnapshots: false, fullReset: true });
-    // 4 session + 3 config + 3 static + 2 expensive = 12
-    expect(clear).toHaveBeenCalledTimes(12);
+    // 4 session + 3 config + 3 static + 1 expensive = 11
+    expect(clear).toHaveBeenCalledTimes(11);
   });
 
   it('restores from baseline when useSnapshots and baseline exists', async () => {

@@ -10,7 +10,6 @@ import {
   createTagRelationshipsStore,
   createTagMasteryStore,
   createSettingsStore,
-  createPatternLaddersStore,
   createSessionAnalyticsStore,
   createStrategyDataStore,
   createHintInteractionsStore,
@@ -64,7 +63,16 @@ export function handleDatabaseUpgrade(event) {
  */
 function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion) {
   console.log(`🔄 Checking for version-specific migrations: ${oldVersion} → ${newVersion}`);
-  
+
+  // Migration to version 51: pattern_ladders is fully dead -- nothing reads
+  // it anymore (mastery gating, problem selection, and dashboard display
+  // were all moved onto the DS×Technique cell model, see
+  // docs/traversal-algorithm-spec.md). Drop the store for existing installs.
+  if (oldVersion < 51 && newVersion >= 51 && db.objectStoreNames.contains("pattern_ladders")) {
+    db.deleteObjectStore("pattern_ladders");
+    console.log("🗑️ Migration v51: Deleted dead pattern_ladders store");
+  }
+
   // Migration to version 45: Fix attempts store autoIncrement issue
   if (oldVersion < 45 && newVersion >= 45) {
     console.log("🔧 Migration v45: Fixing attempts store schema (removing autoIncrement)");
@@ -195,7 +203,6 @@ function createCoreDataStores(db, transaction) {
   createStandardProblemsStore(db, transaction);
   createTagRelationshipsStore(db, transaction);
   createTagMasteryStore(db);
-  createPatternLaddersStore(db);
   createExcludedProblemsStore(db);
   createCellProgressStore(db);
 }

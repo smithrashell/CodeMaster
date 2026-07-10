@@ -12,7 +12,6 @@ import { v4 as uuidv4 } from "uuid";
 import { updateTagMasteryForAttempt } from "../../db/stores/tag_mastery.js";
 import { advanceActiveCellsAfterAttempt } from "../../db/stores/cellSelection.js";
 import { updateProblemRelationships } from "../../db/stores/problem_relationships.js";
-import { updatePatternLaddersOnAttempt } from "../problem/problemladderService.js";
 
 const openDB = dbHelper.openDB;
 
@@ -480,16 +479,8 @@ class SessionAttributionEngine {
  * @param {Object} problem - The problem object.
  * @returns {Promise<Object>} - A success message or an error.
  */
-// Helper to update pattern ladders and notify UI after attempt
-async function postAttemptUpdates(problem) {
-  // Update pattern ladders for this attempted problem
-  try {
-    await updatePatternLaddersOnAttempt(problem.leetcode_id || problem.id);
-  } catch (error) {
-    console.error("❌ Error updating pattern ladders after attempt:", error);
-    // Don't fail the attempt if pattern ladder update fails
-  }
-
+// Helper to notify UI after attempt
+function postAttemptUpdates() {
   // Notify UI to refresh focus area eligibility
   try {
     window.dispatchEvent(new CustomEvent("cm:attempt-recorded"));
@@ -582,7 +573,7 @@ async function addAttempt(attemptData, problem) {
         if (!alreadyAttempted) {
           console.log(`✅ First attempt — attaching to guided session`);
           const result = await SessionAttributionEngine.attachToGuidedSession(guidedSession, attemptData, problem);
-          await postAttemptUpdates(problem);
+          postAttemptUpdates();
           return result;
         }
 
@@ -603,7 +594,7 @@ async function addAttempt(attemptData, problem) {
 
     const result = await SessionAttributionEngine.attachToTrackingSession(trackingSession, attemptData, problem);
 
-    await postAttemptUpdates(problem);
+    postAttemptUpdates();
 
     // Cache invalidation no longer needed - real-time dashboard data bypasses cache
 
