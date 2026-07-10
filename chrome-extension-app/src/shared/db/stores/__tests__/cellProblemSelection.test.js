@@ -19,7 +19,7 @@ jest.mock('../tag_mastery.js', () => ({
 
 import { getActiveCells } from '../cellSelection.js';
 import { getCellProgress } from '../cell_progress.js';
-import { selectProblemsFromActiveCells } from '../cellProblemSelection.js';
+import { selectProblemsFromActiveCells, selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from '../cellProblemSelection.js';
 
 function problem(id, cell, difficulty) {
   return { id, cell, difficulty, title: `p${id}` };
@@ -194,6 +194,51 @@ describe('selectProblemsFromActiveCells', () => {
     expect(fromSecondary).toHaveLength(2);
   });
 
+  it('never serves a difficulty above the newProblemDifficultyCap even when settings.maxDifficulty allows it', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
+
+    const available = [
+      problem(1, 'array::two pointers', 'Easy'),
+      problem(2, 'array::two pointers', 'Medium'), // above the Easy circuit-breaker cap, excluded
+    ];
+
+    // settings.maxDifficulty allows everything ('all'), but the adaptive
+    // new-problem circuit breaker caps at Easy -- the more restrictive of
+    // the two must win, same composition as settings.maxDifficulty.
+    const selected = await selectProblemsFromActiveCells(2, available, 'all', 'Easy');
+
+    expect(selected).toHaveLength(1);
+    expect(selected[0].id).toBe(1);
+  });
+
+  it('takes the more restrictive of settings.maxDifficulty and newProblemDifficultyCap', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'hard' });
+
+    const available = [
+      problem(1, 'array::two pointers', 'Easy'),
+      problem(2, 'array::two pointers', 'Medium'), // above the Easy circuit-breaker cap even though maxDifficulty allows Hard
+      problem(3, 'array::two pointers', 'Hard'),
+    ];
+
+    const selected = await selectProblemsFromActiveCells(3, available, 'Hard', 'Easy');
+
+    expect(selected).toHaveLength(1);
+    expect(selected[0].id).toBe(1);
+  });
+
+  it('is unaffected by newProblemDifficultyCap when omitted (defaults to no extra cap)', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'hard' });
+
+    const available = [problem(1, 'array::two pointers', 'Hard')];
+
+    const selected = await selectProblemsFromActiveCells(1, available, 'all');
+
+    expect(selected).toHaveLength(1);
+  });
+
   it('does not double-select the same problem id across cells', async () => {
     getActiveCells.mockResolvedValue([
       { cell: 'array::two pointers', role: 'primary', activated_at: 't0' },
@@ -211,5 +256,114 @@ describe('selectProblemsFromActiveCells', () => {
     const selected = await selectProblemsFromActiveCells(2, available, 'all');
     const ids = selected.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('selectReplacementProblemsForCells', () => {
+  it('returns [] for a non-positive count or no cell ids', async () => {
+    expect(await selectReplacementProblemsForCells(['array::two pointers'], 0, 'Medium', [], new Set())).toEqual([]);
+    expect(await selectReplacementProblemsForCells([], 3, 'Medium', [], new Set())).toEqual([]);
+  });
+
+  it('sources replacements from the given cells at the exact requested difficulty', async () => {
+    const available = [
+      problem(1, 'array::two pointers', 'Medium'),
+      problem(2, 'array::two pointers', 'Hard'), // wrong difficulty, excluded
+      problem(3, 'array::two pointers', 'Medium'),
+    ];
+
+    const replacements = await selectReplacementProblemsForCells(
+      ['array::two pointers'], 2, 'Medium', available, new Set()
+    );
+
+    expect(replacements).toHaveLength(2);
+    expect(replacements.every((p) => p.difficulty === 'Medium')).toBe(true);
+  });
+
+  it('falls back to ranked adjacent cells when the given cell cannot fill the count, never outside the model', async () => {
+    // array::backtracking's real top-ranked neighbor is array::dynamic programming
+    // (same fixture assumption as the selectProblemsFromActiveCells fallback test above).
+    const available = [
+      problem(1, 'array::backtracking', 'Medium'),
+      problem(2, 'array::dynamic programming', 'Medium'),
+      problem(3, 'array::dynamic programming', 'Medium'),
+    ];
+
+    const replacements = await selectReplacementProblemsForCells(
+      ['array::backtracking'], 3, 'Medium', available, new Set()
+    );
+
+    expect(replacements).toHaveLength(3);
+    expect(replacements.filter((p) => p.cell === 'array::backtracking')).toHaveLength(1);
+    expect(replacements.filter((p) => p.cell === 'array::dynamic programming')).toHaveLength(2);
+  });
+
+  it('respects excludeIds and returns fewer than requested when genuinely exhausted', async () => {
+    const available = [problem(1, 'array::two pointers', 'Medium')];
+
+    const replacements = await selectReplacementProblemsForCells(
+      ['array::two pointers'], 3, 'Medium', available, new Set([1])
+    );
+
+    expect(replacements).toEqual([]);
+  });
+});
+
+describe('rankReviewsByActiveCellAffinity', () => {
+  it('returns the input unchanged for an empty or missing list', async () => {
+    expect(await rankReviewsByActiveCellAffinity([])).toEqual([]);
+    expect(await rankReviewsByActiveCellAffinity(null)).toEqual(null);
+    expect(getActiveCells).not.toHaveBeenCalled();
+  });
+
+  it('returns the input unchanged when there are no active cells', async () => {
+    getActiveCells.mockResolvedValue([]);
+    const problems = [{ id: 1, cell: 'array::two pointers' }];
+    expect(await rankReviewsByActiveCellAffinity(problems)).toEqual(problems);
+  });
+
+  it('ranks same-active-cell problems first, then adjacent cells, then everything else', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const problems = [
+      { id: 1, cell: 'graph::depth-first search' }, // unrelated
+      { id: 2, cell: 'array::dynamic programming' }, // real adjacent neighbor of array::backtracking
+      { id: 3, cell: 'array::backtracking' }, // same as active cell
+    ];
+
+    const ranked = await rankReviewsByActiveCellAffinity(problems);
+
+    expect(ranked[0].id).toBe(3);
+    expect(ranked[1].id).toBe(2);
+    expect(ranked[2].id).toBe(1);
+  });
+
+  it('is a stable sort -- preserves relative order among equally-ranked problems', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const problems = [
+      { id: 1, cell: 'graph::depth-first search' },
+      { id: 2, cell: 'graph::breadth-first search' },
+      { id: 3, cell: 'graph::depth-first search' },
+    ];
+
+    const ranked = await rankReviewsByActiveCellAffinity(problems);
+
+    // All equally "unrelated" -- original relative order must survive.
+    expect(ranked.map((p) => p.id)).toEqual([1, 2, 3]);
+  });
+
+  it('treats problems with no cell data as lowest priority, never throws', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const problems = [
+      { id: 1 }, // no cell field
+      { id: 2, cell: 'array::backtracking' },
+    ];
+
+    const ranked = await rankReviewsByActiveCellAffinity(problems);
+
+    expect(ranked[0].id).toBe(2);
+    expect(ranked[1].id).toBe(1);
   });
 });

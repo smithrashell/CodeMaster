@@ -13,20 +13,8 @@ import logger from "../../utils/logging/logger.js";
 
 // Re-export selection helpers for backwards compatibility
 export {
-  normalizeTags,
-  getDifficultyScore,
-  getSingleLadder,
   filterProblemsByDifficultyCap,
-  loadProblemSelectionContext,
-  loadAvailableProblemsForSelection,
-  logProblemSelectionStart,
-  calculateTagDifficultyAllowances,
-  logSelectedProblems,
-  selectProblemsForTag,
-  addExpansionProblems,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems
+  loadAvailableProblemsForSelection
 } from "./problemSelectionHelpers.js";
 
 // Re-export retry helpers for backwards compatibility
@@ -427,15 +415,26 @@ export async function fetchAdditionalProblems(
   try {
     // Cell-based selection (cellProblemSelection.js) is the only source now,
     // and it only needs the available-problems pool -- tier progression,
-    // pattern ladders, and focus-tag data (what loadProblemSelectionContext
-    // also used to compute) are never consulted here, so there's no reason
-    // to pay for them on every session generation.
-    const { availableProblems } = await loadAvailableProblemsForSelection(currentDifficultyCap, fetchAllProblems);
+    // pattern ladders, and focus-tag data are never consulted here (the
+    // tag/ladder selection path that used to need them was removed entirely,
+    // see docs/issues/dead-tag-ladder-selection-code.md), so there's no
+    // reason to pay for them on every session generation.
+    //
+    // currentDifficultyCap (the adaptive new-problem circuit breaker, see
+    // sessionsEscapeHatch.js) is deliberately NOT applied here as a pool
+    // pre-filter -- doing so silently stripped problems a specific cell
+    // might target before cell selection ever ran, so a cell could compute
+    // "Hard" as its target difficulty against a pool that already had no
+    // Hard problems left in it, and cell_progress would record the result
+    // against a difficulty it never actually got to request. It's passed
+    // through to selectProblemsFromActiveCells instead, composed as a
+    // ceiling there the same way settings.maxDifficulty already is.
+    const { availableProblems } = await loadAvailableProblemsForSelection(null, fetchAllProblems);
 
     const settings = await StorageService.getSettings();
     const cellAvailableProblems = availableProblems.filter((p) => !excludeIds.has(p.id));
     const selectedProblems = await selectProblemsFromActiveCells(
-      numNewProblems, cellAvailableProblems, settings?.maxDifficulty
+      numNewProblems, cellAvailableProblems, settings?.maxDifficulty, currentDifficultyCap
     );
 
     logger.info(`Final selection: ${selectedProblems.length}/${numNewProblems} problems from active cells`);

@@ -28,12 +28,6 @@ jest.mock('../../db/stores/problem_relationships.js', () => ({
 jest.mock('../../db/stores/sessionAnalytics.js', () => ({
   getRecentSessionAnalytics: jest.fn()
 }));
-jest.mock('../../db/stores/tag_relationships.js', () => ({
-  getTagRelationships: jest.fn()
-}));
-jest.mock('../../utils/leitner/patternLadderUtils.js', () => ({
-  getPatternLadders: jest.fn()
-}));
 jest.mock('../../utils/session/sessionBalancing.js', () => ({
   applySafetyGuardRails: jest.fn()
 }));
@@ -42,7 +36,12 @@ jest.mock('../../db/stores/problemSelectionHelpers.js', () => ({
     const order = { Easy: 1, Medium: 2, Hard: 3 };
     const max = order[cap] || 3;
     return problems.filter(p => (order[p.difficulty] || 2) <= max);
-  })
+  }),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] })
+}));
+jest.mock('../../db/stores/cellProblemSelection.js', () => ({
+  selectReplacementProblemsForCells: jest.fn().mockResolvedValue([]),
+  rankReviewsByActiveCellAffinity: jest.fn((problems) => Promise.resolve(problems))
 }));
 
 // Mock services

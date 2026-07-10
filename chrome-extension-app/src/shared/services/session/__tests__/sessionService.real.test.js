@@ -353,6 +353,30 @@ describe('SessionService', () => {
       );
     });
 
+    it('should split new-vs-review accuracy using selectionReason.type', async () => {
+      getSessionById.mockResolvedValue({
+        id: 's1',
+        status: 'in_progress',
+        problems: [
+          { leetcode_id: 1, title: 'New Problem', selectionReason: { type: 'new_problem' } },
+          { leetcode_id: 2, title: 'Review Problem', selectionReason: { type: 'learning_review' } },
+        ],
+        attempts: [
+          { leetcode_id: 1, success: true, time_spent: 100 },
+          { leetcode_id: 2, success: false, time_spent: 200 },
+        ],
+      });
+
+      await SessionService.checkAndCompleteSession('s1');
+
+      expect(updateSessionInDB).toHaveBeenCalledWith(
+        expect.objectContaining({
+          newProblemAccuracy: 1,
+          reviewAccuracy: 0,
+        })
+      );
+    });
+
     it('should throw for problem missing valid leetcode_id', async () => {
       getSessionById.mockResolvedValue({
         id: 's1',

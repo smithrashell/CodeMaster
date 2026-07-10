@@ -40,19 +40,8 @@ jest.mock('../../../services/session/sessionService.js', () => ({
 }));
 
 jest.mock('../problemSelectionHelpers.js', () => ({
-  normalizeTags: jest.fn((t) => t),
-  getDifficultyScore: jest.fn(() => 1),
-  getSingleLadder: jest.fn(),
   filterProblemsByDifficultyCap: jest.fn((p) => p),
-  loadProblemSelectionContext: jest.fn().mockResolvedValue({}),
-  logProblemSelectionStart: jest.fn(),
-  calculateTagDifficultyAllowances: jest.fn(() => ({})),
-  logSelectedProblems: jest.fn(),
-  selectProblemsForTag: jest.fn().mockResolvedValue([]),
-  addExpansionProblems: jest.fn(),
-  selectPrimaryAndExpansionProblems: jest.fn().mockResolvedValue({ selectedProblems: [], usedProblemIds: new Set() }),
-  expandWithRemainingFocusTags: jest.fn().mockResolvedValue(undefined),
-  fillRemainingWithRandomProblems: jest.fn(),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
 }));
 
 jest.mock('../problemsRetryHelpers.js', () => ({

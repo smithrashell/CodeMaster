@@ -23,22 +23,8 @@ jest.mock('../../index.js', () => ({
 }));
 
 jest.mock('../problemSelectionHelpers.js', () => ({
-  normalizeTags: jest.fn(t => t),
-  getDifficultyScore: jest.fn(() => 1),
-  getSingleLadder: jest.fn(),
   filterProblemsByDifficultyCap: jest.fn(p => p),
   loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
-  logProblemSelectionStart: jest.fn(),
-  calculateTagDifficultyAllowances: jest.fn(() => ({})),
-  logSelectedProblems: jest.fn(),
-  selectProblemsForTag: jest.fn().mockResolvedValue([]),
-  addExpansionProblems: jest.fn(),
-  selectPrimaryAndExpansionProblems: jest.fn().mockResolvedValue({
-    selectedProblems: [],
-    usedProblemIds: new Set(),
-  }),
-  expandWithRemainingFocusTags: jest.fn().mockResolvedValue(undefined),
-  fillRemainingWithRandomProblems: jest.fn(),
 }));
 
 jest.mock('../problemsRetryHelpers.js', () => ({
@@ -868,13 +854,17 @@ describe('fetchAdditionalProblems', () => {
     expect(result).toEqual([]);
   });
 
-  it('passes options through to loadAvailableProblemsForSelection', async () => {
+  it('does not pre-filter the pool by currentDifficultyCap before cell selection', async () => {
     await fetchAdditionalProblems(3, new Set(), [], [], {
       currentDifficultyCap: 'Medium',
       isOnboarding: true,
     });
 
-    expect(loadAvailableProblemsForSelection).toHaveBeenCalledWith('Medium', expect.any(Function));
+    // currentDifficultyCap (the adaptive new-problem circuit breaker) must
+    // not strip the pool before cell selection runs -- it's composed as a
+    // ceiling inside selectProblemsFromActiveCells instead, so a cell's own
+    // target difficulty is always evaluated against the real pool first.
+    expect(loadAvailableProblemsForSelection).toHaveBeenCalledWith(null, expect.any(Function));
   });
 
   it('passes settings.maxDifficulty through to cell-based selection', async () => {
@@ -882,7 +872,13 @@ describe('fetchAdditionalProblems', () => {
 
     await fetchAdditionalProblems(2, new Set());
 
-    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'Medium');
+    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'Medium', null);
+  });
+
+  it('passes currentDifficultyCap through to cell-based selection as a ceiling, not a pool filter', async () => {
+    await fetchAdditionalProblems(2, new Set(), [], [], { currentDifficultyCap: 'Easy' });
+
+    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'all', 'Easy');
   });
 
   it('excludes already-used problem ids from the pool passed to cell-based selection', async () => {

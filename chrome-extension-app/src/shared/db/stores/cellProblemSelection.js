@@ -1,6 +1,6 @@
 import { getActiveCells, rankAdjacentCells, buildCellDecisionHelpers } from "./cellSelection.js";
 import { getCellProgress, DIFFICULTY_ORDER, availableDifficulties, normalizeMaxDifficulty } from "./cell_progress.js";
-import { getCellProblemCounts } from "../../constants/cellStats.js";
+import { getCellProblemCounts, getAdjacentCells } from "../../constants/cellStats.js";
 import { getAllTagMastery } from "./tag_mastery.js";
 import logger from "../../utils/logging/logger.js";
 
@@ -20,8 +20,8 @@ import logger from "../../utils/logging/logger.js";
  * out of servable problems, this returns fewer than requested.
  */
 
-// Mirrors the primary/expansion split already used for tag-based selection
-// (problemSelectionHelpers.js's selectPrimaryAndExpansionProblems: ceil(0.6)).
+// Primary/expansion share split, ceil(0.6) -- same ratio the now-removed
+// tag-based selection used to use (see docs/issues/dead-tag-ladder-selection-code.md).
 const PRIMARY_CELL_SHARE = 0.6;
 
 /**
@@ -29,11 +29,12 @@ const PRIMARY_CELL_SHARE = 0.6;
  * cell(s), falling back to adjacent cells (never outside the DS×Technique
  * model) when an active cell can't fill its share.
  * @param {number} count - total new problems wanted this session
- * @param {Object[]} availableProblems - standard_problems already filtered for attempted-exclusion and any session-level difficulty cap (loadProblemSelectionContext's availableProblems)
+ * @param {Object[]} availableProblems - standard_problems already filtered for attempted-exclusion (loadAvailableProblemsForSelection's availableProblems, NOT difficulty-capped -- that's applied per-cell below)
  * @param {string} [settingsMaxDifficulty] - settings.maxDifficulty, the hard ceiling from the Goals/Progress page
+ * @param {string} [newProblemDifficultyCap] - the adaptive new-problem circuit breaker cap (sessionsEscapeHatch.js), composed as a second ceiling alongside settingsMaxDifficulty -- never applied as a pool pre-filter, so a cell's own computed target difficulty is always evaluated against the real pool first
  * @returns {Promise<Object[]>} selected standard_problems records, length <= count
  */
-export async function selectProblemsFromActiveCells(count, availableProblems, settingsMaxDifficulty) {
+export async function selectProblemsFromActiveCells(count, availableProblems, settingsMaxDifficulty, newProblemDifficultyCap) {
   if (count <= 0) return [];
 
   const activeCells = await getActiveCells();
@@ -42,6 +43,7 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   const selectionContext = {
     availableProblems,
     settingsMaxDifficulty,
+    newProblemDifficultyCap,
     isCellMastered: await buildIsCellMasteredCheck(),
   };
   const shares = splitCountAcrossCells(count, activeCells.length);
@@ -73,8 +75,9 @@ async function buildIsCellMasteredCheck() {
  * cell itself can't fill the share. Never reaches outside the cell graph.
  */
 async function selectProblemsForCellWithFallback(cellId, count, usedIds, selectionContext) {
-  const { availableProblems, settingsMaxDifficulty, isCellMastered } = selectionContext;
-  const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, settingsMaxDifficulty);
+  const { availableProblems, settingsMaxDifficulty, newProblemDifficultyCap, isCellMastered } = selectionContext;
+  const difficultyCeilings = { settingsMaxDifficulty, newProblemDifficultyCap };
+  const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings);
   if (picks.length >= count) return picks;
 
   const localUsedIds = new Set([...usedIds, ...picks.map((p) => p.id)]);
@@ -83,7 +86,7 @@ async function selectProblemsForCellWithFallback(cellId, count, usedIds, selecti
   for (const candidate of candidates) {
     if (picks.length >= count) break;
     const morePicks = await selectProblemsForCell(
-      candidate.cell, count - picks.length, availableProblems, localUsedIds, settingsMaxDifficulty
+      candidate.cell, count - picks.length, availableProblems, localUsedIds, difficultyCeilings
     );
     morePicks.forEach((p) => localUsedIds.add(p.id));
     picks.push(...morePicks);
@@ -102,17 +105,22 @@ function splitCountAcrossCells(count, numActiveCells) {
  * Picks up to `count` real problems from a single cell: current_difficulty
  * first, then other difficulties within the SAME cell (staying in-cell
  * beats leaving it — the spec's friction-0 "stay" preference), never above
- * settings.maxDifficulty. Returns [] if the cell's real pool has nothing
- * left at any allowed difficulty.
+ * the more restrictive of settings.maxDifficulty and the adaptive
+ * new-problem circuit breaker cap. Returns [] if the cell's real pool has
+ * nothing left at any allowed difficulty.
  */
-async function selectProblemsForCell(cellId, count, availableProblems, usedIds, settingsMaxDifficulty) {
+async function selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings) {
   if (count <= 0) return [];
 
   const cellPool = availableProblems.filter((p) => p.cell === cellId && !usedIds.has(p.id));
   if (cellPool.length === 0) return [];
 
+  const { settingsMaxDifficulty, newProblemDifficultyCap } = difficultyCeilings;
   const targetDifficulty = await getCellTargetDifficulty(cellId);
-  const ceilingIdx = DIFFICULTY_ORDER.indexOf(normalizeMaxDifficulty(settingsMaxDifficulty));
+  const ceilingIdx = Math.min(
+    DIFFICULTY_ORDER.indexOf(normalizeMaxDifficulty(settingsMaxDifficulty)),
+    DIFFICULTY_ORDER.indexOf(normalizeMaxDifficulty(newProblemDifficultyCap))
+  );
 
   const orderedDifficulties = [targetDifficulty, ...DIFFICULTY_ORDER.filter((d) => d !== targetDifficulty)]
     .filter((d) => DIFFICULTY_ORDER.indexOf(d) <= ceilingIdx);
@@ -130,6 +138,100 @@ async function selectProblemsForCell(cellId, count, availableProblems, usedIds, 
   }
 
   return picks;
+}
+
+/**
+ * Selects up to `count` replacement problems at a specific, caller-chosen
+ * difficulty, sourced from the given cells and (if a cell can't fill its
+ * share) their ranked adjacent cells -- never outside the DS×Technique
+ * model. Used by the session-safety guardrail rebalance
+ * (problemServiceSession.js's rebalanceSessionForPoorPerformance) so a
+ * poor-performance Hard-problem swap for a cell-sourced new problem stays
+ * inside the cell graph instead of falling back to tag/ladder scoring.
+ *
+ * Unlike selectProblemsForCell (which targets a cell's OWN current_difficulty),
+ * this targets an explicit difficulty the caller supplies, since the guardrail
+ * already decided what difficulty the replacement should be.
+ * @param {string[]} cellIds - cells the removed problems came from (deduped internally)
+ * @param {number} count - total replacements wanted
+ * @param {string} difficulty - target difficulty, e.g. "Medium" (case-insensitive)
+ * @param {Object[]} availableProblems - standard_problems already filtered for attempted-exclusion
+ * @param {Set} excludeIds - ids already used elsewhere in the session/rebalance
+ * @returns {Promise<Object[]>} selected standard_problems records, length <= count
+ */
+export async function selectReplacementProblemsForCells(cellIds, count, difficulty, availableProblems, excludeIds) {
+  if (count <= 0 || !cellIds || cellIds.length === 0) return [];
+
+  const isCellMastered = await buildIsCellMasteredCheck();
+  const usedIds = new Set(excludeIds);
+  const picks = [];
+  const uniqueCellIds = [...new Set(cellIds)];
+
+  for (const cellId of uniqueCellIds) {
+    if (picks.length >= count) break;
+    const cellPicks = pickFromCellAtDifficulty(cellId, count - picks.length, availableProblems, usedIds, difficulty);
+    cellPicks.forEach((p) => usedIds.add(p.id));
+    picks.push(...cellPicks);
+  }
+
+  for (const cellId of uniqueCellIds) {
+    if (picks.length >= count) break;
+    const candidates = rankAdjacentCells(cellId, isCellMastered);
+    for (const candidate of candidates) {
+      if (picks.length >= count) break;
+      const morePicks = pickFromCellAtDifficulty(candidate.cell, count - picks.length, availableProblems, usedIds, difficulty);
+      morePicks.forEach((p) => usedIds.add(p.id));
+      picks.push(...morePicks);
+    }
+  }
+
+  return picks;
+}
+
+function pickFromCellAtDifficulty(cellId, count, availableProblems, usedIds, difficulty) {
+  if (count <= 0) return [];
+  const targetDifficulty = (difficulty || "Medium").toLowerCase();
+  return availableProblems
+    .filter((p) => p.cell === cellId && !usedIds.has(p.id) && (p.difficulty || "Medium").toLowerCase() === targetDifficulty)
+    .slice(0, count);
+}
+
+/**
+ * Ranks review-eligible problems by proximity to the currently active
+ * cell(s) -- same cell first, then adjacent cells, then everything else --
+ * as a STABLE tiebreak only. This never reorders across genuinely different
+ * review urgency; callers must only use it on problems that are already
+ * equally eligible (e.g. all "due today"), since it decides which of those
+ * equally-due problems get picked when there are more than fit in the
+ * session, never whether or when a review happens. See
+ * docs/issues/escape-hatch-metadata-and-session-safety.md for why review
+ * *timing* must stay untouched.
+ * @param {Object[]} problems - review-eligible problems, each carrying a `cell` field when known
+ * @returns {Promise<Object[]>} same problems, stably re-ordered by cell affinity
+ */
+export async function rankReviewsByActiveCellAffinity(problems) {
+  if (!problems || problems.length === 0) return problems;
+
+  const activeCells = await getActiveCells();
+  if (!activeCells || activeCells.length === 0) return problems;
+
+  const activeCellIds = new Set(activeCells.map((c) => c.cell));
+  const adjacentCellIds = new Set();
+  activeCellIds.forEach((cellId) => {
+    getAdjacentCells(cellId).forEach((neighbor) => adjacentCellIds.add(neighbor.cell));
+  });
+
+  const affinityScore = (problem) => {
+    if (!problem.cell) return 2;
+    if (activeCellIds.has(problem.cell)) return 0;
+    if (adjacentCellIds.has(problem.cell)) return 1;
+    return 2;
+  };
+
+  return problems
+    .map((problem, index) => ({ problem, index, score: affinityScore(problem) }))
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .map((entry) => entry.problem);
 }
 
 /**

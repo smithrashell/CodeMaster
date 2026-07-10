@@ -15,11 +15,10 @@ import {
   getRecentAttempts,
   getFailureTriggeredReviews
 } from "../../db/stores/problem_relationships.js";
-import { filterProblemsByDifficultyCap } from "../../db/stores/problemSelectionHelpers.js";
+import { filterProblemsByDifficultyCap, loadAvailableProblemsForSelection } from "../../db/stores/problemSelectionHelpers.js";
+import { selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from "../../db/stores/cellProblemSelection.js";
 import { applySafetyGuardRails } from "../../utils/session/sessionBalancing.js";
 import { getRecentSessionAnalytics } from "../../db/stores/sessionAnalytics.js";
-import { getPatternLadders } from "../../utils/leitner/patternLadderUtils.js";
-import { getTagRelationships } from "../../db/stores/tag_relationships.js";
 import {
   enrichReviewProblem,
   normalizeReviewProblem,
@@ -190,7 +189,12 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
   // Calculate review slots: ~30% of remaining session space for reviews
   const remainingSlots = sessionLength - sessionProblems.length;
   const reviewSlots = Math.ceil(remainingSlots * 0.3);
-  const reviewProblemsToAdd = learningReviewProblems.slice(0, Math.min(reviewSlots, learningReviewProblems.length));
+  // Cell-affinity is a STABLE tiebreak only -- every problem here is already
+  // equally due for review, so this only decides which of the equally-due
+  // candidates fill the limited slots first. It never delays or skips a due
+  // review, so spaced-repetition timing is unaffected.
+  const rankedLearningReviews = await rankReviewsByActiveCellAffinity(learningReviewProblems);
+  const reviewProblemsToAdd = rankedLearningReviews.slice(0, Math.min(reviewSlots, rankedLearningReviews.length));
 
   // Exclude IDs already in session (from triggered reviews)
   const sessionIds = new Set(sessionProblems.map(p => p.id || p.leetcode_id));
@@ -284,7 +288,16 @@ export async function addNewProblemsToSession(params) {
   const normalizedNewProblems = newProblems.map(p => {
     const normalized = {
       ...p,
-      id: p.id || p.leetcode_id
+      id: p.id || p.leetcode_id,
+      // Explicit tag, matching every review path's convention (triggered_review/
+      // learning_review/passive_mastered_review) -- sessionService.js's
+      // checkAndCompleteSession splits new-vs-review accuracy off this exact
+      // type value, and rebalanceSessionForPoorPerformance/
+      // findCellBasedReplacements below key off it too. Previously relied on
+      // selectionReason's ABSENCE to mean "new problem", which silently never
+      // matched sessionService.js's `type === 'new_problem'` check -- see
+      // docs/issues/new-vs-review-performance-split.md.
+      selectionReason: { type: 'new_problem' }
     };
 
     if (!normalized.slug) {
@@ -390,9 +403,14 @@ export async function addPassiveMasteredReviews(sessionProblems, sessionLength, 
       maxHardProblems
     );
 
+    // These are pure session filler (already mastered, box 6-8) -- there's no
+    // retention risk either way, so cell-affinity ranking applies just as
+    // safely here as it does in the box 1-5 tier above.
+    const rankedMastered = await rankReviewsByActiveCellAffinity(availableMastered);
+
     // Only add what's needed to fill the session
     const slotsRemaining = sessionLength - sessionProblems.length;
-    const passiveReviewsToAdd = availableMastered.slice(0, slotsRemaining);
+    const passiveReviewsToAdd = rankedMastered.slice(0, slotsRemaining);
 
     // Mark as passive mastered review
     passiveReviewsToAdd.forEach(p => {
@@ -512,20 +530,31 @@ async function rebalanceSessionForPoorPerformance(session, guardRailResult) {
   const problemsToRemove = hardProblems.slice(-excessHard);
   const removedIds = new Set(problemsToRemove.map(p => p.id || p.leetcode_id));
 
-  // Get tags from removed problems for finding related replacements
-  const removedTags = new Set();
-  problemsToRemove.forEach(p => {
-    (p.tags || []).forEach(tag => removedTags.add(tag.toLowerCase()));
-  });
+  // Replacements are always sourced through the cell model now -- tag/ladder
+  // replacement scoring (findReplacementProblems) was removed entirely, it
+  // duplicated what cell availability + cell difficulty already does,
+  // working off the same flat-tag relationship data the cell system already
+  // replaced for primary selection. See docs/issues/dead-tag-ladder-selection-code.md.
+  //
+  // WHICH pool the cell filter searches still has to depend on what's being
+  // replaced, though: review problems carry `cell` too (via
+  // enrichReviewProblem), but they're already-attempted problems being
+  // resurfaced for retention -- pulling a replacement from the
+  // available-NEW-problems pool would silently turn a review slot into a
+  // new-problem slot, corrupting session composition and the new-vs-review
+  // accuracy split (docs/issues/new-vs-review-performance-split.md). So new
+  // and review removals search two different pools through the same
+  // cell-filtering mechanism, not one shared pool.
+  const newProblemRemovals = problemsToRemove.filter(p => p.selectionReason?.type === 'new_problem');
+  const reviewRemovals = problemsToRemove.filter(p => p.selectionReason?.type !== 'new_problem');
 
-  // Find replacement problems from related ladders
-  const replacements = await findReplacementProblems(
-    Array.from(removedTags),
-    excessHard,
-    replacementDifficulty,
-    removedIds,
-    session
+  const newProblemReplacements = await findCellBasedNewProblemReplacements(
+    newProblemRemovals, replacementDifficulty, removedIds, session
   );
+  const reviewReplacements = await findCellBasedReviewReplacements(
+    reviewRemovals, replacementDifficulty, removedIds, session
+  );
+  const replacements = [...newProblemReplacements, ...reviewReplacements];
 
   // Remove excess Hard problems
   for (let i = session.length - 1; i >= 0; i--) {
@@ -538,82 +567,86 @@ async function rebalanceSessionForPoorPerformance(session, guardRailResult) {
   // Add replacements
   session.push(...replacements);
 
-  logger.info(`Rebalanced: removed ${excessHard} Hard, added ${replacements.length} ${replacementDifficulty}`);
+  logger.info(
+    `Rebalanced: removed ${excessHard} Hard, added ${replacements.length} ${replacementDifficulty} `
+    + `(${newProblemReplacements.length} new-problem, ${reviewReplacements.length} review, both cell-based)`
+  );
   return session;
 }
 
-async function findReplacementProblems(primaryTags, count, targetDifficulty, excludeIds, currentSession) {
+/**
+ * Sources replacements for removed new-problem (cell-selected) Hard problems
+ * from the available-NEW-problems pool, filtered/ranked by cell -- never
+ * tag/ladder scoring. Stays inside the cell graph even when it can't fully
+ * fill the count (same "return fewer than requested rather than reach
+ * outside the model" philosophy as cellProblemSelection.js's primary
+ * selection path).
+ */
+async function findCellBasedNewProblemReplacements(removedProblems, targetDifficulty, excludeIds, currentSession) {
+  if (removedProblems.length === 0) return [];
+
   try {
-    const ladders = await getPatternLadders();
-    const tagRelationships = await getTagRelationships();
+    const cellIds = removedProblems.map(p => p.cell).filter(Boolean);
+    if (cellIds.length === 0) {
+      logger.warn("Removed new-problem entries have no cell data, cannot source cell-based replacements");
+      return [];
+    }
+
     const currentSessionIds = new Set(currentSession.map(p => p.id || p.leetcode_id));
     const allExcludeIds = new Set([...excludeIds, ...currentSessionIds]);
 
-    const candidates = [];
+    const { availableProblems } = await loadAvailableProblemsForSelection(null, fetchAllProblems);
+    const pool = availableProblems.filter(p => !allExcludeIds.has(p.id));
 
-    // Step 1: Try primary tags first
-    for (const tag of primaryTags) {
-      const ladder = ladders[tag];
-      if (ladder?.problems) {
-        const matching = ladder.problems.filter(p =>
-          p.difficulty === targetDifficulty && !p.attempted && !allExcludeIds.has(p.id)
-        );
-        candidates.push(...matching.map(p => ({ ...p, sourceTag: tag, relationScore: 1.0 })));
-      }
-    }
+    const replacements = await selectReplacementProblemsForCells(
+      cellIds, removedProblems.length, targetDifficulty, pool, allExcludeIds
+    );
+    // Tag matches addNewProblemsToSession's convention -- keeps the
+    // new-vs-review accuracy split (sessionService.js) correct for these too.
+    replacements.forEach(p => { p.selectionReason = { type: 'new_problem' }; });
 
-    // Step 2: Try related tags (sorted by relationship strength)
-    for (const tag of primaryTags) {
-      const related = tagRelationships[tag];
-      if (!related) continue;
-
-      // Sort related tags by strength (descending)
-      const sortedRelated = Object.entries(related)
-        .sort(([, a], [, b]) => b - a)
-        .slice(0, 5);  // Top 5 related tags
-
-      for (const [relatedTag, strength] of sortedRelated) {
-        if (candidates.length >= count * 2) break;
-
-        const ladder = ladders[relatedTag];
-        if (ladder?.problems) {
-          const matching = ladder.problems.filter(p =>
-            p.difficulty === targetDifficulty && !p.attempted && !allExcludeIds.has(p.id)
-          );
-          candidates.push(...matching.map(p => ({ ...p, sourceTag: relatedTag, relationScore: strength })));
-        }
-      }
-    }
-
-    // Step 3: Fall back to Easy if not enough Medium
-    if (candidates.length < count && targetDifficulty === 'Medium') {
-      for (const tag of primaryTags) {
-        const ladder = ladders[tag];
-        if (ladder?.problems) {
-          const easyProblems = ladder.problems.filter(p =>
-            p.difficulty === 'Easy' && !p.attempted && !allExcludeIds.has(p.id)
-          );
-          candidates.push(...easyProblems.map(p => ({ ...p, sourceTag: tag, relationScore: 0.5 })));
-        }
-      }
-    }
-
-    // Deduplicate and select top by relation score
-    candidates.sort((a, b) => b.relationScore - a.relationScore);
-    const seen = new Set();
-    const selected = [];
-    for (const candidate of candidates) {
-      if (selected.length >= count) break;
-      if (!seen.has(candidate.id)) {
-        seen.add(candidate.id);
-        selected.push(candidate);
-      }
-    }
-
-    logger.info(`Found ${selected.length} replacement problems from related ladders`);
-    return selected;
+    logger.info(`Found ${replacements.length} cell-based new-problem replacements`);
+    return replacements;
   } catch (error) {
-    logger.error("Error finding replacement problems:", error);
+    logger.error("Error finding cell-based new-problem replacements:", error);
+    return [];
+  }
+}
+
+/**
+ * Sources replacements for removed review-sourced Hard problems from the
+ * due-review pool (same source addReviewProblemsToSession uses), filtered/
+ * ranked by cell -- keeps the replacement a review, not a new problem.
+ */
+async function findCellBasedReviewReplacements(removedProblems, targetDifficulty, excludeIds, currentSession) {
+  if (removedProblems.length === 0) return [];
+
+  try {
+    const cellIds = removedProblems.map(p => p.cell).filter(Boolean);
+    if (cellIds.length === 0) {
+      logger.warn("Removed review entries have no cell data, cannot source cell-based replacements");
+      return [];
+    }
+
+    const currentSessionIds = new Set(currentSession.map(p => p.id || p.leetcode_id));
+    const allExcludeIds = new Set([...excludeIds, ...currentSessionIds]);
+
+    const dueReviews = await ScheduleService.getDailyReviewSchedule(null);
+    const enrichedDueReviews = await Promise.all(
+      (dueReviews || []).map(p => enrichReviewProblem(p, fetchProblemById))
+    );
+    const pool = filterValidReviewProblems(enrichedDueReviews)
+      .filter(p => !allExcludeIds.has(p.id) && !allExcludeIds.has(p.leetcode_id));
+
+    const replacements = await selectReplacementProblemsForCells(
+      cellIds, removedProblems.length, targetDifficulty, pool, allExcludeIds
+    );
+    replacements.forEach(p => { p.selectionReason = { type: 'learning_review' }; });
+
+    logger.info(`Found ${replacements.length} cell-based review replacements`);
+    return replacements;
+  } catch (error) {
+    logger.error("Error finding cell-based review replacements:", error);
     return [];
   }
 }
