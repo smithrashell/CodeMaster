@@ -19,9 +19,7 @@ import logger from "../../../shared/utils/logging/logger.js";
 import { generateSessionAnalytics } from "./dashboardSessionAnalyticsHelpers.js";
 import { buildDynamicTagRelationships } from "./dashboardMasteryHelpers.js";
 import { getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships.js";
-import { getLadderCoverage } from "../../../shared/db/stores/tag_mastery.js";
 import { getNodeConfig } from "../../../shared/constants/masteryNodes.js";
-import { dbHelper } from "../../../shared/db/index.js";
 import { calculateReflectionInsights } from "./dashboardProductivityHelpers.js";
 import { generateGoalsData } from "./dashboardGoalsHelpers.js";
 
@@ -438,10 +436,8 @@ export async function getLearningPathData(options = {}, getDashboardStatistics) 
     );
 
     const tagRelEntries = await getAllTagRelationshipEntries();
-    const db = await dbHelper.openDB();
     const tagMeta = {};
     for (const entry of tagRelEntries) {
-      const ladder = await getLadderCoverage(db, entry.id);
       // Node config (DS×Technique taxonomy) is authoritative for mastery
       // thresholds once a tag is a real node — tag_relationships' own
       // threshold fields are only a fallback for non-node tags.
@@ -454,8 +450,7 @@ export async function getLearningPathData(options = {}, getDashboardStatistics) 
         breadth_gate: nodeConfig?.breadthGate ?? null,
         node_type: nodeConfig?.node_type ?? null,
         related_tags: entry.related_tags,
-        classification: entry.classification,
-        ladderCoverage: ladder
+        classification: entry.classification
       };
     }
 

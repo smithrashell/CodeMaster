@@ -46,9 +46,8 @@ export async function updateTagMasteryForAttempt(problem, attempt) {
       return;
     }
 
-    // Fetched before the transaction opens, same reason ladder coverage is
-    // pre-fetched below — avoid awaiting async work inside a live IndexedDB
-    // transaction. settings.maxDifficulty is a hard ceiling on cell difficulty
+    // Fetched before the transaction opens — avoid awaiting async work inside
+    // a live IndexedDB transaction. settings.maxDifficulty is a hard ceiling on cell difficulty
     // step-ups (docs/traversal-algorithm-spec.md §5) — never bypassed by the
     // adaptive stepping logic, same relationship the whole-session adaptive
     // cap already has with it (applyUserDifficultyCeiling, sessions.js).
@@ -97,45 +96,7 @@ function prepareAttemptData(problem, attempt) {
   };
 }
 
-export async function getLadderCoverage(db, tag) {
-  try {
-    const transaction = db.transaction(["pattern_ladders"], "readonly");
-    const store = transaction.objectStore("pattern_ladders");
-
-    const ladder = await new Promise((resolve, reject) => {
-      const request = store.get(tag);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-
-    if (!ladder || !ladder.problems || ladder.problems.length === 0) {
-      return { attempted: 0, total: 0, percentage: 0 };
-    }
-
-    const attemptedCount = ladder.problems.filter(p => p.attempted).length;
-    const totalCount = ladder.problems.length;
-    const percentage = totalCount > 0 ? attemptedCount / totalCount : 0;
-
-    return {
-      attempted: attemptedCount,
-      total: totalCount,
-      percentage
-    };
-  } catch (error) {
-    console.error(`Error getting ladder coverage for ${tag}:`, error);
-    return { attempted: 0, total: 0, percentage: 0 };
-  }
-}
-
 async function updateTagMasteryRecords(db, nodes, context) {
-  // CRITICAL FIX: Fetch all ladder coverage data BEFORE starting the transaction
-  // to prevent transaction timeout when awaiting async operations
-  const ladderCoverageMap = new Map();
-  for (const node of nodes) {
-    const coverage = await getLadderCoverage(db, node.id);
-    ladderCoverageMap.set(node.id, coverage);
-  }
-
   // Now start the transaction and do all updates synchronously. cell_progress
   // is included in the SAME transaction as the DS/technique node writes below —
   // one attempt updates its cell record and both parent nodes atomically, per
@@ -152,15 +113,13 @@ async function updateTagMasteryRecords(db, nodes, context) {
     updateMasteryCounters(masteryData, node, context.problem, context.isSuccess, context.attemptDate);
     const masteryRatio = calculateMasteryRatio(masteryData);
     const masteryRequirements = getMasteryRequirements(node.id);
-    const ladderCoverage = ladderCoverageMap.get(node.id); // Get from pre-fetched map
     const breadthCount = new Set(masteryData[touchedField(node.node_type)]).size;
     const gates = updateMasteryStatus(masteryData, masteryRatio, {
       requirements: masteryRequirements,
-      ladderCoverage,
       attemptDate: context.attemptDate,
       breadthCount
     });
-    logMasteryUpdate(node.id, masteryData, masteryRatio, ladderCoverage, gates);
+    logMasteryUpdate(node.id, masteryData, masteryRatio, gates);
 
     await saveMasteryRecord(tagMasteryStore, masteryData);
   }
@@ -276,13 +235,12 @@ function getMasteryRequirements(nodeId) {
   const masteryThreshold = config?.masteryThreshold ?? 0.80;
   const minAttemptsRequired = config?.minAttemptsRequired ?? 6;
   const minUniqueRequired = config?.minUniqueRequired ?? Math.ceil(minAttemptsRequired * 0.7);
-  const minLadderCoverage = 0.70; // 70% of pattern ladder must be completed
   const breadthMinRequired = config?.breadthGate?.minRequired ?? null;
 
-  return { masteryThreshold, minAttemptsRequired, minUniqueRequired, minLadderCoverage, breadthMinRequired };
+  return { masteryThreshold, minAttemptsRequired, minUniqueRequired, breadthMinRequired };
 }
 
-function updateMasteryStatus(masteryData, masteryRatio, { requirements, ladderCoverage, attemptDate, breadthCount }) {
+function updateMasteryStatus(masteryData, masteryRatio, { requirements, attemptDate, breadthCount }) {
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
   const wasAlreadyMastered = masteryData.mastered;
 
@@ -290,7 +248,6 @@ function updateMasteryStatus(masteryData, masteryRatio, { requirements, ladderCo
     totalAttempts: masteryData.total_attempts,
     uniqueProblems,
     masteryRatio,
-    ladderCoverage,
     requirements,
     wasAlreadyMastered,
     breadthCount
@@ -305,7 +262,7 @@ function updateMasteryStatus(masteryData, masteryRatio, { requirements, ladderCo
   return gates;
 }
 
-function logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates) {
+function logMasteryUpdate(tag, masteryData, masteryRatio, gates) {
   const uniqueProblems = new Set(masteryData.attempted_problem_ids).size;
   const cumulativeRate = masteryData.total_attempts > 0
     ? masteryData.successful_attempts / masteryData.total_attempts : 0;
@@ -322,7 +279,6 @@ function logMasteryUpdate(tag, masteryData, masteryRatio, ladderCoverage, gates)
       volume: `${gates.volumeOK ? '✅' : '❌'} ${masteryData.total_attempts}`,
       unique: `${gates.uniqueOK ? '✅' : '❌'} ${uniqueProblems}`,
       accuracy: `${gates.accuracyOK ? '✅' : '❌'} ${(masteryRatio * 100).toFixed(1)}%`,
-      ladder: `${gates.ladderOK ? '✅' : '❌'} ${ladderCoverage.attempted}/${ladderCoverage.total} (${(ladderCoverage.percentage * 100).toFixed(0)}%)`,
       breadth: `${gates.breadthOK ? '✅' : '❌'} ${touched ? touched.length : 'n/a'}`
     }
   });
@@ -370,12 +326,6 @@ export async function calculateTagMastery() {
 async function prepareRecomputeContext(db) {
   const allNodeIds = getAllNodeIds();
 
-  // Fetch all ladder coverage BEFORE starting the readwrite transaction
-  const ladderCoverageMap = new Map();
-  for (const nodeId of allNodeIds) {
-    ladderCoverageMap.set(nodeId, await getLadderCoverage(db, nodeId));
-  }
-
   // Read existing mastery for demotion hysteresis and pruning
   const existingMastery = await new Promise((resolve, reject) => {
     const tx = db.transaction("tag_mastery", "readonly");
@@ -386,11 +336,11 @@ async function prepareRecomputeContext(db) {
   });
   const existingMasteryMap = new Map(existingMastery.map(m => [m.tag, m]));
 
-  return { allNodeIds, ladderCoverageMap, existingMastery, existingMasteryMap };
+  return { allNodeIds, existingMastery, existingMasteryMap };
 }
 
 async function writeRecomputedNodeMastery(db, nodeStats, context) {
-  const { allNodeIds, ladderCoverageMap, existingMastery, existingMasteryMap } = context;
+  const { allNodeIds, existingMastery, existingMasteryMap } = context;
   const nodeIdSet = new Set(allNodeIds);
   const transaction = db.transaction(["tag_mastery"], "readwrite");
   const tagMasteryStore = transaction.objectStore("tag_mastery");
@@ -404,7 +354,6 @@ async function writeRecomputedNodeMastery(db, nodeStats, context) {
   for (const nodeId of allNodeIds) {
     const stats = nodeStats.get(nodeId) || emptyNodeStats(nodeId);
     const record = buildRecomputedRecord(nodeId, stats, {
-      ladderCoverage: ladderCoverageMap.get(nodeId),
       existingRecord: existingMasteryMap.get(nodeId)
     });
     await writeMasteryToDatabase(tagMasteryStore, record);
@@ -429,7 +378,7 @@ function emptyNodeStats(nodeId) {
   };
 }
 
-function buildRecomputedRecord(nodeId, stats, { ladderCoverage, existingRecord }) {
+function buildRecomputedRecord(nodeId, stats, { existingRecord }) {
   const daysSinceLast = stats.last_practiced
     ? (Date.now() - new Date(stats.last_practiced)) / (1000 * 60 * 60 * 24)
     : 0;
@@ -457,7 +406,6 @@ function buildRecomputedRecord(nodeId, stats, { ladderCoverage, existingRecord }
     totalAttempts: stats.total_attempts,
     uniqueProblems,
     masteryRatio,
-    ladderCoverage,
     requirements,
     wasAlreadyMastered,
     breadthCount

@@ -31,7 +31,6 @@ import { getAllAttempts } from "../../../shared/db/stores/attempts";
 import { getAllSessions } from "../../../shared/db/stores/sessions";
 import { getAllStandardProblems } from "../../../shared/db/stores/standard_problems";
 import { getTagRelationships, getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships";
-import { getLadderCoverage } from "../../../shared/db/stores/tag_mastery";
 import { getInteractionsBySession } from "../../../shared/db/stores/hint_interactions";
 import { TagService } from "../../../shared/services/attempts/tagServices";
 import { ProblemService } from "../../../shared/services/problem/problemService";
@@ -94,7 +93,6 @@ function setupDashboardMocks(mockData) {
   ProblemService.countProblemsByBoxLevel.mockResolvedValue({});
   getInteractionsBySession.mockResolvedValue([]);
   getAllTagRelationshipEntries.mockResolvedValue([]);
-  getLadderCoverage.mockResolvedValue({ attempted: 0, total: 0, percentage: 0 });
 }
 
 describe("getDashboardStatistics", () => {

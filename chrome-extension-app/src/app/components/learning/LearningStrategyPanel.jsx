@@ -64,17 +64,11 @@ const SelectedTagStrategy = ({ selectedTag, pathData, flowData, onTagDeselect })
   const accuracy = Array.isArray(recentResults) && recentResults.length > 0
     ? Math.round((recentResults.filter(Boolean).length / recentResults.length) * 100)
     : tagData?.progress ?? 0;
-  const ladder = meta?.ladderCoverage || { attempted: 0, total: 0, percentage: 0 };
-  const ladderPct = Math.round(ladder.percentage * 100);
-  const ladderCompleted = ladder.total > 0 && uniqueProblems >= ladder.total;
-  // No pattern ladder for this node -> gate passes vacuously (matches evaluateMasteryGates)
-  const ladderPassed = ladder.total === 0 || ladderPct >= 70 || ladderCompleted;
 
   const gates = [
     { label: 'Volume', passed: totalAttempts >= minAttempts, current: totalAttempts, required: minAttempts },
     { label: 'Unique Problems', passed: uniqueProblems >= minUnique, current: uniqueProblems, required: minUnique },
-    { label: 'Accuracy', passed: accuracy >= thresholdPct, current: `${accuracy}%`, required: `${thresholdPct}%` },
-    { label: 'Ladder Progress', passed: ladderPassed, current: `${ladder.attempted}/${ladder.total}`, required: '70%' }
+    { label: 'Accuracy', passed: accuracy >= thresholdPct, current: `${accuracy}%`, required: `${thresholdPct}%` }
   ];
 
   const breadthGate = buildBreadthGate(meta, tagData);
