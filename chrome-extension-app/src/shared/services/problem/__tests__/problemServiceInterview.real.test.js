@@ -22,7 +22,7 @@ jest.mock('../../session/interviewService.js', () => ({
   InterviewService: {
     createInterviewSession: jest.fn().mockResolvedValue({
       sessionLength: 5,
-      selectionCriteria: { allowedTags: ['array'], problemMix: { mastered: 0.3, nearMastery: 0.3 }, masteredTags: [], nearMasteryTags: [] },
+      selectionCriteria: { allowedCells: ['array::counting'], problemMix: { mastered: 0.3, nearMastery: 0.3 }, masteredCells: [], nearMasteryCells: [] },
       config: { mode: 'practice' },
       interviewMetrics: {},
       createdAt: new Date().toISOString(),
@@ -38,7 +38,7 @@ jest.mock('../problemNormalizer.js', () => ({
 import {
   createInterviewSession,
   applyProblemMix,
-  filterProblemsByTags,
+  filterProblemsByCells,
   ensureSufficientProblems,
   handleInterviewSessionFallback,
   shuffleArray,
@@ -95,39 +95,39 @@ describe('problemServiceInterview', () => {
 
     it('distributes problems by mix ratios', () => {
       const problems = [
-        { id: 1, Tags: ['array'] },
-        { id: 2, Tags: ['dp'] },
-        { id: 3, Tags: ['tree'] },
+        { id: 1, _cell: 'array::counting' },
+        { id: 2, _cell: 'array::greedy' },
+        { id: 3, _cell: 'binary tree::depth-first search' },
       ];
       const criteria = {
         problemMix: { mastered: 0.3, nearMastery: 0.3 },
-        masteredTags: ['array'],
-        nearMasteryTags: ['dp'],
+        masteredCells: ['array::counting'],
+        nearMasteryCells: ['array::greedy'],
       };
       const result = applyProblemMix(problems, criteria, 3, shuffleFn);
       expect(result.length).toBeGreaterThan(0);
       expect(result.length).toBeLessThanOrEqual(3);
     });
 
-    it('handles empty mastered/nearMastery tags', () => {
-      const problems = [{ id: 1, Tags: ['array'] }, { id: 2, Tags: ['dp'] }];
+    it('handles empty mastered/nearMastery cells', () => {
+      const problems = [{ id: 1, _cell: 'array::counting' }, { id: 2, _cell: 'array::greedy' }];
       const criteria = {
         problemMix: { mastered: 0.5, nearMastery: 0.5 },
       };
       const result = applyProblemMix(problems, criteria, 2, shuffleFn);
-      // When no masteredTags/nearMasteryTags, only challenging fill works
+      // When no masteredCells/nearMasteryCells, only challenging fill works
       expect(result.length).toBeGreaterThanOrEqual(0);
     });
 
     it('fills remaining with challenging problems', () => {
       const problems = [
-        { id: 1, Tags: ['graph'] },
-        { id: 2, Tags: ['backtracking'] },
+        { id: 1, _cell: 'binary tree::depth-first search' },
+        { id: 2, _cell: 'array::backtracking' },
       ];
       const criteria = {
         problemMix: { mastered: 0, nearMastery: 0 },
-        masteredTags: [],
-        nearMasteryTags: [],
+        masteredCells: [],
+        nearMasteryCells: [],
       };
       const result = applyProblemMix(problems, criteria, 2, shuffleFn);
       expect(result).toHaveLength(2);
@@ -135,35 +135,35 @@ describe('problemServiceInterview', () => {
   });
 
   // -------------------------------------------------------------------
-  // filterProblemsByTags
+  // filterProblemsByCells
   // -------------------------------------------------------------------
-  describe('filterProblemsByTags', () => {
-    it('filters by allowed tags', () => {
+  describe('filterProblemsByCells', () => {
+    it('filters by allowed cells', () => {
       const problems = [
-        { id: 1, Tags: ['array', 'hash-table'] },
-        { id: 2, Tags: ['tree'] },
-        { id: 3, Tags: ['graph'] },
+        { id: 1, _cell: 'array::counting' },
+        { id: 2, _cell: 'array::greedy' },
+        { id: 3, _cell: 'binary tree::depth-first search' },
       ];
-      const result = filterProblemsByTags(problems, { allowedTags: ['array'] });
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::counting'] });
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe(1);
     });
 
-    it('returns all problems when no matching tags', () => {
-      const problems = [{ id: 1, Tags: ['tree'] }];
-      const result = filterProblemsByTags(problems, { allowedTags: ['dp'] });
+    it('returns all problems when no matching cells', () => {
+      const problems = [{ id: 1, _cell: 'binary tree::depth-first search' }];
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::greedy'] });
       expect(result).toEqual(problems); // Falls back
     });
 
     it('returns all problems when no criteria', () => {
       const problems = [{ id: 1 }, { id: 2 }];
-      expect(filterProblemsByTags(problems, {})).toEqual(problems);
-      expect(filterProblemsByTags(problems, null)).toEqual(problems);
+      expect(filterProblemsByCells(problems, {})).toEqual(problems);
+      expect(filterProblemsByCells(problems, null)).toEqual(problems);
     });
 
-    it('handles problems with no Tags array', () => {
-      const problems = [{ id: 1 }, { id: 2, Tags: ['array'] }];
-      const result = filterProblemsByTags(problems, { allowedTags: ['array'] });
+    it('handles problems with no _cell (unclassified)', () => {
+      const problems = [{ id: 1 }, { id: 2, _cell: 'array::counting' }];
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::counting'] });
       expect(result).toHaveLength(1);
     });
   });

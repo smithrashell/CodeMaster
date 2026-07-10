@@ -27,6 +27,7 @@ import { fetchAllProblems, updateProblemsWithRatings as updateProblemsWithRating
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions.js";
 import { ProblemReasoningService } from "../../../content/services/problemReasoningService.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
+import { attachInterviewCellClassification } from "../session/interviewCellHelpers.js";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import logger from "../../utils/logging/logger.js";
 import { normalizeProblems } from "./problemNormalizer.js";
@@ -92,7 +93,7 @@ import { getExcludedIds } from "../../db/stores/excludedProblems.js";
 import {
   createInterviewSession as createInterviewSessionHelper,
   applyProblemMix,
-  filterProblemsByTags,
+  filterProblemsByCells,
   ensureSufficientProblems,
   handleInterviewSessionFallback,
   shuffleArray,
@@ -397,7 +398,10 @@ export const ProblemService = {
         throw new Error("No problems available in database");
       }
 
-      const availableProblems = filterProblemsByTags(allProblems, selectionCriteria);
+      const classifiedProblems = attachInterviewCellClassification(allProblems);
+      logger.info(`Problems with a resolved cell classification: ${classifiedProblems.length}`);
+
+      const availableProblems = filterProblemsByCells(classifiedProblems, selectionCriteria);
 
       let selectedProblems = [];
       if (selectionCriteria && selectionCriteria.problemMix) {

@@ -111,24 +111,18 @@ export function applyProblemMix(availableProblems, selectionCriteria, sessionLen
 
   let selectedProblems = [];
 
-  if (selectionCriteria.masteredTags && selectionCriteria.masteredTags.length > 0) {
-    const masteredProblems = availableProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.masteredTags.includes(tag.toLowerCase())
-      );
-    });
+  if (selectionCriteria.masteredCells && selectionCriteria.masteredCells.length > 0) {
+    const masteredProblems = availableProblems.filter(problem =>
+      selectionCriteria.masteredCells.includes(problem._cell)
+    );
     selectedProblems.push(...shuffleArray(masteredProblems).slice(0, masteredCount));
     logger.info(`Added ${Math.min(masteredProblems.length, masteredCount)} mastered problems`);
   }
 
-  if (selectionCriteria.nearMasteryTags && selectionCriteria.nearMasteryTags.length > 0) {
-    const nearMasteryProblems = availableProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.nearMasteryTags.includes(tag.toLowerCase())
-      ) && !selectedProblems.includes(problem);
-    });
+  if (selectionCriteria.nearMasteryCells && selectionCriteria.nearMasteryCells.length > 0) {
+    const nearMasteryProblems = availableProblems.filter(problem =>
+      selectionCriteria.nearMasteryCells.includes(problem._cell) && !selectedProblems.includes(problem)
+    );
     selectedProblems.push(...shuffleArray(nearMasteryProblems).slice(0, nearMasteryCount));
     logger.info(`Added ${Math.min(nearMasteryProblems.length, nearMasteryCount)} near-mastery problems`);
   }
@@ -143,28 +137,26 @@ export function applyProblemMix(availableProblems, selectionCriteria, sessionLen
 }
 
 /**
- * Filter problems by allowed tags
+ * Filter problems by allowed cells (DS×technique). Problems must already
+ * carry `_cell` — see interviewCellHelpers.js's attachInterviewCellClassification.
  */
-export function filterProblemsByTags(allProblems, selectionCriteria) {
-  if (selectionCriteria && selectionCriteria.allowedTags && selectionCriteria.allowedTags.length > 0) {
-    logger.info("Filtering by tags:", selectionCriteria.allowedTags);
-    const filteredByTags = allProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.allowedTags.includes(tag.toLowerCase())
-      );
-    });
+export function filterProblemsByCells(allProblems, selectionCriteria) {
+  if (selectionCriteria && selectionCriteria.allowedCells && selectionCriteria.allowedCells.length > 0) {
+    logger.info("Filtering by cells:", selectionCriteria.allowedCells);
+    const filteredByCells = allProblems.filter(problem =>
+      selectionCriteria.allowedCells.includes(problem._cell)
+    );
 
-    logger.info(`Problems matching tag criteria: ${filteredByTags.length}`);
+    logger.info(`Problems matching cell criteria: ${filteredByCells.length}`);
 
-    if (filteredByTags.length > 0) {
-      return filteredByTags;
+    if (filteredByCells.length > 0) {
+      return filteredByCells;
     } else {
-      logger.warn("No problems found matching interview tag criteria, using all problems");
+      logger.warn("No problems found matching interview cell criteria, using all problems");
       return allProblems;
     }
   } else {
-    logger.info("No tag filtering criteria provided, using all problems");
+    logger.info("No cell filtering criteria provided, using all problems");
     return allProblems;
   }
 }

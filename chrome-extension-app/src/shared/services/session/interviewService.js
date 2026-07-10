@@ -2,6 +2,7 @@ import { StorageService } from "../storage/storageService.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
 import { getSessionPerformance } from "../../db/stores/sessions.js";
 import { getInterviewAnalyticsData } from "../../../app/services/dashboard/dashboardService.js";
+import { getCellMasteryBuckets } from "./interviewCellHelpers.js";
 
 /**
  * Interview Service - Handles all interview simulation logic
@@ -206,7 +207,7 @@ export class InterviewService {
         sessionLength: settings?.sessionLength || 5,
         config: this.getInterviewConfig(mode),
         selectionCriteria: {
-          allowedTags: [],
+          allowedCells: [],
           difficulty: 'adaptive',
           reviewRatio: 0.3
         },
@@ -218,21 +219,20 @@ export class InterviewService {
   }
 
   /**
-   * Build problem selection criteria for interview modes
+   * Build problem selection criteria for interview modes.
+   * Mastered/near-mastery are computed at cell (DS×technique) granularity,
+   * not flat tags — see interviewCellHelpers.js's getCellMasteryBuckets.
    * @param {string} mode - Interview mode
    * @param {Object} config - Interview configuration
-   * @param {Array} tagMastery - Tag mastery data
+   * @param {Array} tagMastery - DS/technique node mastery records (tag_mastery store)
    * @returns {Object} Problem selection criteria
    */
   static buildInterviewProblemCriteria(mode, config, tagMastery = []) {
-    const masteredTags = tagMastery.filter(tm => tm.mastered).map(tm => tm.tag);
-    const nearMasteryTags = tagMastery
-      .filter(tm => !tm.mastered && (tm.totalAttempts || 0) >= 3 && (tm.successfulAttempts || 0) > 0)
-      .map(tm => tm.tag);
-    
+    const { masteredCells, nearMasteryCells } = getCellMasteryBuckets(tagMastery);
+
     if (mode === 'standard') {
       return {
-        allowedTags: masteredTags.concat(nearMasteryTags),
+        allowedCells: masteredCells.concat(nearMasteryCells),
         difficulty: 'adaptive',
         reviewRatio: 0.4
       };
@@ -240,12 +240,12 @@ export class InterviewService {
 
     // Interview modes use specific problem mixes
     const problemMix = config.problemMix || { mastered: 0.6, nearMastery: 0.3, challenging: 0.1 };
-    
+
     return {
       problemMix,
-      masteredTags,
-      nearMasteryTags,
-      allowedTags: masteredTags.concat(nearMasteryTags),
+      masteredCells,
+      nearMasteryCells,
+      allowedCells: masteredCells.concat(nearMasteryCells),
       difficulty: 'balanced',
       reviewRatio: 0 // No spaced repetition in interviews
     };

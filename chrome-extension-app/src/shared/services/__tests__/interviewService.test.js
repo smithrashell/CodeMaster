@@ -332,14 +332,15 @@ describe('InterviewService.buildInterviewProblemCriteria', () => {
     expect(criteria.reviewRatio).toBe(0);
   });
 
-  it('includes mastered tags in allowedTags', () => {
+  it('includes mastered cells in masteredCells', () => {
     const config = InterviewService.INTERVIEW_CONFIGS['interview-like'];
     const tagMastery = [
-      { tag: 'Array', mastered: true },
-      { tag: 'Hash Table', mastered: false, totalAttempts: 5, successfulAttempts: 3 },
+      { tag: 'array', mastered: true },
+      { tag: 'backtracking', mastered: true },
+      { tag: 'hash table', mastered: false, total_attempts: 5, successful_attempts: 3 },
     ];
     const criteria = InterviewService.buildInterviewProblemCriteria('interview-like', config, tagMastery);
-    expect(criteria.masteredTags).toContain('Array');
+    expect(criteria.masteredCells).toContain('array::backtracking');
   });
 });
 

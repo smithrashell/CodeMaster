@@ -294,9 +294,9 @@ describe("ProblemService - Critical User Retention Paths", () => {
       const mockInterviewConfig = {
         sessionLength: 3,
         selectionCriteria: {
-          allowedTags: ["array", "hash-table"],
-          masteredTags: ["array"],
-          nearMasteryTags: ["hash-table"],
+          allowedCells: ["hash table::counting"],
+          masteredCells: ["hash table::counting"],
+          nearMasteryCells: [],
           problemMix: { mastered: 0.5, nearMastery: 0.3, challenging: 0.2 }
         },
         config: { timeLimit: 45, hintsAllowed: 2 },

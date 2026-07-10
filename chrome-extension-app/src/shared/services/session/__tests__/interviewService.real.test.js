@@ -358,9 +358,9 @@ describe('InterviewService', () => {
   describe('buildInterviewProblemCriteria', () => {
     it('should return adaptive criteria for standard mode', () => {
       const tagMastery = [
-        { mastered: true, tag: 'arrays', totalAttempts: 10, successfulAttempts: 8 },
-        { mastered: false, tag: 'dp', totalAttempts: 5, successfulAttempts: 3 },
-        { mastered: false, tag: 'graphs', totalAttempts: 1, successfulAttempts: 0 },
+        { tag: 'array', mastered: true, total_attempts: 10, successful_attempts: 8 },
+        { tag: 'backtracking', mastered: true, total_attempts: 12, successful_attempts: 9 },
+        { tag: 'greedy', mastered: false, total_attempts: 4, successful_attempts: 2 },
       ];
       const config = InterviewService.getInterviewConfig('standard');
 
@@ -368,16 +368,19 @@ describe('InterviewService', () => {
 
       expect(result.difficulty).toBe('adaptive');
       expect(result.reviewRatio).toBe(0.4);
-      expect(result.allowedTags).toContain('arrays');
-      expect(result.allowedTags).toContain('dp');
-      // graphs has only 1 attempt, 0 successful - not near mastery
-      expect(result.allowedTags).not.toContain('graphs');
+      // both component nodes mastered
+      expect(result.allowedCells).toContain('array::backtracking');
+      // array mastered carries greedy along as near-mastery (one axis mastered)
+      expect(result.allowedCells).toContain('array::greedy');
+      // no mastery/engagement data touches either of this cell's nodes
+      expect(result.allowedCells).not.toContain('binary tree::depth-first search');
     });
 
     it('should return balanced criteria for interview-like mode', () => {
       const tagMastery = [
-        { mastered: true, tag: 'arrays', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: false, tag: 'dp', totalAttempts: 5, successfulAttempts: 3 },
+        { tag: 'array', mastered: true, total_attempts: 20, successful_attempts: 15 },
+        { tag: 'backtracking', mastered: true, total_attempts: 15, successful_attempts: 11 },
+        { tag: 'greedy', mastered: false, total_attempts: 5, successful_attempts: 3 },
       ];
       const config = InterviewService.getInterviewConfig('interview-like');
 
@@ -386,8 +389,8 @@ describe('InterviewService', () => {
       expect(result.difficulty).toBe('balanced');
       expect(result.reviewRatio).toBe(0);
       expect(result.problemMix).toBeDefined();
-      expect(result.masteredTags).toContain('arrays');
-      expect(result.nearMasteryTags).toContain('dp');
+      expect(result.masteredCells).toContain('array::backtracking');
+      expect(result.nearMasteryCells).toContain('array::greedy');
     });
 
     it('should handle empty tagMastery', () => {
@@ -395,9 +398,9 @@ describe('InterviewService', () => {
 
       const result = InterviewService.buildInterviewProblemCriteria('interview-like', config, []);
 
-      expect(result.masteredTags).toEqual([]);
-      expect(result.nearMasteryTags).toEqual([]);
-      expect(result.allowedTags).toEqual([]);
+      expect(result.masteredCells).toEqual([]);
+      expect(result.nearMasteryCells).toEqual([]);
+      expect(result.allowedCells).toEqual([]);
     });
 
     it('should handle undefined tagMastery', () => {
@@ -405,7 +408,7 @@ describe('InterviewService', () => {
 
       const result = InterviewService.buildInterviewProblemCriteria('standard', config);
 
-      expect(result.allowedTags).toEqual([]);
+      expect(result.allowedCells).toEqual([]);
     });
   });
 
