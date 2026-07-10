@@ -182,18 +182,25 @@ export function createSessionsStore(db, transaction) {
 }
 
 /**
- * Creates the standard_problems store with indexes
+ * Creates or updates the standard_problems store with indexes
  * @param {IDBDatabase} db - Database instance
+ * @param {IDBTransaction} transaction - The upgrade transaction
  */
-export function createStandardProblemsStore(db) {
+export function createStandardProblemsStore(db, transaction) {
+  let standardProblemsStore;
   if (!db.objectStoreNames.contains("standard_problems")) {
-    let standardProblemsStore = db.createObjectStore("standard_problems", {
+    standardProblemsStore = db.createObjectStore("standard_problems", {
       keyPath: "id",
       // Note: autoIncrement removed - all problems have explicit IDs from JSON
     });
-
-    ensureIndex(standardProblemsStore, "by_slug", "slug");
+  } else {
+    standardProblemsStore = transaction.objectStore("standard_problems");
   }
+
+  ensureIndex(standardProblemsStore, "by_slug", "slug");
+  ensureIndex(standardProblemsStore, "by_primary_ds", "primary_ds");
+  ensureIndex(standardProblemsStore, "by_primary_technique", "primary_technique");
+  ensureIndex(standardProblemsStore, "by_cell", "cell");
 }
 
 /**
@@ -478,7 +485,12 @@ export const STORES = [
   {
     name: 'standard_problems',
     options: { keyPath: 'id' },
-    indexes: [['by_slug', 'slug']],
+    indexes: [
+      ['by_slug', 'slug'],
+      ['by_primary_ds', 'primary_ds'],
+      ['by_primary_technique', 'primary_technique'],
+      ['by_cell', 'cell'],
+    ],
   },
   {
     name: 'strategy_data',

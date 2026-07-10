@@ -192,7 +192,7 @@ function createCoreDataStores(db, transaction) {
   createProblemRelationshipsStore(db, transaction);
   createProblemsStore(db);
   createSessionsStore(db, transaction);
-  createStandardProblemsStore(db);
+  createStandardProblemsStore(db, transaction);
   createTagRelationshipsStore(db, transaction);
   createTagMasteryStore(db);
   createPatternLaddersStore(db);
