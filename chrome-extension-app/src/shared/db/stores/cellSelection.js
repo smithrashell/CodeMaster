@@ -1,5 +1,6 @@
 import { StorageService } from "../../services/storage/storageService.js";
 import { getAdjacentCells, getCellStats } from "../../constants/cellStats.js";
+import { getNodeConfig } from "../../constants/masteryNodes.js";
 import { getAllCellProgress } from "./cell_progress.js";
 import { getAllTagMastery } from "./tag_mastery.js";
 
@@ -105,7 +106,8 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
       cellProgressByCell.get(cellId),
       cellId,
       masteryByNode.get(stats.primary_ds),
-      masteryByNode.get(stats.primary_technique)
+      masteryByNode.get(stats.primary_technique),
+      { dsNodeConfig: getNodeConfig(stats.primary_ds), techniqueNodeConfig: getNodeConfig(stats.primary_technique) }
     );
   };
   const isCellMastered = (cellId) => {
@@ -159,10 +161,17 @@ export async function setActiveCells(cells) {
 /**
  * Ranks a cell's friction-2 adjacent candidates for the next move: friction
  * ascending (all single-axis moves in this taxonomy are friction 2 — see
- * spec §3, diagonal/friction-4 moves are never required), then
- * totalProblems descending (biggest pool wins ties), then deprioritizing
- * candidates whose DS and technique nodes are both already mastered (no new
- * signal left to gain there).
+ * spec §3, diagonal/friction-4 moves are never required), then preferring
+ * `via: "ALTERNATIVE"` neighbors (same problem shape, genuinely different
+ * technique — stronger breadth evidence than an arbitrary new-technique
+ * move, docs/issues/large-cell-dwell-and-technique-alternatives.md Part 2a),
+ * then totalProblems descending (biggest pool wins remaining ties), then
+ * deprioritizing candidates whose DS and technique nodes are both already
+ * mastered (no new signal left to gain there).
+ *
+ * The spec's gap-directed ranking tiebreak (breadth-gate-aware, would sit
+ * between friction and the ALTERNATIVE step below) is designed but not yet
+ * implemented — see the same issue doc.
  * @param {string} currentCell
  * @param {(cellId:string) => boolean} isCellMastered - true if both nodes backing this cell are already mastered
  * @returns {Array<{cell:string, via:string, direction:string|null, friction:number, totalProblems:number}>}
@@ -171,6 +180,9 @@ export function rankAdjacentCells(currentCell, isCellMastered) {
   const adjacent = getAdjacentCells(currentCell);
   return [...adjacent].sort((a, b) => {
     if (a.friction !== b.friction) return a.friction - b.friction;
+    const aAlternative = a.via === "ALTERNATIVE";
+    const bAlternative = b.via === "ALTERNATIVE";
+    if (aAlternative !== bAlternative) return aAlternative ? -1 : 1;
     if (a.totalProblems !== b.totalProblems) return b.totalProblems - a.totalProblems;
     const aMastered = isCellMastered(a.cell);
     const bMastered = isCellMastered(b.cell);
@@ -241,15 +253,53 @@ export function isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) {
 }
 
 /**
- * Combines both move triggers.
+ * True once this cell's own attempt count (cell_progress.total_attempts —
+ * every attempt, not just unique problems) reaches the larger of its two
+ * backing nodes' volume floors (node_mastery.json's minAttemptsRequired).
+ * Backstops the largest, single-technique-dominant cells (e.g.
+ * array::dynamic programming, 279 problems): isCellExhausted realistically
+ * never fires on a pool that size, and isCellToppedOut can't either, since a
+ * cell can never move its DS's breadth counter (techniques_touched) past 1
+ * on its own. Anchored to minAttemptsRequired rather than a fraction of this
+ * cell's own totalProblems because a fraction under 100% would fire before
+ * isCellExhausted on every cell size, not just large ones — this anchor is
+ * only ever smaller than totalProblems for the large cells that actually
+ * need a backstop (docs/issues/large-cell-dwell-and-technique-alternatives.md
+ * Part 1).
+ * @param {Object} cellProgress - the cell's cell_progress record (may be undefined for a never-visited cell)
+ * @param {Object} dsNodeConfig - masteryNodes.js getNodeConfig() result for the cell's primary_ds
+ * @param {Object} techniqueNodeConfig - getNodeConfig() result for the cell's primary_technique
+ * @returns {boolean}
+ */
+export function isCellOverdwelled(cellProgress, dsNodeConfig, techniqueNodeConfig) {
+  const cap = Math.max(dsNodeConfig?.minAttemptsRequired ?? 0, techniqueNodeConfig?.minAttemptsRequired ?? 0);
+  if (cap <= 0) return false;
+  return (cellProgress?.total_attempts ?? 0) >= cap;
+}
+
+/**
+ * Combines all three move triggers.
  * @param {Object} cellProgress
  * @param {string} cellId
  * @param {Object} dsMasteryRecord
  * @param {Object} techniqueMasteryRecord
+ * @param {Object} [nodeConfigs] - getNodeConfig() results for isCellOverdwelled, omitted by back-compat callers that only care about the first two triggers
+ * @param {Object} [nodeConfigs.dsNodeConfig]
+ * @param {Object} [nodeConfigs.techniqueNodeConfig]
  * @returns {boolean}
  */
-export function shouldMoveFromCell(cellProgress, cellId, dsMasteryRecord, techniqueMasteryRecord) {
-  return isCellExhausted(cellProgress, cellId) || isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord);
+export function shouldMoveFromCell(
+  cellProgress,
+  cellId,
+  dsMasteryRecord,
+  techniqueMasteryRecord,
+  { dsNodeConfig, techniqueNodeConfig } = {}
+) {
+  return (
+    isCellExhausted(cellProgress, cellId) ||
+    isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) ||
+    isCellOverdwelled(cellProgress, dsNodeConfig, techniqueNodeConfig)
+  );
 }
 
 // ---------------------------------------------------------------------------

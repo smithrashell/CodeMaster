@@ -27,6 +27,7 @@ import {
   selectResumeCell,
   isCellExhausted,
   isCellToppedOut,
+  isCellOverdwelled,
   shouldMoveFromCell,
   shouldPromoteConcurrency,
   shouldDemoteConcurrency,
@@ -206,6 +207,17 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
   it('returns an empty array for an unknown cell', () => {
     expect(rankAdjacentCells('not-a-real-cell::nope', () => false)).toEqual([]);
   });
+
+  it('prefers via:"ALTERNATIVE" neighbors over a same-friction ENABLES neighbor with a much bigger pool', () => {
+    // array::dynamic programming's real neighbors: array::bitmask (ALTERNATIVE, 14)
+    // and array::memoization (ALTERNATIVE, 2) vs array::greedy (ENABLES, 188).
+    const ranked = rankAdjacentCells('array::dynamic programming', () => false);
+
+    expect(ranked[0]).toMatchObject({ cell: 'array::bitmask', via: 'ALTERNATIVE', totalProblems: 14 });
+    expect(ranked[1]).toMatchObject({ cell: 'array::memoization', via: 'ALTERNATIVE', totalProblems: 2 });
+    const greedyIndex = ranked.findIndex((c) => c.cell === 'array::greedy');
+    expect(greedyIndex).toBeGreaterThan(1); // ranks below both ALTERNATIVE neighbors despite its 188-problem pool
+  });
 });
 
 describe('isCellExhausted', () => {
@@ -248,6 +260,33 @@ describe('isCellToppedOut', () => {
   });
 });
 
+describe('isCellOverdwelled', () => {
+  it('is false below the larger of the two nodes\' minAttemptsRequired', () => {
+    // array: minAttemptsRequired 19, dynamic programming: minAttemptsRequired 13 -> cap 19
+    const progress = { total_attempts: 18 };
+    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+  });
+
+  it('is true once cell attempts reach the larger requirement', () => {
+    const progress = { total_attempts: 19 };
+    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(true);
+  });
+
+  it('takes the max of the two nodes, not the min or the sum', () => {
+    const progress = { total_attempts: 14 };
+    // If it took the min (13) this would already be true; it should still be false against the max (19).
+    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+  });
+
+  it('is false for a never-visited cell (no progress record)', () => {
+    expect(isCellOverdwelled(undefined, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+  });
+
+  it('is false when node config is missing (defensive)', () => {
+    expect(isCellOverdwelled({ total_attempts: 100 }, undefined, undefined)).toBe(false);
+  });
+});
+
 describe('shouldMoveFromCell', () => {
   it('triggers on exhaustion alone', () => {
     const progress = { attempted_problem_ids: [1, 2, 3] }; // array::monotonic queue has 3 total
@@ -259,7 +298,33 @@ describe('shouldMoveFromCell', () => {
     expect(shouldMoveFromCell(progress, 'array::monotonic queue', { mastered: true }, { mastered: true })).toBe(true);
   });
 
-  it('does not trigger when neither condition holds', () => {
+  it('triggers on overdwelling alone, given node config', () => {
+    const progress = { attempted_problem_ids: [1], total_attempts: 19 };
+    expect(
+      shouldMoveFromCell(
+        progress,
+        'array::dynamic programming',
+        { mastered: false },
+        { mastered: false },
+        { dsNodeConfig: { minAttemptsRequired: 19 }, techniqueNodeConfig: { minAttemptsRequired: 13 } }
+      )
+    ).toBe(true);
+  });
+
+  it('does not trigger when no condition holds', () => {
+    const progress = { attempted_problem_ids: [1], total_attempts: 5 };
+    expect(
+      shouldMoveFromCell(
+        progress,
+        'array::dynamic programming',
+        { mastered: false },
+        { mastered: false },
+        { dsNodeConfig: { minAttemptsRequired: 19 }, techniqueNodeConfig: { minAttemptsRequired: 13 } }
+      )
+    ).toBe(false);
+  });
+
+  it('does not trigger on overdwelling when node config is omitted (back-compat callers)', () => {
     const progress = { attempted_problem_ids: [1] };
     expect(shouldMoveFromCell(progress, 'array::monotonic queue', { mastered: false }, { mastered: false })).toBe(false);
   });
