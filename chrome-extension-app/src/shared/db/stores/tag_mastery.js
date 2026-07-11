@@ -157,7 +157,7 @@ async function updateCellProgressForContext(cellProgressStore, context) {
 }
 
 // A DS node's breadth is measured by distinct techniques touched, and vice versa.
-function touchedField(nodeType) {
+export function touchedField(nodeType) {
   return nodeType === "ds" ? "techniques_touched" : "ds_touched";
 }
 
@@ -221,7 +221,7 @@ function updateMasteryCounters(masteryData, node, problem, isSuccess, attemptDat
   }
 }
 
-function calculateMasteryRatio(masteryData) {
+export function calculateMasteryRatio(masteryData) {
   if (Array.isArray(masteryData.recent_results) && masteryData.recent_results.length > 0) {
     return masteryData.recent_results.filter(Boolean).length / masteryData.recent_results.length;
   }
@@ -230,7 +230,7 @@ function calculateMasteryRatio(masteryData) {
     : 0;
 }
 
-function getMasteryRequirements(nodeId) {
+export function getMasteryRequirements(nodeId) {
   const config = getNodeConfig(nodeId);
   const masteryThreshold = config?.masteryThreshold ?? 0.80;
   const minAttemptsRequired = config?.minAttemptsRequired ?? 6;

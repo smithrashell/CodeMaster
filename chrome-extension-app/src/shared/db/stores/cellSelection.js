@@ -24,6 +24,10 @@ import { getAllTagMastery } from "./tag_mastery.js";
 
 const ACTIVE_CELLS_KEY = "active_cells";
 
+// A user's optional, bounded "up next" pick — see resolveMoveDestination.
+// Lives as a sibling session_state record, same mechanism as active_cells.
+const NEXT_CELL_OVERRIDE_KEY = "next_cell_override";
+
 // The natural entry point: highest-adjacency, highest-population cell,
 // validated separately to reach every other cell within 2 hops
 // (docs/traversal-algorithm-spec.md §3).
@@ -127,6 +131,13 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
  * cells already in the active set, so an attempt elsewhere is a no-op today
  * (until session generation becomes cell-aware and attempts always land on
  * an active cell).
+ * Also resolves and consumes any pending "up next" override(s) (see
+ * setNextCellOverride/resolveMoveDestination): for each override whose
+ * fromCell actually moves this tick, the override is cleared regardless of
+ * whether it was legal and used, or stale and discarded -- either way it
+ * must not leak forward onto whatever cell is active next. A concurrent
+ * second active cell's own override, if any, is untouched unless IT also
+ * moves this tick.
  * @returns {Promise<Array<{cell, role, activated_at}>>}
  */
 export async function advanceActiveCellsAfterAttempt() {
@@ -134,8 +145,15 @@ export async function advanceActiveCellsAfterAttempt() {
   const cellProgressRecords = await getAllCellProgress();
   const masteryRecords = await getAllTagMastery();
   const { shouldMove, isCellMastered, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const overrides = await getNextCellOverrides();
 
-  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell);
+  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, overrides);
+
+  for (const override of overrides) {
+    if (shouldMove(override.fromCell)) {
+      await clearNextCellOverride(override.fromCell);
+    }
+  }
 
   if (JSON.stringify(next) !== JSON.stringify(activeCells)) {
     await setActiveCells(next);
@@ -152,6 +170,53 @@ export async function advanceActiveCellsAfterAttempt() {
 export async function setActiveCells(cells) {
   await StorageService.setSessionState(ACTIVE_CELLS_KEY, { cells, updated_at: new Date().toISOString() });
   return cells;
+}
+
+/**
+ * Returns every pending "up next" pick, one per fromCell -- concurrency (§4)
+ * allows 2 simultaneously active cells, and each can independently have its
+ * own pending pick, so this is a list keyed by fromCell rather than a single
+ * override. See resolveMoveDestination for how (and whether) any one of
+ * these actually gets used.
+ * @returns {Promise<Array<{fromCell:string, toCell:string}>>}
+ */
+export async function getNextCellOverrides() {
+  const stored = await StorageService.getSessionState(NEXT_CELL_OVERRIDE_KEY);
+  return Array.isArray(stored?.overrides) ? stored.overrides : [];
+}
+
+/**
+ * Persists the user's bounded "up next" pick for one active cell. This is a
+ * directive for the NEXT move out of `fromCell` only -- it is never itself a
+ * move, and it is consumed/cleared the moment a move actually fires for
+ * `fromCell` (used or not, see advanceActiveCellsAfterAttempt). Replaces any
+ * existing pick for the same `fromCell`; picks for other active cells (the
+ * 2-concurrency case) are untouched. Callers are expected to only ever pass a
+ * `toCell` that was already shown to the user as a ranked candidate;
+ * resolveMoveDestination re-validates legality at resolution time regardless,
+ * so this is not the authoritative safety check.
+ * @param {string} fromCell
+ * @param {string} toCell
+ * @returns {Promise<{fromCell:string, toCell:string}>}
+ */
+export async function setNextCellOverride(fromCell, toCell) {
+  const overrides = await getNextCellOverrides();
+  const next = [...overrides.filter((o) => o.fromCell !== fromCell), { fromCell, toCell }];
+  await StorageService.setSessionState(NEXT_CELL_OVERRIDE_KEY, { overrides: next });
+  return { fromCell, toCell };
+}
+
+/**
+ * Clears the user's pending "up next" pick for one active cell -- e.g. on
+ * explicit user cancellation, or automatically once a move for that cell has
+ * consumed/discarded it. Leaves any other active cell's pick untouched.
+ * @param {string} fromCell
+ * @returns {Promise<void>}
+ */
+export async function clearNextCellOverride(fromCell) {
+  const overrides = await getNextCellOverrides();
+  const next = overrides.filter((o) => o.fromCell !== fromCell);
+  await StorageService.setSessionState(NEXT_CELL_OVERRIDE_KEY, { overrides: next });
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +254,29 @@ export function rankAdjacentCells(currentCell, isCellMastered) {
     if (aMastered !== bMastered) return aMastered ? 1 : -1; // unmastered candidates first
     return 0;
   });
+}
+
+/**
+ * Decides the actual destination cell out of a ranked candidate list,
+ * honoring a user's "up next" override only when it's still legal: the
+ * override must target the SAME cell it was set against (fromCell) and the
+ * chosen toCell must still appear in the algorithm's own current ranking --
+ * never a cell the algorithm wouldn't already have offered. Falls back to
+ * the top-ranked candidate (today's fully-automatic behavior) whenever there
+ * is no override, or the override no longer applies (already consumed,
+ * targets a stale fromCell, or its toCell fell out of the ranking). This is
+ * the one seam bounded user choice plugs into -- everything else about
+ * ranking/movement is untouched.
+ * @param {Array<{cell:string}>} candidates - rankAdjacentCells output for activeCellId
+ * @param {string} activeCellId - the cell that's about to move
+ * @param {{fromCell:string, toCell:string}|null} [override]
+ * @returns {string|undefined} the destination cell, or undefined if there are no candidates at all
+ */
+export function resolveMoveDestination(candidates, activeCellId, override) {
+  if (override && override.fromCell === activeCellId && candidates.some((c) => c.cell === override.toCell)) {
+    return override.toCell;
+  }
+  return candidates[0]?.cell;
 }
 
 /**
@@ -359,16 +447,18 @@ export function shouldDemoteConcurrency(activeCells, cellProgressByCell) {
  * @param {(cellId:string) => boolean} shouldMove - true if this active cell must move now (isCellExhausted/isCellToppedOut, caller-assembled)
  * @param {(cellId:string) => boolean} isCellMastered - both nodes mastered, for ranking tiebreak
  * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record, for concurrency accuracy checks
+ * @param {Array<{fromCell:string, toCell:string}>} [overrides] - a user's bounded "up next" picks, one per active cell at most, resolved via resolveMoveDestination; omitted/empty preserves today's fully-automatic behavior exactly
  * @returns {Array<{cell, role, activated_at}>}
  */
-export function advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell) {
+export function advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, overrides = []) {
   const now = new Date().toISOString();
+  const overrideByFromCell = new Map(overrides.map((o) => [o.fromCell, o]));
 
   let next = activeCells.map((active) => {
     if (!shouldMove(active.cell)) return active;
 
     const candidates = rankAdjacentCells(active.cell, isCellMastered);
-    const nextCell = candidates[0]?.cell;
+    const nextCell = resolveMoveDestination(candidates, active.cell, overrideByFromCell.get(active.cell) || null);
     if (!nextCell) return active; // no adjacent cell available -- stay put defensively
 
     return { cell: nextCell, role: active.role, activated_at: now };

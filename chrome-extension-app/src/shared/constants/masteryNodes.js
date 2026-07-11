@@ -22,7 +22,14 @@ function buildLookups() {
   classificationById = new Map();
   classificationBySlug = new Map();
   for (const p of STANDARD_PROBLEMS_DATA) {
+    // Carries both the classification fields (getProblemClassification's public
+    // contract) and display metadata (getProblemMetadata's) in one cached record --
+    // one lookup per problem, two public views over it.
     const cls = {
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      difficulty: p.difficulty,
       primary_ds: p.primary_ds,
       primary_technique: p.primary_technique,
       cell: p.cell,
@@ -46,12 +53,13 @@ function ensureLookups() {
 }
 
 /**
- * Resolves a problem object to its DS×Technique classification.
- * Tries leetcode-id-space identifiers first, then slug.
+ * Resolves a problem object (by leetcode-id-space identifiers first, then
+ * slug) to its cached record -- shared by getProblemClassification and
+ * getProblemMetadata so both public views use exactly one lookup path.
  * @param {Object} problem - Needs one of: leetcode_id, id, problem_id, slug
- * @returns {{primary_ds, primary_technique, cell, cell_status}|null}
+ * @returns {Object|null}
  */
-export function getProblemClassification(problem) {
+function resolveProblemRecord(problem) {
   if (!problem) return null;
   ensureLookups();
   const numericId = problem.leetcode_id ?? problem.id ?? problem.problem_id;
@@ -64,6 +72,37 @@ export function getProblemClassification(problem) {
     if (bySlug) return bySlug;
   }
   return null;
+}
+
+/**
+ * Resolves a problem object to its DS×Technique classification.
+ * Tries leetcode-id-space identifiers first, then slug.
+ * @param {Object} problem - Needs one of: leetcode_id, id, problem_id, slug
+ * @returns {{primary_ds, primary_technique, cell, cell_status}|null}
+ */
+export function getProblemClassification(problem) {
+  const full = resolveProblemRecord(problem);
+  if (!full) return null;
+  return {
+    primary_ds: full.primary_ds,
+    primary_technique: full.primary_technique,
+    cell: full.cell,
+    cell_status: full.cell_status
+  };
+}
+
+/**
+ * Resolves a problem object to its display metadata -- same resolution as
+ * getProblemClassification, different fields, for UI surfaces that need to
+ * show what a problem *is* (title/difficulty) rather than what cell it's
+ * classified into.
+ * @param {Object} problem - Needs one of: leetcode_id, id, problem_id, slug
+ * @returns {{id, title, slug, difficulty}|null}
+ */
+export function getProblemMetadata(problem) {
+  const full = resolveProblemRecord(problem);
+  if (!full) return null;
+  return { id: full.id, title: full.title, slug: full.slug, difficulty: full.difficulty };
 }
 
 /**

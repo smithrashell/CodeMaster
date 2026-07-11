@@ -23,6 +23,10 @@ import {
   getActiveCells,
   initializeActiveCells,
   setActiveCells,
+  getNextCellOverrides,
+  setNextCellOverride,
+  clearNextCellOverride,
+  resolveMoveDestination,
   rankAdjacentCells,
   selectResumeCell,
   isCellExhausted,
@@ -129,6 +133,101 @@ describe('getActiveCells / initializeActiveCells / setActiveCells', () => {
 
     expect(cells[0].cell).not.toBe('array::monotonic queue');
     expect(cells[0].cell).not.toBe(START_CELL); // resumed via movement logic, not the hardcoded default
+  });
+});
+
+describe('getNextCellOverrides / setNextCellOverride / clearNextCellOverride', () => {
+  it('returns an empty array when nothing is stored', async () => {
+    StorageService.getSessionState.mockResolvedValue(null);
+    expect(await getNextCellOverrides()).toEqual([]);
+  });
+
+  it('returns an empty array when the stored record has no overrides', async () => {
+    StorageService.getSessionState.mockResolvedValue({ overrides: null });
+    expect(await getNextCellOverrides()).toEqual([]);
+  });
+
+  it('returns the stored overrides', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      overrides: [{ fromCell: 'array::counting', toCell: 'array::two pointers' }],
+    });
+    expect(await getNextCellOverrides()).toEqual([{ fromCell: 'array::counting', toCell: 'array::two pointers' }]);
+  });
+
+  it('setNextCellOverride persists a new override under the next_cell_override key', async () => {
+    StorageService.getSessionState.mockResolvedValue(null);
+
+    const result = await setNextCellOverride('array::counting', 'array::two pointers');
+
+    expect(result).toEqual({ fromCell: 'array::counting', toCell: 'array::two pointers' });
+    expect(StorageService.setSessionState).toHaveBeenCalledWith(
+      'next_cell_override',
+      { overrides: [{ fromCell: 'array::counting', toCell: 'array::two pointers' }] }
+    );
+  });
+
+  it('setNextCellOverride replaces an existing pick for the same fromCell without touching others', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      overrides: [
+        { fromCell: 'array::counting', toCell: 'array::two pointers' },
+        { fromCell: 'array::backtracking', toCell: 'array::greedy' },
+      ],
+    });
+
+    await setNextCellOverride('array::counting', 'array::dynamic programming');
+
+    expect(StorageService.setSessionState).toHaveBeenCalledWith(
+      'next_cell_override',
+      {
+        overrides: [
+          { fromCell: 'array::backtracking', toCell: 'array::greedy' },
+          { fromCell: 'array::counting', toCell: 'array::dynamic programming' },
+        ],
+      }
+    );
+  });
+
+  it('clearNextCellOverride removes only the pick for the given fromCell', async () => {
+    StorageService.getSessionState.mockResolvedValue({
+      overrides: [
+        { fromCell: 'array::counting', toCell: 'array::two pointers' },
+        { fromCell: 'array::backtracking', toCell: 'array::greedy' },
+      ],
+    });
+
+    await clearNextCellOverride('array::counting');
+
+    expect(StorageService.setSessionState).toHaveBeenCalledWith(
+      'next_cell_override',
+      { overrides: [{ fromCell: 'array::backtracking', toCell: 'array::greedy' }] }
+    );
+  });
+});
+
+describe('resolveMoveDestination', () => {
+  const candidates = [{ cell: 'array::dynamic programming' }, { cell: 'array::greedy' }];
+
+  it('falls back to the top candidate when there is no override', () => {
+    expect(resolveMoveDestination(candidates, 'array::backtracking', null)).toBe('array::dynamic programming');
+  });
+
+  it('uses the override when it targets this cell and its toCell is still a real candidate', () => {
+    const override = { fromCell: 'array::backtracking', toCell: 'array::greedy' };
+    expect(resolveMoveDestination(candidates, 'array::backtracking', override)).toBe('array::greedy');
+  });
+
+  it('falls back to the top candidate when the override targets a different fromCell', () => {
+    const override = { fromCell: 'array::two pointers', toCell: 'array::greedy' };
+    expect(resolveMoveDestination(candidates, 'array::backtracking', override)).toBe('array::dynamic programming');
+  });
+
+  it('falls back to the top candidate when the override toCell is no longer a candidate', () => {
+    const override = { fromCell: 'array::backtracking', toCell: 'array::bitmask' };
+    expect(resolveMoveDestination(candidates, 'array::backtracking', override)).toBe('array::dynamic programming');
+  });
+
+  it('returns undefined when there are no candidates at all, override or not', () => {
+    expect(resolveMoveDestination([], 'array::backtracking', null)).toBeUndefined();
   });
 });
 
@@ -456,6 +555,44 @@ describe('advanceActiveCells', () => {
     expect(next).toHaveLength(1);
     expect(next[0].cell).toBe('array::dynamic programming');
   });
+
+  it('honors a legal override instead of the top-ranked candidate', () => {
+    const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
+    const overrides = [{ fromCell: 'array::backtracking', toCell: 'array::greedy' }];
+
+    const next = advanceActiveCells(activeCells, () => true, () => false, new Map(), overrides);
+
+    expect(next[0].cell).toBe('array::greedy');
+  });
+
+  it('ignores overrides and behaves exactly as the no-override case when omitted', () => {
+    const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
+
+    const withEmptyOverrides = advanceActiveCells(activeCells, () => true, () => false, new Map(), []);
+    const withoutOverrideParam = advanceActiveCells(activeCells, () => true, () => false, new Map());
+
+    expect(withEmptyOverrides).toEqual(withoutOverrideParam);
+  });
+
+  it('applies each active cell\'s own override independently when 2 cells are concurrently active', () => {
+    const activeCells = [
+      { cell: 'array::backtracking', role: 'primary', activated_at: 't0' },
+      { cell: 'array::greedy', role: 'secondary', activated_at: 't1' },
+    ];
+    const overrides = [
+      { fromCell: 'array::backtracking', toCell: 'array::bitmask' },
+      { fromCell: 'array::greedy', toCell: 'array::sorting' },
+    ];
+    const cellProgressByCell = new Map([
+      ['array::backtracking', { recent_results: [] }],
+      ['array::greedy', { recent_results: [] }],
+    ]);
+
+    const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell, overrides);
+
+    expect(next.find((c) => c.role === 'primary').cell).toBe('array::bitmask');
+    expect(next.find((c) => c.role === 'secondary').cell).toBe('array::sorting');
+  });
 });
 
 describe('advanceActiveCellsAfterAttempt', () => {
@@ -521,5 +658,92 @@ describe('advanceActiveCellsAfterAttempt', () => {
     const next = await advanceActiveCellsAfterAttempt();
 
     expect(next).toEqual([expect.objectContaining({ cell: START_CELL, role: 'primary' })]);
+  });
+
+  it('uses a legal pending override as the move destination and clears it afterward', async () => {
+    StorageService.getSessionState.mockImplementation((key) => {
+      if (key === 'active_cells') {
+        return Promise.resolve({ cells: [{ cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' }] });
+      }
+      if (key === 'next_cell_override') {
+        return Promise.resolve({ overrides: [{ fromCell: 'array::monotonic queue', toCell: 'array::binary search' }] });
+      }
+      return Promise.resolve(null);
+    });
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+    ]);
+    getAllTagMastery.mockResolvedValue([]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next[0].cell).toBe('array::binary search');
+    expect(StorageService.setSessionState).toHaveBeenCalledWith('next_cell_override', { overrides: [] });
+  });
+
+  it('discards a stale override (targets a different fromCell) and clears nothing, since no move fires for it', async () => {
+    StorageService.getSessionState.mockImplementation((key) => {
+      if (key === 'active_cells') {
+        return Promise.resolve({ cells: [{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }] });
+      }
+      if (key === 'next_cell_override') {
+        return Promise.resolve({ overrides: [{ fromCell: 'array::monotonic queue', toCell: 'array::binary search' }] });
+      }
+      return Promise.resolve(null);
+    });
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::two pointers', attempted_problem_ids: [1], recent_results: [true, false] },
+    ]);
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', mastered: false },
+      { tag: 'two pointers', mastered: false },
+    ]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next).toEqual([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    expect(StorageService.setSessionState).not.toHaveBeenCalledWith('next_cell_override', expect.anything());
+  });
+
+  it('resolves each concurrently active cell\'s own override independently and only clears the one(s) that moved', async () => {
+    StorageService.getSessionState.mockImplementation((key) => {
+      if (key === 'active_cells') {
+        return Promise.resolve({
+          cells: [
+            { cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' },
+            { cell: 'array::two pointers', role: 'secondary', activated_at: 't1' },
+          ],
+        });
+      }
+      if (key === 'next_cell_override') {
+        return Promise.resolve({
+          overrides: [
+            { fromCell: 'array::monotonic queue', toCell: 'array::binary search' },
+            { fromCell: 'array::two pointers', toCell: 'array::greedy' },
+          ],
+        });
+      }
+      return Promise.resolve(null);
+    });
+    getAllCellProgress.mockResolvedValue([
+      // primary is exhausted (3/3 problems attempted) -- must move.
+      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+      // secondary is not exhausted/topped out -- stays put, its override is untouched.
+      { cell: 'array::two pointers', attempted_problem_ids: [1], recent_results: [true, false] },
+    ]);
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', mastered: false },
+      { tag: 'two pointers', mastered: false },
+    ]);
+
+    const next = await advanceActiveCellsAfterAttempt();
+
+    expect(next.find((c) => c.role === 'primary').cell).toBe('array::binary search');
+    expect(next.find((c) => c.role === 'secondary').cell).toBe('array::two pointers');
+    // Only the primary's override was consumed by a real move; the secondary's survives.
+    expect(StorageService.setSessionState).toHaveBeenCalledWith(
+      'next_cell_override',
+      { overrides: [{ fromCell: 'array::two pointers', toCell: 'array::greedy' }] }
+    );
   });
 });

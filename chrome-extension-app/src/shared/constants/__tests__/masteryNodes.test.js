@@ -1,5 +1,6 @@
 import {
   getProblemClassification,
+  getProblemMetadata,
   isCreditable,
   getNodeConfig,
   isDsNode,
@@ -46,6 +47,24 @@ describe("masteryNodes", () => {
       expect(getProblemClassification({ leetcode_id: 999999 })).toBeNull();
       expect(getProblemClassification(null)).toBeNull();
       expect(getProblemClassification({})).toBeNull();
+    });
+  });
+
+  describe("getProblemMetadata", () => {
+    it("resolves title/difficulty/slug by leetcode_id, using the same lookup as getProblemClassification", () => {
+      const meta = getProblemMetadata({ leetcode_id: 1 });
+      expect(meta).toEqual({ id: 1, title: "Two Sum", slug: "two-sum", difficulty: "Easy" });
+    });
+
+    it("resolves by slug when no numeric id matches", () => {
+      const meta = getProblemMetadata({ slug: "two-sum" });
+      expect(meta?.title).toBe("Two Sum");
+    });
+
+    it("returns null for unknown problems and null input", () => {
+      expect(getProblemMetadata({ leetcode_id: 999999 })).toBeNull();
+      expect(getProblemMetadata(null)).toBeNull();
+      expect(getProblemMetadata({})).toBeNull();
     });
   });
 

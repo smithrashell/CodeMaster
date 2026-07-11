@@ -1,0 +1,186 @@
+import React, { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { Box, Text, Button, Group } from "@mantine/core";
+import { CellGridCell } from "./CellGridCell.jsx";
+import { GridLegend } from "./GridLegend.jsx";
+import { GridCaption, GridTip } from "./GridExplanation.jsx";
+import { formatNodeName } from "./cellTraversalHelpers.js";
+
+// Header row gets real height for the rotated technique labels (up to ~21 chars);
+// data rows stay compact. A uniform row height here is what caused the earlier clipping bug.
+const HEADER_ROW_HEIGHT = 150;
+const DATA_ROW_HEIGHT = 36;
+
+function buildAxes(grid) {
+  const dsSet = new Set();
+  const techniqueSet = new Set();
+  grid.forEach((cell) => {
+    dsSet.add(cell.primary_ds);
+    techniqueSet.add(cell.primary_technique);
+  });
+  return {
+    dsList: Array.from(dsSet).sort(),
+    techniqueList: Array.from(techniqueSet).sort(),
+  };
+}
+
+function ColumnHeaders({ techniqueList, hoveredTechnique }) {
+  return (
+    <>
+      <Box />
+      {techniqueList.map((technique) => (
+        <Box
+          key={technique}
+          title={formatNodeName(technique)}
+          style={{
+            writingMode: "vertical-rl",
+            transform: "rotate(180deg)",
+            fontSize: 13,
+            fontWeight: technique === hoveredTechnique ? 600 : 400,
+            color: technique === hoveredTechnique ? "var(--cm-text)" : "var(--cm-text-dimmed)",
+            whiteSpace: "nowrap",
+            display: "flex",
+            alignItems: "flex-end",
+            justifyContent: "center",
+            paddingBottom: 6,
+          }}
+        >
+          {formatNodeName(technique)}
+        </Box>
+      ))}
+    </>
+  );
+}
+
+/** Computes cell-center coordinates for the route line, relative to the grid wrapper. */
+function computePathLine(path, cellElsRef, wrapEl) {
+  if (!path || path.length < 2 || !wrapEl) return null;
+  const wrapRect = wrapEl.getBoundingClientRect();
+  const pts = [];
+  for (const stop of path) {
+    const el = cellElsRef.current.get(stop.cell);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    pts.push({ x: r.left - wrapRect.left + r.width / 2, y: r.top - wrapRect.top + r.height / 2 });
+  }
+  if (pts.length < 2) return null;
+  return "M " + pts.map((p) => `${p.x} ${p.y}`).join(" L ");
+}
+
+/** The full DS x Technique matrix: 14 rows x 26 columns, sparse cells dimmed, active cell(s) highlighted, hover/click/route interactive. */
+export function CellGrid({ grid, selectedCell, onSelectCell, path }) {
+  const [hoveredDs, setHoveredDs] = useState(null);
+  const [hoveredTechnique, setHoveredTechnique] = useState(null);
+  const [showPath, setShowPath] = useState(false);
+  const [pathD, setPathD] = useState(null);
+
+  const { dsList, techniqueList } = useMemo(() => buildAxes(grid), [grid]);
+  const cellByKey = useMemo(
+    () => new Map(grid.map((cell) => [`${cell.primary_ds}::${cell.primary_technique}`, cell])),
+    [grid]
+  );
+  const pathStopByCell = useMemo(() => {
+    const map = new Map();
+    (path || []).forEach((stop, i) => map.set(stop.cell, i + 1));
+    return map;
+  }, [path]);
+
+  const wrapRef = useRef(null);
+  const cellElsRef = useRef(new Map());
+  const registerCellRef = useCallback((cellId, el) => {
+    if (el) cellElsRef.current.set(cellId, el);
+    else cellElsRef.current.delete(cellId);
+  }, []);
+
+  useEffect(() => {
+    setPathD(showPath ? computePathLine(path, cellElsRef, wrapRef.current) : null);
+    if (!showPath) return;
+    const recompute = () => setPathD(computePathLine(path, cellElsRef, wrapRef.current));
+    window.addEventListener("resize", recompute);
+    return () => window.removeEventListener("resize", recompute);
+  }, [showPath, path, grid]);
+
+  const handleHover = (ds, technique) => {
+    setHoveredDs(ds);
+    setHoveredTechnique(technique);
+  };
+  const handleHoverEnd = () => {
+    setHoveredDs(null);
+    setHoveredTechnique(null);
+  };
+
+  return (
+    <Box>
+      <Text size="sm" fw={500} mb={4}>DS × Technique Grid</Text>
+      <GridCaption />
+      <Group justify="space-between" align="flex-end" mb="sm" wrap="wrap">
+        <GridLegend />
+        {path && path.length > 0 && (
+          <Button
+            size="xs"
+            variant={showPath ? "filled" : "light"}
+            color="orange"
+            onClick={() => setShowPath((s) => !s)}
+          >
+            {showPath ? "Hide my route" : `Show my route (${path.length} stops)`}
+          </Button>
+        )}
+      </Group>
+      <Box style={{ overflowX: "auto", paddingRight: 15 }}>
+        <Box
+          ref={wrapRef}
+          style={{
+            position: "relative",
+            display: "grid",
+            gridTemplateColumns: `160px repeat(${techniqueList.length}, 44px)`,
+            gridTemplateRows: `${HEADER_ROW_HEIGHT}px repeat(${dsList.length}, ${DATA_ROW_HEIGHT}px)`,
+            gap: 3,
+            paddingBottom: 8,
+          }}
+        >
+          <ColumnHeaders techniqueList={techniqueList} hoveredTechnique={hoveredTechnique} />
+
+          {dsList.map((ds) => (
+            <React.Fragment key={ds}>
+              <Box
+                style={{
+                  fontSize: 14,
+                  fontWeight: ds === hoveredDs ? 600 : 400,
+                  color: "var(--cm-text)",
+                  display: "flex",
+                  alignItems: "center",
+                }}
+              >
+                {formatNodeName(ds)}
+              </Box>
+              {techniqueList.map((technique) => {
+                const key = `${ds}::${technique}`;
+                const cell = cellByKey.get(key) ?? { cell: key, isPopulated: false, primary_ds: ds, primary_technique: technique };
+                return (
+                  <CellGridCell
+                    key={technique}
+                    cell={cell}
+                    isRowHovered={ds === hoveredDs}
+                    isColHovered={technique === hoveredTechnique}
+                    isSelected={cell.cell === selectedCell}
+                    pathStopNumber={showPath ? pathStopByCell.get(cell.cell) : undefined}
+                    onClick={onSelectCell}
+                    onHover={handleHover}
+                    onHoverEnd={handleHoverEnd}
+                    cellRef={registerCellRef}
+                  />
+                );
+              })}
+            </React.Fragment>
+          ))}
+
+          {showPath && pathD && (
+            <svg style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}>
+              <path d={pathD} fill="none" stroke="var(--cm-accent)" strokeWidth="2.2" strokeDasharray="6 5" strokeLinecap="round" opacity="0.8" />
+            </svg>
+          )}
+        </Box>
+      </Box>
+      <GridTip />
+    </Box>
+  );
+}

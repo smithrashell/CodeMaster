@@ -159,7 +159,8 @@
                 "**/shared/services/attempts/**",
                 "**/shared/services/monitoring/**",
                 "**/shared/services/storage/**",
-                "**/shared/services/tags/**"
+                "**/shared/services/tags/**",
+                "**/shared/services/cells/**"
               ],
               "message": "UI components must use Chrome messaging instead of direct service imports. Use ChromeAPIErrorHandler or useChromeMessage."
             }

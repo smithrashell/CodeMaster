@@ -1,163 +1,156 @@
 import React from "react";
-import { debug as _debug } from "../../../shared/utils/logging/logger.js";
+import { Card, Alert, Stack, Group, Title, Loader, Tooltip, Box, Text } from "@mantine/core";
+import { IconTarget, IconInfoCircle, IconClick } from "@tabler/icons-react";
 import {
-  Card,
-  Alert,
-  Stack,
-  Group,
-  Button,
-} from "@mantine/core";
-import {
-  loadFocusAreasData,
-  saveFocusAreasSettings,
-  resetFocusAreasSettings,
-  setupAttemptUpdateListener as _setupAttemptUpdateListener,
-  getTagMasteryProgress,
-  getTagOptions as _getTagOptions,
-  useFocusAreasState,
-  useFocusAreasLifecycle,
-} from "./focusAreasHelpers.js";
-import {
-  SystemRecommendationsSection,
-  ActiveSessionTagsPreview,
-  MasteredTagsDisplay,
-  LoadingState,
-  HeaderSection,
-  CurrentFocusAreasSection,
-  SystemOverviewSection,
-} from "./FocusAreasRenderHelpers.jsx";
-import {
-  TierTagsVisualization,
-} from "./FocusAreasSelectorRenderHelpers.jsx";
+  useCellTraversalState,
+  useCellTraversalLifecycle,
+  applyNextCellOverride,
+  clearNextCellOverride,
+  buildCellDetailFromGridCell,
+  formatNodeName,
+} from "./cellTraversalHelpers.js";
+import { ActiveCellDetail } from "./ActiveCellDetail.jsx";
+import { UpNextCandidates } from "./UpNextCandidates.jsx";
+import { CellGrid } from "./CellGrid.jsx";
+import { CellDetailPanel } from "./CellDetailPanel.jsx";
+import { CellAttemptLog } from "./CellAttemptLog.jsx";
 // Note: Using Chrome messaging for all service calls to comply with extension architecture
 // All database access goes through background script
 
+const HIGHLIGHT_DURATION_MS = 1200;
+
+function LoadingCard() {
+  return (
+    <Card withBorder p="md">
+      <Group gap="xs" mb="md">
+        <IconTarget size={20} />
+        <Title order={4}>Focus Areas</Title>
+      </Group>
+      <Group justify="center" p="xl">
+        <Loader size="md" />
+      </Group>
+    </Card>
+  );
+}
+
+/**
+ * Clicking a cell that's already one of the active cells scrolls to and
+ * flash-highlights its existing "Active" card instead of rendering a
+ * duplicate panel below the grid.
+ */
+function useCellSelection(activeCells) {
+  const [selectedCell, setSelectedCell] = React.useState(null);
+  const [highlightedCell, setHighlightedCell] = React.useState(null);
+  const activeCellIds = React.useMemo(() => new Set((activeCells || []).map((c) => c.cell)), [activeCells]);
+
+  const onSelectCell = (cellId) => {
+    if (activeCellIds.has(cellId)) {
+      document.getElementById(`active-cell-${cellId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedCell(cellId);
+      setTimeout(() => setHighlightedCell(null), HIGHLIGHT_DURATION_MS);
+      return;
+    }
+    setSelectedCell(cellId);
+  };
+
+  return { selectedCell: activeCellIds.has(selectedCell) ? null : selectedCell, highlightedCell, onSelectCell };
+}
+
+/** Shown in place of the Selected card until the user actually clicks a cell -- keeps the Active card at a stable half-width instead of stretching to fill the row. */
+function SelectionPlaceholder() {
+  return (
+    <Card withBorder p="sm" style={{ width: "100%", height: "100%" }}>
+      <Stack justify="center" align="center" gap={6} style={{ height: "100%", minHeight: 140 }}>
+        <IconClick size={22} color="var(--cm-text-dimmed)" />
+        <Text size="sm" c="dimmed" ta="center">Select a cell to see its mastery stats</Text>
+      </Stack>
+    </Card>
+  );
+}
+
+/**
+ * Every active cell (1 or 2, depending on concurrency) plus the Selected
+ * card (or a placeholder until one is picked) -- one card each, all equal
+ * width. Mantine's Group `grow` gives every child equal flex-basis, so 1
+ * active + placeholder is 2 equal cards, 2 active + a selection is 3, etc. --
+ * the math isn't hardcoded to "2 boxes," it just reflects however many
+ * cards actually exist right now.
+ */
+function TopCellPanels({ activeCells, nodeGates, highlightedCell, selectedGridCell }) {
+  return (
+    <Group grow align="stretch" gap="md" wrap="wrap">
+      <ActiveCellDetail activeCells={activeCells} nodeGates={nodeGates} highlightedCell={highlightedCell} />
+      <Box style={{ minWidth: 320 }}>
+        {selectedGridCell
+          ? <CellDetailPanel detail={buildCellDetailFromGridCell(selectedGridCell)} nodeGates={nodeGates} title="Selected" />
+          : <SelectionPlaceholder />}
+      </Box>
+    </Group>
+  );
+}
+
 export function FocusAreasSelector() {
   const {
-    availableTags: _availableTags, setAvailableTags,
-    selectedFocusAreas, setSelectedFocusAreas,
-    currentTier, setCurrentTier,
-    masteredTags, setMasteredTags,
-    masteryData, setMasteryData,
-    currentSessionTags, setCurrentSessionTags,
-    focusAvailability, setFocusAvailability,
-    showCustomMode: _showCustomMode, setShowCustomMode,
+    traversalState, setTraversalState,
     loading, setLoading,
-    saving, setSaving,
     error, setError,
-    hasChanges, setHasChanges
-  } = useFocusAreasState();
+    applyingOverride, setApplyingOverride,
+  } = useCellTraversalState();
 
-  // Track which tier the user is selecting from
-  const [selectedTier, setSelectedTier] = React.useState(null);
+  const setters = { setTraversalState, setLoading, setError, setApplyingOverride };
+  useCellTraversalLifecycle(setters);
 
-  // Track which tab is currently being viewed (for browsing)
-  const [activeTab, setActiveTab] = React.useState(null);
+  const { selectedCell, highlightedCell, onSelectCell } = useCellSelection(traversalState?.activeCells);
+  const selectedGridCell = traversalState?.grid?.find((c) => c.cell === selectedCell);
 
-  // Track explanation expand/collapse
-  const [showExplanation, setShowExplanation] = React.useState(false);
-  // Helper function wrapper for the extracted function
-  const getTagMasteryProgressWrapper = (tagName) => getTagMasteryProgress(tagName, masteryData);
-
-  // Memoize stateSets to prevent recreation on every render
-  const stateSets = React.useMemo(() => ({
-    setLoading, setError, setFocusAvailability, setCurrentTier, setShowCustomMode,
-    setAvailableTags, setMasteredTags, setMasteryData, setSelectedFocusAreas, setCurrentSessionTags, setHasChanges,
-  }), [setLoading, setError, setFocusAvailability, setCurrentTier, setShowCustomMode,
-       setAvailableTags, setMasteredTags, setMasteryData, setSelectedFocusAreas, setCurrentSessionTags, setHasChanges]);
-
-  useFocusAreasLifecycle(focusAvailability, setFocusAvailability, loadFocusAreasData, stateSets);
-
-  const handleFocusAreasChange = (values) => {
-    // Limit to maximum 3 focus areas
-    const limitedValues = values.slice(0, 3);
-    setSelectedFocusAreas(limitedValues);
-    setHasChanges(true);
-  };
-
-  const handleTierChange = (newTier) => {
-    // Just change the active tab for browsing
-    setActiveTab(newTier);
-  };
-
-  const handleSave = async () => {
-    const setters = { setSaving, setError, setHasChanges };
-    await saveFocusAreasSettings(selectedFocusAreas, selectedTier, setters);
-  };
-
-  const handleReset = async () => {
-    const setters = { setError, setSelectedFocusAreas, setHasChanges };
-    await resetFocusAreasSettings(setters);
-  };
+  const cellForLog = selectedCell ?? traversalState?.activeCells?.[0]?.cell ?? null;
+  const [logDs, logTechnique] = cellForLog ? cellForLog.split("::") : [];
+  const cellForLogLabel = cellForLog ? `${formatNodeName(logDs)} × ${formatNodeName(logTechnique)}` : null;
 
   if (loading) {
-    return <LoadingState />;
+    return <LoadingCard />;
   }
 
   return (
     <Card withBorder p="md">
       <Stack gap="md">
-        <HeaderSection currentTier={currentTier} />
-
-        {/* System Overview - How Focus Areas Work */}
-        <SystemOverviewSection
-          showExplanation={showExplanation}
-          onToggle={() => setShowExplanation(!showExplanation)}
-        />
-        {/* Current Focus Areas - MOVED TO TOP for visibility */}
-        <CurrentFocusAreasSection
-          currentSessionTags={currentSessionTags}
-          getTagMasteryProgress={getTagMasteryProgressWrapper}
-        />
-
-        <SystemRecommendationsSection focusAvailability={focusAvailability} />
-
-        {error && (
-          <Alert color="red" variant="light">
-            {error}
-          </Alert>
-        )}
-        {/* Tier Classification Visualization */}
-        <TierTagsVisualization
-          focusAvailability={focusAvailability}
-          currentTier={currentTier}
-          selectedFocusAreas={selectedFocusAreas}
-          masteryData={masteryData}
-          onFocusAreasChange={handleFocusAreasChange}
-          selectedTier={selectedTier}
-          onTierChange={handleTierChange}
-          activeTab={activeTab}
-          onSelectedTierChange={setSelectedTier}
-        />
-        {/* Your Next Session Will Focus - REACTIVE to selectedFocusAreas */}
-        <ActiveSessionTagsPreview
-          selectedFocusAreas={selectedFocusAreas}
-          systemSelectedTags={focusAvailability.activeSessionTags}
-        />
-
-        {/* Save/Reset Controls */}
-        <Group justify="flex-end" mt="md">
-          {hasChanges && (
-            <Button
-              variant="subtle"
-              color="gray"
-              onClick={handleReset}
-              disabled={saving}
-            >
-              Reset
-            </Button>
-          )}
-          <Button
-            onClick={handleSave}
-            disabled={!hasChanges || saving}
-            loading={saving}
-          >
-            Save Focus Areas
-          </Button>
+        <Group gap="xs">
+          <IconTarget size={20} />
+          <Title order={4}>Focus Areas</Title>
+          <Tooltip label="Shows the DS x Technique cell(s) you're actively practicing. Chosen automatically based on mastery, performance, and adjacency.">
+            <IconInfoCircle size={16} style={{ cursor: "help" }} />
+          </Tooltip>
         </Group>
 
-        <MasteredTagsDisplay masteredTags={masteredTags} />
+        {error && (
+          <Alert color="red" variant="light">{error}</Alert>
+        )}
 
+        <TopCellPanels
+          activeCells={traversalState?.activeCells}
+          nodeGates={traversalState?.nodeGates}
+          highlightedCell={highlightedCell}
+          selectedGridCell={selectedGridCell}
+        />
+
+        <UpNextCandidates
+          upNextCandidates={traversalState?.upNextCandidates}
+          onPick={(fromCell, toCell) => applyNextCellOverride(fromCell, toCell, setters)}
+          onClear={(fromCell) => clearNextCellOverride(fromCell, setters)}
+          applyingOverride={applyingOverride}
+        />
+
+        <Group align="flex-start" gap="lg" wrap="wrap">
+          <Box style={{ flexShrink: 0 }}>
+            <CellGrid
+              grid={traversalState?.grid || []}
+              path={traversalState?.path}
+              selectedCell={selectedCell}
+              onSelectCell={onSelectCell}
+            />
+          </Box>
+          <CellAttemptLog cell={cellForLog} cellLabel={cellForLogLabel} />
+        </Group>
       </Stack>
     </Card>
   );
