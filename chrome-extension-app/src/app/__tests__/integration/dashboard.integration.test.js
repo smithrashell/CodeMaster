@@ -121,20 +121,35 @@ const mockSessionData = {
   }
 };
 
-const mockMasteryData = {
-  currentTier: "Core Concept",
-  masteredTags: ["Array", "String"],
-  allTagsInCurrentTier: ["Array", "String", "Hash Table"],
-  focusTags: ["Array"],
-  masteryData: [
-    {
-      tag: "Array",
+const mockNodeTraversalState = {
+  activeCells: [],
+  upNextCandidates: [],
+  grid: [],
+  path: [],
+  nodeGates: {
+    array: {
+      nodeId: "array",
+      nodeType: "ds",
       mastered: true,
-      totalAttempts: 15,
-      successfulAttempts: 12,
-      masteryScore: 0.8
-    }
-  ]
+      gates: {
+        volume: { ok: true, value: 20, required: 19 },
+        unique: { ok: true, value: 15, required: 14 },
+        accuracy: { ok: true, value: 0.8, required: 0.75 },
+        breadth: { ok: true, value: 8, required: 6, applicable: true },
+      },
+    },
+    "two pointers": {
+      nodeId: "two pointers",
+      nodeType: "technique",
+      mastered: false,
+      gates: {
+        volume: { ok: false, value: 3, required: 11 },
+        unique: { ok: false, value: 3, required: 8 },
+        accuracy: { ok: false, value: 0.5, required: 0.75 },
+        breadth: { ok: false, value: 1, required: 2, applicable: true },
+      },
+    },
+  },
 };
 
 // Test wrapper component
@@ -266,12 +281,11 @@ describe('Dashboard Integration Tests', () => {
   });
 
   describe('Tag Mastery Page Integration', () => {
-    it('should render tag mastery with real data from Chrome messaging', async () => {
-      usePageData.mockReturnValue({
-        data: mockMasteryData,
-        loading: false,
-        error: null,
-        refresh: jest.fn()
+    it('should render node mastery with real data from Chrome messaging', async () => {
+      mockChromeMessage.mockImplementation((message, callback) => {
+        if (message.type === 'getCellTraversalState') {
+          callback({ result: mockNodeTraversalState });
+        }
       });
 
       render(
@@ -280,31 +294,21 @@ describe('Dashboard Integration Tests', () => {
         </TestWrapper>
       );
 
-      // Verify usePageData is called with correct page type
-      expect(usePageData).toHaveBeenCalledWith('tag-mastery');
-
-      // Wait for mastery data to be displayed
+      // Wait for node mastery data to be displayed
       await waitFor(() => {
-        expect(screen.getByText(/tag mastery/i)).toBeInTheDocument();
+        expect(screen.getByText('Node Mastery')).toBeInTheDocument();
       });
-
-      // Verify tag mastery page is displayed
-      expect(screen.getByText(/tag mastery/i)).toBeInTheDocument();
 
       // Look for any mastery-related content that indicates data is loaded
       const masteryTexts = screen.queryAllByText('Overall Mastery');
       expect(masteryTexts.length).toBeGreaterThan(0);
     });
 
-    it('should handle onboarding state correctly', () => {
-      usePageData.mockReturnValue({
-        data: {
-          ...mockMasteryData,
-          allSessions: [] // New user with no sessions
-        },
-        loading: false,
-        error: null,
-        refresh: jest.fn()
+    it('should handle onboarding state correctly', async () => {
+      mockChromeMessage.mockImplementation((message, callback) => {
+        if (message.type === 'getCellTraversalState') {
+          callback({ result: { activeCells: [], upNextCandidates: [], grid: [], path: [], nodeGates: {} } });
+        }
       });
 
       render(
@@ -313,10 +317,12 @@ describe('Dashboard Integration Tests', () => {
         </TestWrapper>
       );
 
-      // Should show tag mastery page (even with empty data)
-      expect(screen.getByText(/tag mastery/i)).toBeInTheDocument();
-      
-      // Component should still render with empty sessions
+      // Should show node mastery page (even with no attempts yet)
+      await waitFor(() => {
+        expect(screen.getByText('Node Mastery')).toBeInTheDocument();
+      });
+
+      // Component should still render with zeroed-out mastery counts
       const masteryElements = screen.queryAllByText(/mastery|mastered/i);
       expect(masteryElements.length).toBeGreaterThan(0);
     });

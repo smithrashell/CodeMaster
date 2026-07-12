@@ -247,6 +247,17 @@ export async function buildCellPath() {
   return Array.from(firstSeen.entries()).map(([cell, firstAttemptDate]) => ({ cell, firstAttemptDate }));
 }
 
+function toAttemptLogEntry({ attempt }) {
+  const meta = getProblemMetadata({ leetcode_id: attempt.leetcode_id, problem_id: attempt.problem_id });
+  return {
+    id: meta?.id ?? null,
+    title: meta?.title ?? "Unknown problem",
+    difficulty: meta?.difficulty ?? null,
+    success: !!attempt.success,
+    attemptDate: toIsoDate(attempt.attempt_date),
+  };
+}
+
 /**
  * Every attempt made in one cell, most-recent first -- the raw log, not
  * deduped to unique problems (a problem attempted 3 times shows 3 rows,
@@ -262,16 +273,29 @@ export async function getCellAttemptLog(cell) {
 
   return entries
     .filter(({ classification }) => classification.cell === cell)
-    .map(({ attempt }) => {
-      const meta = getProblemMetadata({ leetcode_id: attempt.leetcode_id, problem_id: attempt.problem_id });
-      return {
-        id: meta?.id ?? null,
-        title: meta?.title ?? "Unknown problem",
-        difficulty: meta?.difficulty ?? null,
-        success: !!attempt.success,
-        attemptDate: toIsoDate(attempt.attempt_date),
-      };
-    })
+    .map(toAttemptLogEntry)
+    .sort((a, b) => new Date(b.attemptDate) - new Date(a.attemptDate));
+}
+
+/**
+ * Every attempt made under one DS or technique node, across ALL of its
+ * cells -- same shape and same "raw, not deduped" convention as
+ * getCellAttemptLog, just filtered on the node's own axis
+ * (primary_ds/primary_technique) instead of the exact cell. Backs the grid's
+ * row/column-header selection: clicking "array" (a DS) or "two pointers" (a
+ * technique) shows every attempt classified under that node regardless of
+ * which cell it fell into.
+ * @param {string} nodeId
+ * @param {"ds"|"technique"} nodeType
+ * @returns {Promise<Array<{id, title, difficulty, success, attemptDate}>>}
+ */
+export async function getNodeAttemptLog(nodeId, nodeType) {
+  const entries = await creditedAttemptsChronological();
+  const field = nodeType === "ds" ? "primary_ds" : "primary_technique";
+
+  return entries
+    .filter(({ classification }) => classification[field] === nodeId)
+    .map(toAttemptLogEntry)
     .sort((a, b) => new Date(b.attemptDate) - new Date(a.attemptDate));
 }
 
@@ -327,4 +351,5 @@ export const CellTraversalService = {
   setNextCellOverride,
   clearNextCellOverride: clearNextCellOverrideRecord,
   getCellAttemptLog,
+  getNodeAttemptLog,
 };

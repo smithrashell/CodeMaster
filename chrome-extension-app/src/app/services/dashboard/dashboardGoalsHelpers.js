@@ -5,7 +5,6 @@
 
 import { getAllSessions } from "../../../shared/db/stores/sessions.js";
 import { getAllAttempts } from "../../../shared/db/stores/attempts.js";
-import { getInitialFocusAreas } from "./dashboardCoreHelpers.js";
 import { calculateOutcomeTrends } from "./dashboardMasteryHelpers.js";
 import logger from "../../../shared/utils/logging/logger.js";
 
@@ -15,16 +14,10 @@ import logger from "../../../shared/utils/logging/logger.js";
 // eslint-disable-next-line require-await
 export async function generateGoalsData(providedData = {}) {
   try {
-    // Get consistent focus areas from background script (no direct service calls)
-    const initialFocusAreas = getInitialFocusAreas(providedData.focusAreas);
-
     // Use provided data or fallbacks - no direct service calls
     const settings = providedData.settings || {
       sessionsPerWeek: 5,
       sessionLength: "auto",
-      focusAreas: initialFocusAreas,
-      difficultyDistribution: { easy: 20, medium: 60, hard: 20 },
-      reviewRatio: 40,
       numberofNewProblemsPerSession: 4
     };
 
@@ -60,17 +53,6 @@ export async function generateGoalsData(providedData = {}) {
           sessionLength: settings.sessionLength ?? "auto",
           flexibleSchedule: settings.flexibleSchedule !== false
         },
-        focus: {
-          primaryTags: settings.focusAreas || [],
-          userFocusAreas: providedData.userFocusAreas || [],
-          systemFocusTags: providedData.systemFocusTags || [],
-          activeFocusTags: providedData.focusDecision?.activeFocusTags || (settings.focusAreas || []),
-          algorithmReasoning: providedData.focusDecision?.algorithmReasoning || null,
-          onboarding: providedData.focusDecision?.onboarding || false,
-          performanceLevel: providedData.focusDecision?.performanceLevel || null,
-          difficultyDistribution: settings.difficultyDistribution || { easy: 20, medium: 60, hard: 20 },
-          reviewRatio: settings.reviewRatio || 40
-        },
         guardrails: {
           minReviewRatio: 30,
           maxNewProblems: settings.numberofNewProblemsPerSession || 4,
@@ -87,7 +69,6 @@ export async function generateGoalsData(providedData = {}) {
     return {
       learningPlan: {
         cadence: { sessionsPerWeek: 5, sessionLength: "auto", flexibleSchedule: true },
-        focus: { primaryTags: [], difficultyDistribution: { easy: 20, medium: 60, hard: 20 }, reviewRatio: 40 },
         guardrails: { minReviewRatio: 30, maxNewProblems: 5, difficultyCapEnabled: true, maxDifficulty: 'all', hintLimitEnabled: false, maxHintsPerProblem: 3 },
         outcomeTrends: {
           weeklyAccuracy: { value: 0, status: "behind", target: 75 },

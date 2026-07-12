@@ -194,12 +194,6 @@ describe('Message Handlers - Dashboard Operations', () => {
     jest.spyOn(dashboardService, 'getProductivityInsightsData').mockResolvedValue({
       productivityMetrics: {}
     });
-    jest.spyOn(dashboardService, 'getTagMasteryData').mockResolvedValue({
-      masteryData: []
-    });
-    jest.spyOn(dashboardService, 'getLearningPathData').mockResolvedValue({
-      learningPath: {}
-    });
     jest.spyOn(dashboardService, 'getInterviewAnalyticsData').mockResolvedValue({
       interviewStats: {}
     });
@@ -263,14 +257,6 @@ describe('Message Handlers - Dashboard Operations', () => {
     });
   });
 
-  describe('getTagMasteryData', () => {
-    it('should return tag mastery data', async () => {
-      const result = await dashboardService.getTagMasteryData();
-
-      expect(dashboardService.getTagMasteryData).toHaveBeenCalled();
-      expect(result).toHaveProperty('masteryData');
-    });
-  });
 });
 
 describe('Message Handlers - Session Operations', () => {

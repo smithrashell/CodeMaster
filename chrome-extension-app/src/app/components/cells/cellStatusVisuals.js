@@ -99,6 +99,26 @@ export const CELL_STATUS_VISUALS = {
   },
 };
 
+/**
+ * Style for the single translucent overlay band that highlights an entire
+ * selected DS row or technique column -- one continuous strip (including its
+ * header label) rather than a glow repeated on each individual cell. A soft
+ * blurred glow, deliberately no hard border/outline -- a solid edge line
+ * would cut visibly across the header label's text sitting in the same grid
+ * cell. Sits above the cells as a CSS Grid item spanning the full row/column
+ * (see CellGrid.jsx), light enough that cell fills/icons/text still show
+ * through, `pointerEvents: none` so clicks pass through to the cells
+ * underneath. Fixed yellow (not a --cm-* token) since it needs to read as
+ * "selected" against every cell status color (green/blue/accent fills) in
+ * both themes.
+ */
+export const AXIS_SELECTION_BAND_STYLE = {
+  backgroundColor: "rgba(250, 176, 5, 0.14)",
+  boxShadow: "0 0 20px 6px rgba(250, 176, 5, 0.4)",
+  borderRadius: 8,
+  pointerEvents: "none",
+};
+
 export const CELL_STATUS_ORDER = [
   CELL_STATUS.ACTIVE_PRIMARY,
   CELL_STATUS.ACTIVE_SECONDARY,

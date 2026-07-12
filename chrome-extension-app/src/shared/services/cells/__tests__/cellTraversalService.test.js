@@ -38,6 +38,7 @@ import {
   setNextCellOverride,
   buildCellPath,
   getCellAttemptLog,
+  getNodeAttemptLog,
 } from '../cellTraversalService.js';
 
 beforeEach(() => {
@@ -355,6 +356,38 @@ describe('getCellAttemptLog', () => {
   });
 });
 
+describe('getNodeAttemptLog', () => {
+  // Real problems: id 41 = "First Missing Positive" (array::counting), id 11 = "Container With Most Water" (array::two pointers).
+  it('aggregates a DS node across every cell on that axis, not just one cell', async () => {
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
+    ]);
+
+    const log = await getNodeAttemptLog('array', 'ds');
+
+    expect(log.map((entry) => entry.id)).toEqual([11, 41]);
+  });
+
+  it('scopes a technique node to only its own cells, not sibling techniques on the same DS', async () => {
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
+    ]);
+
+    const countingLog = await getNodeAttemptLog('counting', 'technique');
+    expect(countingLog.map((entry) => entry.id)).toEqual([41]);
+
+    const twoPointersLog = await getNodeAttemptLog('two pointers', 'technique');
+    expect(twoPointersLog.map((entry) => entry.id)).toEqual([11]);
+  });
+
+  it('returns an empty list for a node with no attempts', async () => {
+    getAllAttempts.mockResolvedValue([{ leetcode_id: 41, success: true, attempt_date: '2026-01-01T00:00:00.000Z' }]);
+    expect(await getNodeAttemptLog('trie', 'ds')).toEqual([]);
+  });
+});
+
 describe('setNextCellOverride', () => {
   it('persists when toCell is a real adjacent neighbor of fromCell', async () => {
     persistNextCellOverride.mockResolvedValue({ fromCell: 'array::counting', toCell: 'array::two pointers' });
@@ -379,10 +412,11 @@ describe('setNextCellOverride', () => {
 });
 
 describe('CellTraversalService export shape', () => {
-  it('exposes getCellTraversalState, setNextCellOverride, clearNextCellOverride, and getCellAttemptLog', () => {
+  it('exposes getCellTraversalState, setNextCellOverride, clearNextCellOverride, getCellAttemptLog, and getNodeAttemptLog', () => {
     expect(typeof CellTraversalService.getCellTraversalState).toBe('function');
     expect(typeof CellTraversalService.setNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.clearNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.getCellAttemptLog).toBe('function');
+    expect(typeof CellTraversalService.getNodeAttemptLog).toBe('function');
   });
 });

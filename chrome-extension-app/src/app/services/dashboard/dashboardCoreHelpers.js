@@ -14,23 +14,6 @@ import { getInteractionsBySession } from "../../../shared/db/stores/hint_interac
 import { getLatestSession } from "../../../shared/db/stores/sessions.js";
 import logger from "../../../shared/utils/logging/logger.js";
 
-const DEFAULT_FOCUS_AREAS = [
-  "array",
-  "hash table",
-  "string",
-  "dynamic programming",
-  "tree"
-];
-
-export function getInitialFocusAreas(providedFocusAreas) {
-  if (providedFocusAreas && providedFocusAreas.length > 0) {
-    return providedFocusAreas;
-  }
-
-  logger.warn("No focus areas provided by background script", { context: 'focus_areas_fallback' });
-  return DEFAULT_FOCUS_AREAS;
-}
-
 export async function enrichSessionsWithHintCounts(sessions) {
   if (!Array.isArray(sessions) || sessions.length === 0) {
     return sessions;

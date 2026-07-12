@@ -81,22 +81,28 @@ function ProblemGroupRow({ group, isExpanded, onToggle }) {
 }
 
 /**
- * Fills the space beside the grid: every problem attempted in whichever
- * cell is currently selected/active, grouped by problem -- click a problem
- * to expand a dropdown of its individual attempts (pass/fail, date).
- * Self-fetches the raw per-attempt log on demand per cell (not part of the
- * bulk grid payload, since a heavily-used cell's history is unbounded).
+ * Fills the space beside the grid: every problem attempted for whichever
+ * target is currently selected, grouped by problem (i.e. unique attempts,
+ * not one row per rep) -- click a problem to expand a dropdown of its
+ * individual attempts (pass/fail, date). Two targets, mutually exclusive:
+ * - `cell` -- one specific DS::technique cell (unchanged behavior).
+ * - `node` ({ id, nodeType }) -- an entire DS or technique row/column
+ *   header, aggregated across every cell on that axis.
+ * Self-fetches the raw per-attempt log on demand (not part of the bulk grid
+ * payload, since a heavily-used cell/node's history is unbounded).
  */
-export function CellAttemptLog({ cell, cellLabel }) {
+export function CellAttemptLog({ cell, cellLabel, node, nodeLabel, sideBySide = false }) {
   const [attempts, setAttempts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [expandedKeys, setExpandedKeys] = useState(new Set());
 
+  const mode = node ? "node" : cell ? "cell" : null;
+
   useEffect(() => {
     setExpandedKeys(new Set());
 
-    if (!cell) {
+    if (!mode) {
       setAttempts(null);
       setLoading(false);
       return undefined;
@@ -106,7 +112,11 @@ export function CellAttemptLog({ cell, cellLabel }) {
     setLoading(true);
     setError(null);
 
-    ChromeAPIErrorHandler.sendMessageWithRetry({ type: "getCellAttemptLog", cell })
+    const message = mode === "node"
+      ? { type: "getNodeAttemptLog", nodeId: node.id, nodeType: node.nodeType }
+      : { type: "getCellAttemptLog", cell };
+
+    ChromeAPIErrorHandler.sendMessageWithRetry(message)
       .then((response) => {
         if (cancelled) return;
         if (response?.result) setAttempts(response.result);
@@ -114,7 +124,7 @@ export function CellAttemptLog({ cell, cellLabel }) {
       })
       .catch((err) => {
         if (cancelled) return;
-        logger.error("Error loading cell attempt log:", err);
+        logger.error("Error loading attempt log:", err);
         setError("Failed to load attempted problems.");
       })
       .finally(() => {
@@ -124,7 +134,7 @@ export function CellAttemptLog({ cell, cellLabel }) {
     return () => {
       cancelled = true;
     };
-  }, [cell]);
+  }, [mode, cell, node?.id, node?.nodeType]);
 
   const groups = useMemo(() => groupByProblem(attempts || []), [attempts]);
 
@@ -137,21 +147,28 @@ export function CellAttemptLog({ cell, cellLabel }) {
     });
   };
 
-  return (
-    <Box style={{ flex: "1 1 260px", minWidth: 260 }} mt={250}>
-      <Text size="sm" fw={500} mb={4}>
-        {cell ? `Attempted in ${cellLabel}` : "Attempted problems"}
-      </Text>
+  const title = mode === "node"
+    ? `Attempted using ${nodeLabel}`
+    : mode === "cell"
+      ? `Attempted in ${cellLabel}`
+      : "Attempted problems";
+  const emptyText = mode === "node"
+    ? `No problems attempted using ${nodeLabel} yet.`
+    : "No problems attempted here yet.";
 
-      {!cell && <Text size="xs" c="dimmed">Select a cell to see everything you&apos;ve attempted there.</Text>}
-      {cell && loading && (
+  return (
+    <Box style={{ flex: "1 1 260px", minWidth: 260 }} mt={sideBySide ? 250 : 0}>
+      <Text size="sm" fw={500} mb={4}>{title}</Text>
+
+      {!mode && <Text size="xs" c="dimmed">Select a cell, row, or column to see everything you&apos;ve attempted there.</Text>}
+      {mode && loading && (
         <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Loading…</Text></Group>
       )}
-      {cell && !loading && error && <Text size="xs" c="red">{error}</Text>}
-      {cell && !loading && !error && groups.length === 0 && (
-        <Text size="xs" c="dimmed">No problems attempted here yet.</Text>
+      {mode && !loading && error && <Text size="xs" c="red">{error}</Text>}
+      {mode && !loading && !error && groups.length === 0 && (
+        <Text size="xs" c="dimmed">{emptyText}</Text>
       )}
-      {cell && !loading && !error && groups.length > 0 && (
+      {mode && !loading && !error && groups.length > 0 && (
         <Box style={{ maxHeight: LOG_MAX_HEIGHT, overflowY: "auto" }}>
           <Stack gap={0}>
             {groups.map((group) => (

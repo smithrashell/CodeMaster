@@ -5,8 +5,6 @@ import {
   getStatsData,
   getSessionHistoryData,
   getProductivityInsightsData,
-  getTagMasteryData,
-  getLearningPathData,
   getLearningEfficiencyData,
   getFocusAreaAnalytics,
   clearFocusAreaAnalyticsCache,
@@ -121,14 +119,6 @@ export const dashboardHandlers = {
     return true;
   },
 
-  getTagMasteryData: (request, _dependencies, sendResponse, finishRequest) => {
-    getTagMasteryData(request.options || {})
-      .then((result) => sendResponse({ result }))
-      .catch((error) => sendResponse({ error: error.message }))
-      .finally(finishRequest);
-    return true;
-  },
-
   recalculateTagMastery: (_request, _dependencies, sendResponse, finishRequest) => {
     calculateTagMastery()
       .then(() => sendResponse({ result: { success: true } }))
@@ -158,67 +148,6 @@ export const dashboardHandlers = {
         });
       }
     })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  getFocusAreasData: (_request, _dependencies, sendResponse, finishRequest) => {
-    (async () => {
-      try {
-        const sessionState = await StorageService.getSessionState();
-        const focusAreas = sessionState?.current_focus_tags || [];
-
-        console.log("Dashboard focus areas (active session only):", {
-          hasSessionState: !!sessionState,
-          focusAreas,
-          source: focusAreas.length > 0 ? 'active_session' : 'no_active_session'
-        });
-
-        const learningState = await TagService.getCurrentLearningState();
-        const graduationStatus = await TagService.checkFocusAreasGraduation();
-
-        sendResponse({
-          result: {
-            focusAreas,
-            masteryData: learningState.masteryData || [],
-            masteredTags: learningState.masteredTags || [],
-            graduationStatus
-          }
-        });
-      } catch (error) {
-        console.error("Error in getFocusAreasData handler:", error);
-        sendResponse({
-          result: {
-            focusAreas: [],
-            masteryData: [],
-            masteredTags: [],
-            graduationStatus: null
-          }
-        });
-      }
-    })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  graduateFocusAreas: (_request, _dependencies, sendResponse, finishRequest) => {
-    (async () => {
-      try {
-        const result = await TagService.graduateFocusAreas();
-        sendResponse({ result });
-      } catch (error) {
-        console.error("Error in graduateFocusAreas handler:", error);
-        sendResponse({ error: error.message });
-      }
-    })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  getLearningPathData: (request, _dependencies, sendResponse, finishRequest) => {
-    getLearningPathData(request.options || {})
-      .then((result) => sendResponse({ result }))
-      .catch((error) => sendResponse({ error: error.message }))
       .finally(finishRequest);
     return true;
   },

@@ -483,22 +483,6 @@ export async function getMockProductivityInsightsData(userType = USER_SCENARIOS.
   };
 }
 
-/**
- * Get mock data specifically for the Tag Mastery page
- */
-export async function getMockTagMasteryData(userType = USER_SCENARIOS.ACTIVE_USER) {
-  const fullData = await getMockDashboardStatistics(userType);
-  return fullData.mastery;
-}
-
-/**
- * Get mock data specifically for the Learning Path page
- */
-export async function getMockLearningPathData(userType = USER_SCENARIOS.ACTIVE_USER) {
-  const fullData = await getMockDashboardStatistics(userType);
-  return fullData.mastery;
-}
-
 // Export user scenarios for easy access
 export { USER_SCENARIOS };
 
@@ -510,8 +494,6 @@ export default {
   getMockStatsData,
   getMockSessionHistoryData,
   getMockProductivityInsightsData,
-  getMockTagMasteryData,
-  getMockLearningPathData,
   MockDashboardService,
   mockDashboardService,
   USER_SCENARIOS,

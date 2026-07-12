@@ -37,4 +37,12 @@ export const cellTraversalHandlers = {
       .finally(finishRequest);
     return true;
   },
+
+  getNodeAttemptLog: (request, _dependencies, sendResponse, finishRequest) => {
+    CellTraversalService.getNodeAttemptLog(request.nodeId, request.nodeType)
+      .then((result) => sendResponse({ result }))
+      .catch((error) => sendResponse({ error: error.message }))
+      .finally(finishRequest);
+    return true;
+  },
 };

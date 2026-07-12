@@ -1,107 +1,61 @@
-import { Card, Title, Group, Stack, Text, Badge, Button } from "@mantine/core";
+import { Card, Title, Group, Text, Badge, Button, Stack } from "@mantine/core";
 import { IconTarget, IconEdit } from "@tabler/icons-react";
-import { ActiveSessionFocus } from "./ActiveSessionFocus.jsx";
+import {
+  useCellTraversalState,
+  useCellTraversalLifecycle,
+} from "../../components/cells/cellTraversalHelpers.js";
+import { ActiveCellDetail } from "../../components/cells/ActiveCellDetail.jsx";
 
 const SECTION_HEIGHT = 700;
 
-// Helper component for System Focus Tags section
-function SystemFocusTagsSection({ appState }) {
-  return (
-    <div>
-      <Group gap="xs" mb="xs">
-        <Text size="sm" fw={500}>System Recommendations</Text>
-        <Badge color="cyan" size="xs">
-          System Recommended
-        </Badge>
-      </Group>
-      <Group gap="xs">
-        {(appState?.learningPlan?.focus?.systemFocusTags || []).map((tag, index) => (
-          <Badge key={index} variant="filled" color="cyan" size="sm">
-            {tag}
-          </Badge>
-        ))}
-      </Group>
-      <Text size="xs" mt="xs">
-        Based on your performance and learning progress
-      </Text>
-    </div>
-  );
-}
+/**
+ * What your next session will actually focus on -- the DS x Technique
+ * active cell(s), same data the Overview widget and Settings grid show.
+ * Replaces the old flat-tag system/user focus-area display; editing still
+ * happens on the Settings grid, not here.
+ */
+export function FocusPrioritiesSection({ isOnboarding, navigate }) {
+  const cellState = useCellTraversalState();
+  useCellTraversalLifecycle(cellState);
+  const { traversalState, loading, error } = cellState;
+  const activeCells = traversalState?.activeCells;
 
-// Helper component for User Focus Areas section
-function UserFocusAreasSection({ appState, isOnboarding, navigate }) {
-  const userFocusAreas = appState?.learningPlan?.focus?.userFocusAreas || [];
-  
   return (
-    <div>
-      <Group gap="xs" mb="xs">
-        <Text size="sm" fw={500}>Your Focus Areas</Text>
-        {isOnboarding && (
-          <Badge color="orange" size="xs">
-            Onboarding: 1 tag limit
-          </Badge>
-        )}
-      </Group>
-      <Group gap="xs">
-        {userFocusAreas.length > 0 ? (
-          userFocusAreas.slice(0, isOnboarding ? 1 : 3).map((tag, index) => (
-            <Badge key={index} variant="filled" color="violet" size="sm">
-              {tag}
-            </Badge>
-          ))
-        ) : (
-          <Text size="sm">No focus areas selected</Text>
-        )}
+    <Card withBorder p="lg" h={SECTION_HEIGHT}>
+      <Group gap="xs" mb="md" justify="space-between">
+        <Group gap="xs">
+          <IconTarget size={20} style={{ color: 'var(--mantine-color-dimmed)' }} />
+          <Title order={4}>Focus Priorities</Title>
+          {isOnboarding && (
+            <Badge color="orange" size="xs">Onboarding</Badge>
+          )}
+        </Group>
         <Button
           variant="subtle"
           size="xs"
-          color="violet"
           leftSection={<IconEdit size={12} />}
           onClick={() => navigate('/settings/general')}
-          styles={{
-            root: {
-              color: 'white',
-            }
-          }}
         >
-          {userFocusAreas.length > 0 ? 'Edit' : 'Set Focus Areas'}
+          Configure
         </Button>
       </Group>
-      <Text size="xs" mt="xs">
-        Your preferences get priority in problem selection
-      </Text>
-      {isOnboarding && (
-        <Text size="xs" c="orange" mt="xs">
-          🔰 During onboarding, sessions focus on one tag for deeper learning
-        </Text>
+
+      {loading ? (
+        <Text size="sm" c="dimmed">Loading...</Text>
+      ) : error ? (
+        <Text size="sm" c="red">{error}</Text>
+      ) : !activeCells || activeCells.length === 0 ? (
+        <Text size="sm">No active session focus yet. Complete a session to get started.</Text>
+      ) : (
+        <Stack gap="md">
+          <Text size="xs" c="dimmed">
+            What your next session will actually focus on -- chosen automatically based on mastery, performance, and adjacency.
+          </Text>
+          <Group grow align="stretch" gap="md" wrap="wrap">
+            <ActiveCellDetail activeCells={activeCells} nodeGates={traversalState?.nodeGates} highlightedCell={null} />
+          </Group>
+        </Stack>
       )}
-    </div>
-  );
-}
-
-// Difficulty Distribution display removed - Adaptive difficulty escape hatch system automatically handles Easy → Medium → Hard progression
-// Review Ratio slider removed - Leitner system naturally determines review problems based on spaced repetition schedule
-
-export function FocusPrioritiesSection({
-  appState,
-  focusPriorities: _focusPriorities,
-  isOnboarding,
-  navigate,
-  onFocusPrioritiesChange: _onFocusPrioritiesChange,
-  onSaveSettings: _onSaveSettings
-}) {
-  return (
-    <Card withBorder p="lg" h={SECTION_HEIGHT}>
-      <Group gap="xs" mb="md">
-        <IconTarget size={20} style={{ color: 'var(--mantine-color-dimmed)' }} />
-        <Title order={4}>Focus Priorities</Title>
-      </Group>
-      
-      <Stack gap="lg">
-        <SystemFocusTagsSection appState={appState} />
-        <UserFocusAreasSection appState={appState} isOnboarding={isOnboarding} navigate={navigate} />
-        <ActiveSessionFocus appState={appState} />
-      </Stack>
     </Card>
   );
 }

@@ -2,8 +2,6 @@ import {
   getDashboardStatistics,
   getSessionHistoryData,
   getProductivityInsightsData,
-  getTagMasteryData,
-  getLearningPathData,
   getGoalsData,
   generateSessionAnalytics,
   generateMasteryData,
@@ -226,7 +224,6 @@ describe("generateGoalsData", () => {
 
       expect(result.learningPlan).toBeDefined();
       expect(result.learningPlan.cadence).toBeDefined();
-      expect(result.learningPlan.focus).toBeDefined();
       expect(result.learningPlan.guardrails).toBeDefined();
     });
 
@@ -271,22 +268,6 @@ describe("Page-specific data functions", () => {
 
       expect(result.productivityMetrics).toBeDefined();
       expect(result.sessionAnalytics).toBeDefined();
-    });
-  });
-
-  describe("getTagMasteryData", () => {
-    it("should return tag mastery data", async () => {
-      const result = await getTagMasteryData();
-
-      expect(result).toBeDefined();
-    });
-  });
-
-  describe("getLearningPathData", () => {
-    it("should return learning path data", async () => {
-      const result = await getLearningPathData();
-
-      expect(result).toBeDefined();
     });
   });
 

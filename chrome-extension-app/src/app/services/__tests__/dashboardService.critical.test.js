@@ -18,8 +18,6 @@ import {
   getGoalsData,
   getSessionHistoryData,
   getProductivityInsightsData,
-  getTagMasteryData,
-  getLearningPathData,
   // getMistakeAnalysisData, // Unused in current tests
   getInterviewAnalyticsData,
   getSessionMetrics
@@ -326,7 +324,6 @@ describe("DashboardService - Critical User Retention Paths", () => {
       // CRITICAL: New users get actionable goals
       expect(result.learningPlan).toBeDefined();
       expect(result.learningPlan.cadence.sessionsPerWeek).toBe(5);
-      expect(result.learningPlan.focus.primaryTags).toContain("array");
       // Missions removed in #175 - replaced with Today's Progress
       expect(result.learningPlan.outcomeTrends).toBeDefined();
     });
@@ -405,9 +402,7 @@ describe("DashboardService - Critical User Retention Paths", () => {
       const promises = [
         getStatsData(),
         getLearningProgressData(),
-        getSessionHistoryData(),
-        getTagMasteryData(),
-        getLearningPathData()
+        getSessionHistoryData()
       ];
 
       const start = Date.now();
@@ -416,7 +411,7 @@ describe("DashboardService - Critical User Retention Paths", () => {
 
       // CRITICAL: Concurrent requests should not degrade performance
       expect(elapsed).toBeLessThan(10000); // Within 10 seconds for all
-      expect(results).toHaveLength(5);
+      expect(results).toHaveLength(3);
       results.forEach(result => {
         expect(result).toBeDefined();
       });

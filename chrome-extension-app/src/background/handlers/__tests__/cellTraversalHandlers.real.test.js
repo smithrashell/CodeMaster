@@ -11,6 +11,7 @@ jest.mock('../../../shared/services/cells/cellTraversalService.js', () => ({
     setNextCellOverride: jest.fn(),
     clearNextCellOverride: jest.fn(),
     getCellAttemptLog: jest.fn(),
+    getNodeAttemptLog: jest.fn(),
   },
 }));
 
@@ -120,6 +121,32 @@ describe('getCellAttemptLog', () => {
     const { sendResponse, finishRequest } = makeCallbacks();
 
     cellTraversalHandlers.getCellAttemptLog({ cell: 'array::counting' }, {}, sendResponse, finishRequest);
+    await Promise.resolve().then().then();
+
+    expect(sendResponse).toHaveBeenCalledWith({ error: 'boom' });
+    expect(finishRequest).toHaveBeenCalled();
+  });
+});
+
+describe('getNodeAttemptLog', () => {
+  it('passes request.nodeId/nodeType through and sends the resolved log', async () => {
+    const log = [{ id: 11, title: 'Container With Most Water', difficulty: 'Medium', success: true, attemptDate: '2026-01-02T00:00:00.000Z' }];
+    CellTraversalService.getNodeAttemptLog.mockResolvedValue(log);
+    const { sendResponse, finishRequest } = makeCallbacks();
+
+    cellTraversalHandlers.getNodeAttemptLog({ nodeId: 'array', nodeType: 'ds' }, {}, sendResponse, finishRequest);
+    await Promise.resolve().then().then();
+
+    expect(CellTraversalService.getNodeAttemptLog).toHaveBeenCalledWith('array', 'ds');
+    expect(sendResponse).toHaveBeenCalledWith({ result: log });
+    expect(finishRequest).toHaveBeenCalled();
+  });
+
+  it('sends an error message on failure', async () => {
+    CellTraversalService.getNodeAttemptLog.mockRejectedValue(new Error('boom'));
+    const { sendResponse, finishRequest } = makeCallbacks();
+
+    cellTraversalHandlers.getNodeAttemptLog({ nodeId: 'array', nodeType: 'ds' }, {}, sendResponse, finishRequest);
     await Promise.resolve().then().then();
 
     expect(sendResponse).toHaveBeenCalledWith({ error: 'boom' });

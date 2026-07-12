@@ -17,9 +17,6 @@ import { getAllSessions } from "../../../shared/db/stores/sessions.js";
 import { getAllAttempts } from "../../../shared/db/stores/attempts.js";
 import logger from "../../../shared/utils/logging/logger.js";
 import { generateSessionAnalytics } from "./dashboardSessionAnalyticsHelpers.js";
-import { buildDynamicTagRelationships } from "./dashboardMasteryHelpers.js";
-import { getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships.js";
-import { getNodeConfig } from "../../../shared/constants/masteryNodes.js";
 import { calculateReflectionInsights } from "./dashboardProductivityHelpers.js";
 import { generateGoalsData } from "./dashboardGoalsHelpers.js";
 
@@ -396,80 +393,3 @@ export async function getProductivityInsightsData(options = {}, getDashboardStat
   }
 }
 
-/**
- * Get data specifically for the Tag Mastery page
- */
-export async function getTagMasteryData(options = {}, getDashboardStatistics) {
-  try {
-    const fullData = await getDashboardStatistics(options);
-
-    return fullData.mastery || {
-      currentTier: "Core Concept",
-      masteredTags: [],
-      allTagsInCurrentTier: [],
-      focusTags: [],
-      tagsinTier: [],
-      unmasteredTags: [],
-      masteryData: [],
-      learningState: {}
-    };
-  } catch (error) {
-    logger.error("Error getting tag mastery data:", error);
-    throw error;
-  }
-}
-
-/**
- * Get data specifically for the Learning Path page
- */
-export async function getLearningPathData(options = {}, getDashboardStatistics) {
-  try {
-    const fullData = await getDashboardStatistics(options);
-
-    const standardProblemsArray = fullData.standardProblemsMap
-      ? Object.values(fullData.standardProblemsMap)
-      : [];
-
-    const tagRelationships = buildDynamicTagRelationships(
-      fullData.allAttempts || [],
-      standardProblemsArray
-    );
-
-    const tagRelEntries = await getAllTagRelationshipEntries();
-    const tagMeta = {};
-    for (const entry of tagRelEntries) {
-      // Node config (DS×Technique taxonomy) is authoritative for mastery
-      // thresholds once a tag is a real node — tag_relationships' own
-      // threshold fields are only a fallback for non-node tags.
-      const nodeConfig = getNodeConfig(entry.id);
-      tagMeta[entry.id] = {
-        difficulty_distribution: entry.difficulty_distribution,
-        mastery_threshold: nodeConfig?.masteryThreshold ?? entry.mastery_threshold,
-        min_attempts_required: nodeConfig?.minAttemptsRequired ?? entry.min_attempts_required,
-        min_unique_required: nodeConfig?.minUniqueRequired ?? null,
-        breadth_gate: nodeConfig?.breadthGate ?? null,
-        node_type: nodeConfig?.node_type ?? null,
-        related_tags: entry.related_tags,
-        classification: entry.classification
-      };
-    }
-
-    return {
-      ...(fullData.mastery || {
-        currentTier: "Core Concept",
-        masteredTags: [],
-        allTagsInCurrentTier: [],
-        focusTags: [],
-        tagsinTier: [],
-        unmasteredTags: [],
-        masteryData: [],
-        learningState: {}
-      }),
-      tagRelationships,
-      tagMeta
-    };
-  } catch (error) {
-    logger.error("Error getting learning path data:", error);
-    throw error;
-  }
-}

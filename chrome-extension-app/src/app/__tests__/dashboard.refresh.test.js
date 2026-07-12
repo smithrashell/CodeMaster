@@ -78,12 +78,6 @@ jest.mock('../hooks/useProductivityInsights', () => ({
   })),
 }));
 
-jest.mock('../hooks/useLearningPathData', () => ({
-  useLearningPathData: jest.fn(() => ({
-    pathData: []
-  })),
-}));
-
 // Mock components that might not exist yet
 jest.mock('../components/productivity/ProductivityKPIs', () => ({
   ProductivityKPIs: () => <div data-testid="productivity-kpis">KPIs</div>,
@@ -103,31 +97,6 @@ jest.mock('../components/productivity/ProductivityCharts', () => ({
 
 jest.mock('../pages/sessions/RecentSessionsTable', () => ({
   RecentSessionsTable: () => <div data-testid="recent-sessions-table">Sessions Table</div>,
-}));
-
-jest.mock('../components/analytics/MasteryDashboard.jsx', () => ({
-  default: () => <div data-testid="mastery-dashboard">Mastery Dashboard</div>,
-}));
-
-jest.mock('../components/learning/LearningPathVisualization.jsx', () => ({
-  default: () => <div data-testid="learning-path-viz">Learning Path Visualization</div>,
-}));
-
-jest.mock('../components/learning/EmptyLearningPathState.jsx', () => ({
-  default: () => <div data-testid="empty-learning-path">Empty State</div>,
-}));
-
-
-jest.mock('../components/learning/LearningStrategyPanel.jsx', () => ({
-  default: () => <div data-testid="learning-strategy-panel">Strategy Panel</div>,
-}));
-
-jest.mock('../components/learning/CurrentFocusAreas.jsx', () => ({
-  default: () => <div data-testid="current-focus-areas">Focus Areas</div>,
-}));
-
-jest.mock('../components/learning/MasteryStatus.jsx', () => ({
-  default: () => <div data-testid="mastery-status">Mastery Status</div>,
 }));
 
 jest.mock('../components/learning/LearningEfficiencyAnalytics.jsx', () => ({

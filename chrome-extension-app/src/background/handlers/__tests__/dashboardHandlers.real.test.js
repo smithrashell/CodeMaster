@@ -15,8 +15,6 @@ jest.mock('../../../app/services/dashboard/dashboardService.js', () => ({
   getStatsData: jest.fn(),
   getSessionHistoryData: jest.fn(),
   getProductivityInsightsData: jest.fn(),
-  getTagMasteryData: jest.fn(),
-  getLearningPathData: jest.fn(),
   getLearningEfficiencyData: jest.fn(),
   getFocusAreaAnalytics: jest.fn(),
   clearFocusAreaAnalyticsCache: jest.fn(),
@@ -32,9 +30,6 @@ jest.mock('../../../shared/services/storage/storageService.js', () => ({
 
 jest.mock('../../../shared/services/attempts/tagServices.js', () => ({
   TagService: {
-    getCurrentLearningState: jest.fn(),
-    checkFocusAreasGraduation: jest.fn(),
-    graduateFocusAreas: jest.fn(),
     getAvailableTagsForFocus: jest.fn(),
   },
 }));
@@ -82,8 +77,6 @@ import {
   getStatsData,
   getSessionHistoryData,
   getProductivityInsightsData,
-  getTagMasteryData,
-  getLearningPathData,
   getLearningEfficiencyData,
   getFocusAreaAnalytics,
   clearFocusAreaAnalyticsCache,
@@ -339,31 +332,6 @@ describe('dashboardHandlers', () => {
   });
 
   // -----------------------------------------------------------------------
-  // getTagMasteryData
-  // -----------------------------------------------------------------------
-  describe('getTagMasteryData', () => {
-    it('returns tag mastery data', async () => {
-      getTagMasteryData.mockResolvedValue({ mastery: [] });
-
-      const sendResponse = sr();
-      dashboardHandlers.getTagMasteryData({ options: {} }, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ result: { mastery: [] } });
-    });
-
-    it('sends error on failure', async () => {
-      getTagMasteryData.mockRejectedValue(new Error('mastery'));
-
-      const sendResponse = sr();
-      dashboardHandlers.getTagMasteryData({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ error: 'mastery' });
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // getLearningStatus
   // -----------------------------------------------------------------------
   describe('getLearningStatus', () => {
@@ -417,123 +385,6 @@ describe('dashboardHandlers', () => {
         confidenceScore: 0,
         dataSpanDays: 0,
       });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // getFocusAreasData
-  // -----------------------------------------------------------------------
-  describe('getFocusAreasData', () => {
-    it('returns focus areas and mastery data', async () => {
-      StorageService.getSessionState.mockResolvedValue({
-        current_focus_tags: ['Array', 'Tree'],
-      });
-      TagService.getCurrentLearningState.mockResolvedValue({
-        masteryData: [{ tag: 'Array', level: 3 }],
-        masteredTags: ['DP'],
-      });
-      TagService.checkFocusAreasGraduation.mockResolvedValue({
-        ready: true,
-      });
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      dashboardHandlers.getFocusAreasData({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        result: {
-          focusAreas: ['Array', 'Tree'],
-          masteryData: [{ tag: 'Array', level: 3 }],
-          masteredTags: ['DP'],
-          graduationStatus: { ready: true },
-        },
-      });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('returns empty focus areas when session state is null', async () => {
-      StorageService.getSessionState.mockResolvedValue(null);
-      TagService.getCurrentLearningState.mockResolvedValue({});
-      TagService.checkFocusAreasGraduation.mockResolvedValue(null);
-
-      const sendResponse = sr();
-      dashboardHandlers.getFocusAreasData({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        result: expect.objectContaining({ focusAreas: [] }),
-      });
-    });
-
-    it('returns fallback on error', async () => {
-      StorageService.getSessionState.mockRejectedValue(new Error('state fail'));
-
-      const sendResponse = sr();
-      dashboardHandlers.getFocusAreasData({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        result: {
-          focusAreas: [],
-          masteryData: [],
-          masteredTags: [],
-          graduationStatus: null,
-        },
-      });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // graduateFocusAreas
-  // -----------------------------------------------------------------------
-  describe('graduateFocusAreas', () => {
-    it('graduates and returns result', async () => {
-      TagService.graduateFocusAreas.mockResolvedValue({ graduated: ['Array'] });
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      dashboardHandlers.graduateFocusAreas({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(TagService.graduateFocusAreas).toHaveBeenCalled();
-      expect(sendResponse).toHaveBeenCalledWith({ result: { graduated: ['Array'] } });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('sends error on failure', async () => {
-      TagService.graduateFocusAreas.mockRejectedValue(new Error('grad fail'));
-
-      const sendResponse = sr();
-      dashboardHandlers.graduateFocusAreas({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ error: 'grad fail' });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // getLearningPathData
-  // -----------------------------------------------------------------------
-  describe('getLearningPathData', () => {
-    it('returns learning path data', async () => {
-      getLearningPathData.mockResolvedValue({ path: [] });
-
-      const sendResponse = sr();
-      dashboardHandlers.getLearningPathData({ options: {} }, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ result: { path: [] } });
-    });
-
-    it('sends error on failure', async () => {
-      getLearningPathData.mockRejectedValue(new Error('path'));
-
-      const sendResponse = sr();
-      dashboardHandlers.getLearningPathData({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ error: 'path' });
     });
   });
 
@@ -707,11 +558,7 @@ describe('dashboardHandlers', () => {
         'getStatsData',
         'getSessionHistoryData',
         'getProductivityInsightsData',
-        'getTagMasteryData',
         'getLearningStatus',
-        'getFocusAreasData',
-        'graduateFocusAreas',
-        'getLearningPathData',
         'getLearningEfficiencyData',
         'getFocusAreaAnalytics',
         'getAvailableTagsForFocus',
