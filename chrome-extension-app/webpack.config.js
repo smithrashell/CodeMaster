@@ -94,8 +94,8 @@ module.exports = (env, argv) => {
             noErrorOnMissing: true,
           },
           {
-            from: "src/shared/constants/LeetCode_Tags_Combined.json",
-            to: "LeetCode_Tags_Combined.json",
+            from: "src/shared/constants/standard_problems_classified.json",
+            to: "standard_problems_classified.json",
             noErrorOnMissing: true,
           },
           {

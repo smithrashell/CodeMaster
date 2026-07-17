@@ -495,7 +495,7 @@ describe('buildCellProgressFromAttempts / calculateCellProgress', () => {
 
   it('starts an all-Hard cell at "hard" during replay (real pattern_stats.json data)', async () => {
     mockClassificationsById({
-      1: { cell: 'array::monotonic queue', primary_ds: 'array', primary_technique: 'monotonic queue' },
+      1: { cell: 'hash table::recursion', primary_ds: 'hash table', primary_technique: 'recursion' },
     });
     await seedStore(testDb.db, 'attempts', [
       { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
@@ -503,7 +503,7 @@ describe('buildCellProgressFromAttempts / calculateCellProgress', () => {
 
     const cellProgressByCell = await buildCellProgressFromAttempts(testDb.db);
 
-    expect(cellProgressByCell.get('array::monotonic queue').current_difficulty).toBe('hard');
+    expect(cellProgressByCell.get('hash table::recursion').current_difficulty).toBe('hard');
   });
 
   it('resolves a pending probe against the next real historical attempt in that cell', async () => {

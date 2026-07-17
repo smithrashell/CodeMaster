@@ -5,6 +5,8 @@ jest.mock('../../../db/stores/cellSelection.js', () => ({
   getNextCellOverrides: jest.fn(),
   setNextCellOverride: jest.fn(),
   clearNextCellOverride: jest.fn(),
+  PROMOTE_ACCURACY_THRESHOLD: jest.requireActual('../../../db/stores/cellSelection.js').PROMOTE_ACCURACY_THRESHOLD,
+  MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK: jest.requireActual('../../../db/stores/cellSelection.js').MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK,
 }));
 jest.mock('../../../db/stores/cell_progress.js', () => ({
   getAllCellProgress: jest.fn(),
@@ -39,6 +41,7 @@ import {
   buildCellPath,
   getCellAttemptLog,
   getNodeAttemptLog,
+  getAttemptedProblemStatus,
 } from '../cellTraversalService.js';
 
 beforeEach(() => {
@@ -103,10 +106,10 @@ describe('getCellTraversalState', () => {
   });
 
   it('flags isExhausted once every problem in the cell has been attempted', async () => {
-    // array::monotonic queue has totalProblems: 3 (real pattern_stats.json data)
-    getActiveCells.mockResolvedValue([{ cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' }]);
+    // hash table::recursion has totalProblems: 3 (real pattern_stats.json data)
+    getActiveCells.mockResolvedValue([{ cell: 'hash table::recursion', role: 'primary', activated_at: 't0' }]);
     getAllCellProgress.mockResolvedValue([
-      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3] },
+      { cell: 'hash table::recursion', attempted_problem_ids: [1, 2, 3] },
     ]);
 
     const state = await getCellTraversalState();
@@ -157,9 +160,12 @@ describe('getCellTraversalState', () => {
     const populated = state.grid.filter((c) => c.isPopulated);
     const unpopulated = state.grid.filter((c) => !c.isPopulated);
 
-    expect(populated.length).toBe(164);
-    expect(unpopulated.length).toBeGreaterThan(0);
-    expect(populated.length + unpopulated.length).toBe(14 * 26);
+    // populated = every real cell (getAllCellIds(), 203) regardless of whether either axis
+    // is "none" -- unpopulated only enumerates the real 15x28 DS x technique matrix, so the
+    // 34 real cells with a "none" side sit outside that matrix and the two counts don't sum
+    // to 15*28 anymore (unlike before this data refresh, when no populated cell had "none").
+    expect(populated.length).toBe(204);
+    expect(unpopulated.length).toBe(15 * 27 - 170); // 170 = populated cells whose ds & technique are both real nodes
 
     const activeCell = populated.find((c) => c.cell === 'array::counting');
     expect(activeCell).toMatchObject({ isActive: true, activeRole: 'primary' });
@@ -204,7 +210,7 @@ describe('getCellTraversalState', () => {
 
   it('includes the real practice-history path in the bulk payload', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
     ]);
 
     const state = await getCellTraversalState();
@@ -214,10 +220,10 @@ describe('getCellTraversalState', () => {
 });
 
 describe('nodeGates', () => {
-  it('has exactly one entry per real node (14 DS + 26 technique = 40), not per cell', async () => {
+  it('has exactly one entry per real node (15 DS + 27 technique = 42), not per cell', async () => {
     const state = await getCellTraversalState();
     expect(Object.keys(state.nodeGates)).toHaveLength(getAllNodeIds().length);
-    expect(Object.keys(state.nodeGates)).toHaveLength(40);
+    expect(Object.keys(state.nodeGates)).toHaveLength(42);
   });
 
   it('gives a never-attempted node a real, zeroed entry rather than omitting it', async () => {
@@ -278,12 +284,154 @@ describe('nodeGates', () => {
   });
 });
 
+describe('roadAhead', () => {
+  it('is "far" with no bottleneck when more than 2 gates are open', async () => {
+    const state = await getCellTraversalState();
+
+    const entry = state.roadAhead.find((r) => r.fromCell === 'array::counting');
+    expect(entry.imminence).toEqual({ level: 'far', bottleneck: null });
+    expect(entry.gaps.length).toBeGreaterThan(2);
+  });
+
+  it('is "close" and names the bottleneck gate when at most 2 gates are open', async () => {
+    getAllTagMastery.mockResolvedValue([
+      {
+        tag: 'array',
+        total_attempts: 19,
+        successful_attempts: 15,
+        attempted_problem_ids: Array.from({ length: 14 }, (_, i) => i),
+        techniques_touched: ['two pointers', 'sliding window', 'dfs', 'bfs', 'greedy', 'backtracking'], // 6, needs 7
+        mastered: false,
+      },
+      {
+        tag: 'counting',
+        total_attempts: 11,
+        successful_attempts: 9,
+        attempted_problem_ids: Array.from({ length: 8 }, (_, i) => i),
+        ds_touched: ['array', 'hash table'],
+        mastered: false,
+      },
+    ]);
+
+    const state = await getCellTraversalState();
+    const entry = state.roadAhead.find((r) => r.fromCell === 'array::counting');
+
+    expect(entry.gaps).toHaveLength(1);
+    expect(entry.gaps[0]).toMatchObject({ nodeId: 'array', gateKey: 'breadth', unit: 'tags', remaining: 1 });
+    expect(entry.imminence.level).toBe('close');
+    expect(entry.imminence.bottleneck).toMatchObject({ nodeId: 'array', gateKey: 'breadth' });
+  });
+
+  it('is "none" once every gate on both nodes is already met', async () => {
+    getAllTagMastery.mockResolvedValue([
+      {
+        tag: 'array',
+        total_attempts: 19,
+        successful_attempts: 15,
+        attempted_problem_ids: Array.from({ length: 14 }, (_, i) => i),
+        techniques_touched: ['two pointers', 'sliding window', 'dfs', 'bfs', 'greedy', 'backtracking', 'binary search'],
+        mastered: false,
+      },
+      {
+        tag: 'counting',
+        total_attempts: 11,
+        successful_attempts: 9,
+        attempted_problem_ids: Array.from({ length: 8 }, (_, i) => i),
+        ds_touched: ['array', 'hash table'],
+        mastered: false,
+      },
+    ]);
+
+    const state = await getCellTraversalState();
+    const entry = state.roadAhead.find((r) => r.fromCell === 'array::counting');
+
+    expect(entry.gaps).toEqual([]);
+    expect(entry.imminence).toEqual({ level: 'none', bottleneck: null });
+  });
+
+  it('mirrors upNextCandidates for the immediate next move, and offers a further-out preview that excludes the current/next/alt cells', async () => {
+    const state = await getCellTraversalState();
+    const entry = state.roadAhead.find((r) => r.fromCell === 'array::counting');
+    const candidateGroup = state.upNextCandidates.find((g) => g.fromCell === 'array::counting');
+
+    expect(entry.next.top).toBe(candidateGroup.candidates[0].cell);
+    expect(entry.next.alt).toBe(candidateGroup.candidates[1]?.cell ?? null);
+    expect(entry.furtherOut.length).toBeLessThanOrEqual(2);
+    const furtherOutCells = entry.furtherOut.map((f) => f.cell);
+    expect(furtherOutCells).not.toContain('array::counting');
+    expect(furtherOutCells).not.toContain(entry.next.top);
+  });
+
+  it('has one entry per active cell, keyed by fromCell', async () => {
+    getActiveCells.mockResolvedValue([
+      { cell: 'array::counting', role: 'primary', activated_at: 't0' },
+      { cell: 'array::backtracking', role: 'secondary', activated_at: 't1' },
+    ]);
+
+    const state = await getCellTraversalState();
+
+    expect(state.roadAhead.map((r) => r.fromCell).sort()).toEqual(['array::backtracking', 'array::counting'].sort());
+  });
+});
+
+describe('projectedSecondary', () => {
+  it('is null when 2 cells are already active -- nothing to project, it is real', async () => {
+    getActiveCells.mockResolvedValue([
+      { cell: 'array::counting', role: 'primary', activated_at: 't0' },
+      { cell: 'array::backtracking', role: 'secondary', activated_at: 't1' },
+    ]);
+
+    const state = await getCellTraversalState();
+
+    expect(state.projectedSecondary).toBeNull();
+  });
+
+  it('projects the same top-ranked adjacent cell advanceActiveCells would actually pick, with real attempts/accuracy numbers', async () => {
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::counting', total_attempts: 2, recent_results: [true, false] },
+    ]);
+
+    const state = await getCellTraversalState();
+
+    expect(state.projectedSecondary.fromCell).toBe('array::counting');
+    expect(state.projectedSecondary.projectedCell).toBeTruthy();
+    expect(state.projectedSecondary.attempts).toBe(2);
+    expect(state.projectedSecondary.accuracy).toBe(0.5);
+    expect(state.projectedSecondary.attemptsNeeded).toBe(1); // needs 3 total, has 2
+    expect(state.projectedSecondary.accuracyMet).toBe(false); // below 0.70 anyway
+    expect(state.projectedSecondary.readyToPromote).toBe(false);
+  });
+
+  it('is ready to promote once both the attempt floor and accuracy threshold are actually met', async () => {
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::counting', total_attempts: 4, recent_results: [true, true, true, false] },
+    ]);
+
+    const state = await getCellTraversalState();
+
+    expect(state.projectedSecondary.attempts).toBe(4);
+    expect(state.projectedSecondary.accuracy).toBeCloseTo(0.75);
+    expect(state.projectedSecondary.attemptsNeeded).toBe(0);
+    expect(state.projectedSecondary.accuracyMet).toBe(true);
+    expect(state.projectedSecondary.readyToPromote).toBe(true);
+  });
+
+  it('treats a never-attempted active cell as 0 attempts / 0 accuracy rather than throwing', async () => {
+    const state = await getCellTraversalState();
+
+    expect(state.projectedSecondary.attempts).toBe(0);
+    expect(state.projectedSecondary.accuracy).toBe(0);
+    expect(state.projectedSecondary.attemptsNeeded).toBe(3);
+    expect(state.projectedSecondary.readyToPromote).toBe(false);
+  });
+});
+
 describe('buildCellPath', () => {
-  // Real problems: id 41 = "First Missing Positive" (array::counting), id 11 = "Container With Most Water" (array::two pointers).
+  // Real problems: id 242 = "Valid Anagram" (array::counting), id 11 = "Container With Most Water" (array::two pointers).
   it('returns cells in chronological first-attempt order', async () => {
     getAllAttempts.mockResolvedValue([
       { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
-      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
     ]);
 
     const path = await buildCellPath();
@@ -296,8 +444,8 @@ describe('buildCellPath', () => {
 
   it('lists a cell only once, at its first attempt, even with many later attempts', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
-      { leetcode_id: 41, success: true, attempt_date: '2026-01-05T00:00:00.000Z' },
+      { leetcode_id: 242, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: true, attempt_date: '2026-01-05T00:00:00.000Z' },
     ]);
 
     const path = await buildCellPath();
@@ -307,7 +455,7 @@ describe('buildCellPath', () => {
 
   it('excludes attempts with no attempt_date or no creditable classification', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: true, attempt_date: null },
+      { leetcode_id: 242, success: true, attempt_date: null },
       { leetcode_id: 999999, success: true, attempt_date: '2026-01-01T00:00:00.000Z' }, // unknown problem
     ]);
 
@@ -325,25 +473,25 @@ describe('buildCellPath', () => {
 describe('getCellAttemptLog', () => {
   it('lists every attempt in the given cell, most recent first -- not deduped to unique problems', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
       { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' }, // different cell
-      { leetcode_id: 41, success: true, attempt_date: '2026-01-03T00:00:00.000Z' },
+      { leetcode_id: 242, success: true, attempt_date: '2026-01-03T00:00:00.000Z' },
     ]);
 
     const log = await getCellAttemptLog('array::counting');
 
     expect(log).toEqual([
       {
-        id: 41,
-        title: 'First Missing Positive',
-        difficulty: 'Hard',
+        id: 242,
+        title: 'Valid Anagram',
+        difficulty: 'Easy',
         success: true,
         attemptDate: '2026-01-03T00:00:00.000Z',
       },
       {
-        id: 41,
-        title: 'First Missing Positive',
-        difficulty: 'Hard',
+        id: 242,
+        title: 'Valid Anagram',
+        difficulty: 'Easy',
         success: false,
         attemptDate: '2026-01-01T00:00:00.000Z',
       },
@@ -357,34 +505,97 @@ describe('getCellAttemptLog', () => {
 });
 
 describe('getNodeAttemptLog', () => {
-  // Real problems: id 41 = "First Missing Positive" (array::counting), id 11 = "Container With Most Water" (array::two pointers).
+  // Real problems: id 242 = "Valid Anagram" (array::counting), id 11 = "Container With Most Water" (array::two pointers).
   it('aggregates a DS node across every cell on that axis, not just one cell', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
       { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
     ]);
 
     const log = await getNodeAttemptLog('array', 'ds');
 
-    expect(log.map((entry) => entry.id)).toEqual([11, 41]);
+    expect(log.map((entry) => entry.id)).toEqual([11, 242]);
   });
 
   it('scopes a technique node to only its own cells, not sibling techniques on the same DS', async () => {
     getAllAttempts.mockResolvedValue([
-      { leetcode_id: 41, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 242, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
       { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
     ]);
 
     const countingLog = await getNodeAttemptLog('counting', 'technique');
-    expect(countingLog.map((entry) => entry.id)).toEqual([41]);
+    expect(countingLog.map((entry) => entry.id)).toEqual([242]);
 
     const twoPointersLog = await getNodeAttemptLog('two pointers', 'technique');
     expect(twoPointersLog.map((entry) => entry.id)).toEqual([11]);
   });
 
   it('returns an empty list for a node with no attempts', async () => {
-    getAllAttempts.mockResolvedValue([{ leetcode_id: 41, success: true, attempt_date: '2026-01-01T00:00:00.000Z' }]);
+    getAllAttempts.mockResolvedValue([{ leetcode_id: 242, success: true, attempt_date: '2026-01-01T00:00:00.000Z' }]);
     expect(await getNodeAttemptLog('trie', 'ds')).toEqual([]);
+  });
+
+  it('annotates each entry with pairedWith -- "none" for a direct-use problem on a queried DS axis', async () => {
+    // Real problem: leetcode_id 1 = "Two Sum" (hash table::none, a direct-use cell).
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    const log = await getNodeAttemptLog('hash table', 'ds');
+    expect(log).toEqual([expect.objectContaining({ id: 1, pairedWith: 'none' })]);
+  });
+
+  it('annotates each entry with pairedWith -- "none" for a direct-use problem on a queried technique axis', async () => {
+    // Real problem: leetcode_id 9 = "Palindrome Number" (none::math, a direct-use cell).
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 9, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    const log = await getNodeAttemptLog('math', 'technique');
+    expect(log).toEqual([expect.objectContaining({ id: 9, pairedWith: 'none' })]);
+  });
+
+  it('annotates a paired (non-direct) entry with the real counterpart node, not "none"', async () => {
+    // Real problem: leetcode_id 11 = "Container With Most Water" (array::two pointers).
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 11, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
+    ]);
+
+    const log = await getNodeAttemptLog('array', 'ds');
+    expect(log).toEqual([expect.objectContaining({ id: 11, pairedWith: 'two pointers' })]);
+  });
+});
+
+describe('getAttemptedProblemStatus', () => {
+  it('marks a problem solved when at least one attempt succeeded, even if others failed', async () => {
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 1, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+      { leetcode_id: 1, success: true, attempt_date: '2026-01-02T00:00:00.000Z' },
+    ]);
+
+    expect(await getAttemptedProblemStatus()).toEqual({ '1': true });
+  });
+
+  it('marks a problem attempted-but-not-solved when every attempt failed', async () => {
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 1, success: false, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    expect(await getAttemptedProblemStatus()).toEqual({ '1': false });
+  });
+
+  it('omits problems with no attempts entirely -- no key at all, not false', async () => {
+    getAllAttempts.mockResolvedValue([]);
+
+    expect(await getAttemptedProblemStatus()).toEqual({});
+  });
+
+  it('falls back to problem_id when leetcode_id is absent', async () => {
+    getAllAttempts.mockResolvedValue([
+      { problem_id: 'uuid-abc', success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    expect(await getAttemptedProblemStatus()).toEqual({ 'uuid-abc': true });
   });
 });
 
@@ -412,11 +623,12 @@ describe('setNextCellOverride', () => {
 });
 
 describe('CellTraversalService export shape', () => {
-  it('exposes getCellTraversalState, setNextCellOverride, clearNextCellOverride, getCellAttemptLog, and getNodeAttemptLog', () => {
+  it('exposes getCellTraversalState, setNextCellOverride, clearNextCellOverride, getCellAttemptLog, getNodeAttemptLog, and getAttemptedProblemStatus', () => {
     expect(typeof CellTraversalService.getCellTraversalState).toBe('function');
     expect(typeof CellTraversalService.setNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.clearNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.getCellAttemptLog).toBe('function');
     expect(typeof CellTraversalService.getNodeAttemptLog).toBe('function');
+    expect(typeof CellTraversalService.getAttemptedProblemStatus).toBe('function');
   });
 });

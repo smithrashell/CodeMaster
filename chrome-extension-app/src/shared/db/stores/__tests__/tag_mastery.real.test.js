@@ -27,6 +27,7 @@ jest.mock('../../index.js', () => ({
 // reading problem.tags directly.
 jest.mock('../../../constants/masteryNodes.js', () => ({
   getProblemClassification: jest.fn(),
+  getProblemChain: jest.fn(),
   isCreditable: jest.fn((cls) => !!cls && cls.cell_status !== 'fallback'),
   getNodeConfig: jest.fn(),
   getAllNodeIds: jest.fn(() => ['array', 'graph', 'two pointers', 'depth-first search']),
@@ -43,7 +44,7 @@ jest.mock('../../../services/storage/storageService.js', () => ({
 }));
 
 import { dbHelper } from '../../index.js';
-import { getProblemClassification, getNodeConfig } from '../../../constants/masteryNodes.js';
+import { getProblemClassification, getProblemChain, getNodeConfig } from '../../../constants/masteryNodes.js';
 import { StorageService } from '../../../services/storage/storageService.js';
 import {
   createTestDb,
@@ -108,6 +109,13 @@ function makeClassification(overrides = {}) {
   };
 }
 
+function makeChain(overrides = {}) {
+  return {
+    ds: overrides.ds ?? ['array'],
+    techniques: overrides.techniques ?? ['two pointers'],
+  };
+}
+
 function makeNodeConfig(overrides = {}) {
   return {
     masteryThreshold: 0.80,
@@ -125,6 +133,7 @@ function makeNodeConfig(overrides = {}) {
 describe('updateTagMasteryForAttempt', () => {
   beforeEach(() => {
     getProblemClassification.mockReturnValue(makeClassification());
+    getProblemChain.mockReturnValue(makeChain());
     getNodeConfig.mockReturnValue(makeNodeConfig());
   });
 
@@ -241,11 +250,13 @@ describe('updateTagMasteryForAttempt', () => {
     getProblemClassification.mockReturnValueOnce(
       makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
     );
+    getProblemChain.mockReturnValueOnce(makeChain({ ds: ['array'], techniques: ['two pointers'] }));
     await updateTagMasteryForAttempt({ title: 'P1', leetcode_id: 1 }, { success: true });
 
     getProblemClassification.mockReturnValueOnce(
       makeClassification({ primary_ds: 'graph', primary_technique: 'depth-first search' })
     );
+    getProblemChain.mockReturnValueOnce(makeChain({ ds: ['graph'], techniques: ['depth-first search'] }));
     await updateTagMasteryForAttempt({ title: 'P2', leetcode_id: 2 }, { success: false });
 
     const records = await readAll(testDb.db, 'tag_mastery');
@@ -260,18 +271,18 @@ describe('updateTagMasteryForAttempt', () => {
   });
 
   it('initializes a Hard-only cell at "hard", not the naive "easy" default (real pattern_stats.json data)', async () => {
-    // array::monotonic queue is genuinely {easy:0, medium:0, hard:3} in the
+    // hash table::recursion is genuinely {easy:0, medium:0, hard:3} in the
     // real bundled taxonomy — this is the exact scenario the cellStats.js
     // wiring exists to get right (see cell_progress.js's initializeCellProgress).
     getProblemClassification.mockReturnValue(
-      makeClassification({ primary_ds: 'array', primary_technique: 'monotonic queue' })
+      makeClassification({ primary_ds: 'hash table', primary_technique: 'recursion' })
     );
-    
+    getProblemChain.mockReturnValue(makeChain({ ds: ['hash table'], techniques: ['recursion'] }));
 
-    await updateTagMasteryForAttempt({ title: 'Sliding Window Maximum', leetcode_id: 239 }, { success: true });
+    await updateTagMasteryForAttempt({ title: 'Count Complete Tree Nodes', leetcode_id: 222 }, { success: true });
 
     const cellRecords = await readAll(testDb.db, 'cell_progress');
-    const cellRecord = cellRecords.find(c => c.cell === 'array::monotonic queue');
+    const cellRecord = cellRecords.find(c => c.cell === 'hash table::recursion');
     expect(cellRecord.current_difficulty).toBe('hard');
   });
 
@@ -558,11 +569,93 @@ describe('updateTagMasteryForAttempt', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Chain-aware crediting: multi-technique/multi-ds chains and direct (::none) cells
+// ---------------------------------------------------------------------------
+describe('updateTagMasteryForAttempt -- chain-aware crediting', () => {
+  beforeEach(() => {
+    getNodeConfig.mockReturnValue(makeNodeConfig());
+  });
+
+  it('credits every technique in a multi-technique chain, not just the first', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    getProblemChain.mockReturnValue(makeChain({ ds: ['array'], techniques: ['two pointers', 'depth-first search'] }));
+
+    await updateTagMasteryForAttempt({ title: 'Chain Problem', leetcode_id: 1 }, { success: true });
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records).toHaveLength(3);
+    const arrayRec = records.find(r => r.tag === 'array');
+    expect(arrayRec.total_attempts).toBe(1);
+    expect(arrayRec.techniques_touched.sort()).toEqual(['depth-first search', 'two pointers']);
+    const twoPointersRec = records.find(r => r.tag === 'two pointers');
+    expect(twoPointersRec.total_attempts).toBe(1);
+    expect(twoPointersRec.ds_touched).toEqual(['array']);
+    const dfsRec = records.find(r => r.tag === 'depth-first search');
+    expect(dfsRec.total_attempts).toBe(1);
+    expect(dfsRec.ds_touched).toEqual(['array']);
+
+    // cell_progress stays keyed on the single primary cell -- no fan-out there
+    const cellRecords = await readAll(testDb.db, 'cell_progress');
+    expect(cellRecords).toHaveLength(1);
+    expect(cellRecords[0].cell).toBe('array::two pointers');
+  });
+
+  it('credits every ds in a multi-ds chain', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
+    );
+    getProblemChain.mockReturnValue(makeChain({ ds: ['array', 'graph'], techniques: ['two pointers'] }));
+
+    await updateTagMasteryForAttempt({ title: 'Multi-DS Problem', leetcode_id: 1 }, { success: true });
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records).toHaveLength(3);
+    const twoPointersRec = records.find(r => r.tag === 'two pointers');
+    expect(twoPointersRec.ds_touched.sort()).toEqual(['array', 'graph']);
+    expect(records.find(r => r.tag === 'array').total_attempts).toBe(1);
+    expect(records.find(r => r.tag === 'graph').total_attempts).toBe(1);
+  });
+
+  it('credits only the ds side for a direct (ds::none) cell -- no fake "none" node, breadth stays empty', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'array', primary_technique: 'none', cell: 'array::none', cell_status: 'direct' })
+    );
+    getProblemChain.mockReturnValue(makeChain({ ds: ['array'], techniques: [] }));
+
+    await updateTagMasteryForAttempt({ title: 'Direct Problem', leetcode_id: 1 }, { success: true });
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records).toHaveLength(1);
+    const arrayRec = records.find(r => r.tag === 'array');
+    expect(arrayRec.total_attempts).toBe(1);
+    expect(arrayRec.techniques_touched).toEqual([]);
+  });
+
+  it('credits only the technique side for a direct (none::technique) cell', async () => {
+    getProblemClassification.mockReturnValue(
+      makeClassification({ primary_ds: 'none', primary_technique: 'two pointers', cell: 'none::two pointers', cell_status: 'direct' })
+    );
+    getProblemChain.mockReturnValue(makeChain({ ds: [], techniques: ['two pointers'] }));
+
+    await updateTagMasteryForAttempt({ title: 'Direct Technique Problem', leetcode_id: 1 }, { success: true });
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records).toHaveLength(1);
+    const techRec = records.find(r => r.tag === 'two pointers');
+    expect(techRec.total_attempts).toBe(1);
+    expect(techRec.ds_touched).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Windowed mastery (recent_results ring buffer)
 // ---------------------------------------------------------------------------
 describe('windowed mastery', () => {
   beforeEach(() => {
     getProblemClassification.mockReturnValue(makeClassification());
+    getProblemChain.mockReturnValue(makeChain());
     getNodeConfig.mockReturnValue(makeNodeConfig({ breadthGate: { minRequired: 1 } }));
   });
 
@@ -752,6 +845,9 @@ describe('calculateTagMastery', () => {
     getProblemClassification.mockImplementation((p) =>
       p.leetcode_id === 1 ? makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' }) : null
     );
+    getProblemChain.mockImplementation((p) =>
+      p.leetcode_id === 1 ? makeChain({ ds: ['array'], techniques: ['two pointers'] }) : null
+    );
     await seedStore(testDb.db, 'attempts', [
       makeAttempt({ leetcode_id: 1, success: true }),
       makeAttempt({ leetcode_id: 1, success: false }),
@@ -776,6 +872,28 @@ describe('calculateTagMastery', () => {
     expect(graphRec.total_attempts).toBe(0);
     expect(graphRec.mastered).toBe(false);
     expect(graphRec.decay_score).toBe(1);
+  });
+
+  it('recompute path (buildNodeStatsFromAttempts) also credits every technique in a chain, not just the first', async () => {
+    getProblemClassification.mockImplementation((p) =>
+      p.leetcode_id === 1 ? makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' }) : null
+    );
+    getProblemChain.mockImplementation((p) =>
+      p.leetcode_id === 1 ? makeChain({ ds: ['array'], techniques: ['two pointers', 'depth-first search'] }) : null
+    );
+    await seedStore(testDb.db, 'attempts', [
+      makeAttempt({ leetcode_id: 1, success: true }),
+    ]);
+
+    await calculateTagMastery();
+
+    const records = await readAll(testDb.db, 'tag_mastery');
+    expect(records).toHaveLength(4);
+    expect(records.find(r => r.tag === 'array').total_attempts).toBe(1);
+    expect(records.find(r => r.tag === 'array').techniques_touched.sort()).toEqual(['depth-first search', 'two pointers']);
+    const dfsRec = records.find(r => r.tag === 'depth-first search');
+    expect(dfsRec.total_attempts).toBe(1);
+    expect(dfsRec.ds_touched).toEqual(['array']);
   });
 
   it('skips attempts that resolve to no classification or a fallback cell', async () => {
@@ -814,6 +932,7 @@ describe('calculateTagMastery', () => {
     getProblemClassification.mockReturnValue(
       makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
     );
+    getProblemChain.mockReturnValue(makeChain({ ds: ['array'], techniques: ['two pointers'] }));
     getNodeConfig.mockReturnValue(
       makeNodeConfig({ masteryThreshold: 0.80, minAttemptsRequired: 1, minUniqueRequired: 1, breadthGate: { minRequired: 1 } })
     );
@@ -835,6 +954,7 @@ describe('calculateTagMastery', () => {
     getProblemClassification.mockReturnValue(
       makeClassification({ primary_ds: 'array', primary_technique: 'two pointers' })
     );
+    getProblemChain.mockReturnValue(makeChain({ ds: ['array'], techniques: ['two pointers'] }));
     getNodeConfig.mockReturnValue(
       makeNodeConfig({ masteryThreshold: 0.80, minAttemptsRequired: 1, minUniqueRequired: 1, breadthGate: { minRequired: 1 } })
     );

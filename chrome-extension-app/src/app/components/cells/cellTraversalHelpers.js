@@ -3,9 +3,10 @@ import { ChromeAPIErrorHandler } from "../../../shared/services/chrome/chromeAPI
 import logger from "../../../shared/utils/logging/logger.js";
 // Note: Using Chrome messaging for all service calls to comply with extension architecture
 
-/** Capitalizes and de-slugifies a DS/technique node id for display, e.g. "two pointers" -> "Two Pointers". */
+/** Capitalizes and de-slugifies a DS/technique node id for display, e.g. "two pointers" -> "Two Pointers". "none" (the direct-cell sentinel, e.g. a problem solved by a DS's native operation with no technique layered on) reads as "Direct" rather than the literal string. */
 export function formatNodeName(name) {
   if (!name) return "";
+  if (name === "none") return "Direct";
   return name
     .split(/[-_ ]/)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))

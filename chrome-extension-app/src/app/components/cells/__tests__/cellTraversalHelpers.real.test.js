@@ -45,6 +45,10 @@ describe('formatNodeName', () => {
     expect(formatNodeName(null)).toBe('');
     expect(formatNodeName(undefined)).toBe('');
   });
+
+  it('renders the direct-cell sentinel "none" as "Direct"', () => {
+    expect(formatNodeName('none')).toBe('Direct');
+  });
 });
 
 describe('useCellTraversalState', () => {

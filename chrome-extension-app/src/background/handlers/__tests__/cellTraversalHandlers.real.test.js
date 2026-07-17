@@ -12,6 +12,7 @@ jest.mock('../../../shared/services/cells/cellTraversalService.js', () => ({
     clearNextCellOverride: jest.fn(),
     getCellAttemptLog: jest.fn(),
     getNodeAttemptLog: jest.fn(),
+    getAttemptedProblemStatus: jest.fn(),
   },
 }));
 
@@ -147,6 +148,32 @@ describe('getNodeAttemptLog', () => {
     const { sendResponse, finishRequest } = makeCallbacks();
 
     cellTraversalHandlers.getNodeAttemptLog({ nodeId: 'array', nodeType: 'ds' }, {}, sendResponse, finishRequest);
+    await Promise.resolve().then().then();
+
+    expect(sendResponse).toHaveBeenCalledWith({ error: 'boom' });
+    expect(finishRequest).toHaveBeenCalled();
+  });
+});
+
+describe('getAttemptedProblemStatus', () => {
+  it('sends the resolved status map wrapped in result, then finishes the request', async () => {
+    const status = { '1': true, '2': false };
+    CellTraversalService.getAttemptedProblemStatus.mockResolvedValue(status);
+    const { sendResponse, finishRequest } = makeCallbacks();
+
+    const returnedTrue = cellTraversalHandlers.getAttemptedProblemStatus({}, {}, sendResponse, finishRequest);
+    expect(returnedTrue).toBe(true);
+    await Promise.resolve().then().then();
+
+    expect(sendResponse).toHaveBeenCalledWith({ result: status });
+    expect(finishRequest).toHaveBeenCalled();
+  });
+
+  it('sends an error message on failure', async () => {
+    CellTraversalService.getAttemptedProblemStatus.mockRejectedValue(new Error('boom'));
+    const { sendResponse, finishRequest } = makeCallbacks();
+
+    cellTraversalHandlers.getAttemptedProblemStatus({}, {}, sendResponse, finishRequest);
     await Promise.resolve().then().then();
 
     expect(sendResponse).toHaveBeenCalledWith({ error: 'boom' });

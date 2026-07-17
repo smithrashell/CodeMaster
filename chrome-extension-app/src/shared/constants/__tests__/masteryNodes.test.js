@@ -1,6 +1,8 @@
 import {
   getProblemClassification,
   getProblemMetadata,
+  getProblemChain,
+  getCompoundProblems,
   isCreditable,
   getNodeConfig,
   isDsNode,
@@ -17,20 +19,20 @@ describe("masteryNodes", () => {
       const cls = getProblemClassification({ leetcode_id: 1 });
       expect(cls).toEqual({
         primary_ds: "hash table",
-        primary_technique: "counting",
-        cell: "hash table::counting",
-        cell_status: "confirmed"
+        primary_technique: "none",
+        cell: "hash table::none",
+        cell_status: "direct"
       });
     });
 
     it("resolves by id when leetcode_id absent", () => {
       const cls = getProblemClassification({ id: 1 });
-      expect(cls?.cell).toBe("hash table::counting");
+      expect(cls?.cell).toBe("hash table::none");
     });
 
     it("resolves by problem_id as last numeric fallback", () => {
       const cls = getProblemClassification({ problem_id: 1 });
-      expect(cls?.cell).toBe("hash table::counting");
+      expect(cls?.cell).toBe("hash table::none");
     });
 
     it("resolves by slug when no numeric id matches", () => {
@@ -40,7 +42,7 @@ describe("masteryNodes", () => {
 
     it("prefers leetcode_id over a conflicting slug", () => {
       const cls = getProblemClassification({ leetcode_id: 1, slug: "add-two-numbers" });
-      expect(cls?.cell).toBe("hash table::counting");
+      expect(cls?.cell).toBe("hash table::none");
     });
 
     it("returns null for unknown problems and null input", () => {
@@ -68,6 +70,53 @@ describe("masteryNodes", () => {
     });
   });
 
+  describe("getProblemChain", () => {
+    it("returns the direct-cell ds-only chain for Two Sum (hash table::none)", () => {
+      const chain = getProblemChain({ leetcode_id: 1 });
+      expect(chain).toEqual({ ds: ["hash table"], techniques: [] });
+    });
+
+    it("returns the full multi-technique chain for Add Two Numbers", () => {
+      const chain = getProblemChain({ leetcode_id: 2 });
+      expect(chain).toEqual({ ds: ["linked list"], techniques: ["simulation", "math"] });
+    });
+
+    it("returns null for unknown problems and null input", () => {
+      expect(getProblemChain({ leetcode_id: 999999 })).toBeNull();
+      expect(getProblemChain(null)).toBeNull();
+    });
+
+    it("filters out unregistered technique vocabulary (e.g. 'offline processing') while keeping registered ones", () => {
+      const chain = getProblemChain({ slug: "checking-existence-of-edge-length-limited-paths" });
+      expect(chain.techniques).toEqual(["sorting", "two pointers"]);
+      expect(chain.techniques).not.toContain("offline processing");
+    });
+  });
+
+  describe("getCompoundProblems", () => {
+    it("returns a non-empty list of chain problems", () => {
+      const compound = getCompoundProblems();
+      expect(compound.length).toBeGreaterThan(0);
+    });
+
+    it("includes Add Two Numbers with its full ordered technique chain", () => {
+      const compound = getCompoundProblems();
+      const entry = compound.find((p) => p.id === 2);
+      expect(entry).toMatchObject({ title: "Add Two Numbers", ds: ["linked list"], techniques: ["simulation", "math"] });
+    });
+
+    it("every entry actually chains more than one ds or more than one technique", () => {
+      const compound = getCompoundProblems();
+      for (const p of compound) {
+        expect(p.ds.length > 1 || p.techniques.length > 1).toBe(true);
+      }
+    });
+
+    it("is cached -- repeated calls return the same array reference", () => {
+      expect(getCompoundProblems()).toBe(getCompoundProblems());
+    });
+  });
+
   describe("isCreditable", () => {
     it("accepts confirmed and novel cells", () => {
       expect(isCreditable({ cell_status: "confirmed" })).toBe(true);
@@ -85,10 +134,10 @@ describe("masteryNodes", () => {
       const config = getNodeConfig("array");
       expect(config.node_type).toBe("ds");
       expect(config.masteryThreshold).toBe(0.75);
-      expect(config.minAttemptsRequired).toBe(19);
-      expect(config.minUniqueRequired).toBe(14);
+      expect(config.minAttemptsRequired).toBe(18);
+      expect(config.minUniqueRequired).toBe(13);
       expect(config.breadthGate.type).toBe("distinctTechniques");
-      expect(config.breadthGate.minRequired).toBe(6);
+      expect(config.breadthGate.minRequired).toBe(7);
     });
 
     it("returns full config for a technique node", () => {
@@ -96,10 +145,6 @@ describe("masteryNodes", () => {
       expect(config.node_type).toBe("technique");
       expect(config.breadthGate.type).toBe("distinctDs");
       expect(config.breadthGate.minRequired).toBe(2);
-    });
-
-    it("monotonic queue breadth gate relaxes to 1 (single-DS technique)", () => {
-      expect(getNodeConfig("monotonic queue").breadthGate.minRequired).toBe(1);
     });
 
     it("returns null for non-node tags", () => {
@@ -116,36 +161,29 @@ describe("masteryNodes", () => {
   });
 
   describe("node universe", () => {
-    it("has 14 DS + 26 technique = 40 nodes", () => {
-      expect(getDsNodeIds()).toHaveLength(14);
-      expect(getTechniqueNodeIds()).toHaveLength(26);
-      expect(getAllNodeIds()).toHaveLength(40);
+    it("has 15 DS + 27 technique = 42 nodes", () => {
+      expect(getDsNodeIds()).toHaveLength(15);
+      expect(getTechniqueNodeIds()).toHaveLength(27);
+      expect(getAllNodeIds()).toHaveLength(42);
     });
 
-    it("every problem's primary_ds and primary_technique are valid nodes", () => {
-      const nodeIds = new Set(getAllNodeIds());
+    it("every problem's primary_ds and primary_technique are valid nodes or 'none'", () => {
       const dsIds = new Set(getDsNodeIds());
       const techIds = new Set(getTechniqueNodeIds());
       // Sample across the id range rather than all 2,986 for speed
       for (const id of [1, 100, 500, 1000, 2000, 3000]) {
         const cls = getProblemClassification({ leetcode_id: id });
         if (!cls) continue;
-        expect(nodeIds.has(cls.primary_ds)).toBe(true);
-        expect(dsIds.has(cls.primary_ds)).toBe(true);
-        expect(techIds.has(cls.primary_technique)).toBe(true);
+        expect(cls.primary_ds === "none" || dsIds.has(cls.primary_ds)).toBe(true);
+        expect(cls.primary_technique === "none" || techIds.has(cls.primary_technique)).toBe(true);
       }
     });
   });
 
   describe("getUnclassifiedProblemIds", () => {
-    it("returns exactly the 38 fallback problems", () => {
+    it("returns no fallback problems (ground-truth pass classified everything)", () => {
       const ids = getUnclassifiedProblemIds();
-      expect(ids).toHaveLength(38);
-      ids.forEach((id) => {
-        const cls = getProblemClassification({ leetcode_id: id });
-        expect(cls.cell_status).toBe("fallback");
-        expect(isCreditable(cls)).toBe(false);
-      });
+      expect(ids).toHaveLength(0);
     });
   });
 });

@@ -45,4 +45,12 @@ export const cellTraversalHandlers = {
       .finally(finishRequest);
     return true;
   },
+
+  getAttemptedProblemStatus: (_request, _dependencies, sendResponse, finishRequest) => {
+    CellTraversalService.getAttemptedProblemStatus()
+      .then((result) => sendResponse({ result }))
+      .catch((error) => sendResponse({ error: error.message }))
+      .finally(finishRequest);
+    return true;
+  },
 };

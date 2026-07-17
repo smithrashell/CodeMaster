@@ -1,15 +1,21 @@
 import React, { useState } from "react";
-import { Container, Grid, Card, Title, Text, Group, Button, Tabs, TextInput, SimpleGrid } from "@mantine/core";
+import { Container, Grid, Card, Title, Text, Group, Button, Tabs, TextInput, Stack, Chip } from "@mantine/core";
 import { IconRefresh, IconSearch } from "@tabler/icons-react";
-import { getDsNodeIds, getTechniqueNodeIds } from "../../../shared/constants/masteryNodes.js";
+import { getDsNodeIds, getTechniqueNodeIds, getCompoundProblems } from "../../../shared/constants/masteryNodes.js";
 import {
   useCellTraversalState,
   useCellTraversalLifecycle,
   loadCellTraversalState,
   formatNodeName,
 } from "../../components/cells/cellTraversalHelpers.js";
-import { NodeGatesPanel } from "../../components/cells/NodeGatesPanel.jsx";
-import { computeNodeMasteryKpis, sortNodeIdsUnmasteredFirst } from "../../components/cells/nodeMasteryStats.js";
+import { NodeMasteryRow } from "../../components/cells/NodeMasteryRow.jsx";
+import { CompoundProblemsList } from "../../components/cells/CompoundProblemsList.jsx";
+import {
+  computeNodeMasteryKpis,
+  sortNodeIdsUnmasteredFirst,
+  computeNodeFilterCounts,
+  filterNodeIdsByBucket,
+} from "../../components/cells/nodeMasteryStats.js";
 
 function Section({ title, children, style }) {
   return (
@@ -35,22 +41,50 @@ function Kpis({ items }) {
   );
 }
 
-function NodeGrid({ nodeIds, nodeGates, search }) {
-  const filtered = nodeIds.filter((id) => formatNodeName(id).toLowerCase().includes(search.toLowerCase()));
-  const sorted = sortNodeIdsUnmasteredFirst(filtered, nodeGates);
+const FILTER_CHIPS = [
+  { value: "all", label: "All" },
+  { value: "closeToMastery", label: "Close to mastery" },
+  { value: "inProgress", label: "In progress" },
+  { value: "notStarted", label: "Not started" },
+  { value: "mastered", label: "Mastered" },
+];
+
+/** Same counts computeNodeFilterCounts produces, so a chip's number can never drift from what selecting it actually shows. */
+function NodeFilterChips({ nodeIds, nodeGates, value, onChange }) {
+  const counts = computeNodeFilterCounts(nodeIds, nodeGates);
+  return (
+    <Group gap="xs" mb="sm">
+      {FILTER_CHIPS.map((f) => (
+        <Chip key={f.value} checked={value === f.value} onChange={() => onChange(f.value)} size="xs" variant="light">
+          {f.label} <Text component="span" size="xs" c="dimmed">{counts[f.value]}</Text>
+        </Chip>
+      ))}
+    </Group>
+  );
+}
+
+function NodeList({ nodeIds, nodeType, nodeGates, search, filter, expanded, onToggle }) {
+  const searched = nodeIds.filter((id) => formatNodeName(id).toLowerCase().includes(search.toLowerCase()));
+  const bucketed = filterNodeIdsByBucket(searched, nodeGates, filter);
+  const sorted = sortNodeIdsUnmasteredFirst(bucketed, nodeGates);
 
   if (sorted.length === 0) {
-    return <Text size="sm" c="dimmed" ta="center" py="xl">No nodes match &quot;{search}&quot;</Text>;
+    return <Text size="sm" c="dimmed" ta="center" py="xl">No nodes match this search/filter.</Text>;
   }
 
   return (
-    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+    <Stack gap="xs">
       {sorted.map((id) => (
-        <Card key={id} withBorder p="sm" style={{ background: "var(--cm-card-bg)" }}>
-          <NodeGatesPanel label={id} nodeGate={nodeGates?.[id]} />
-        </Card>
+        <NodeMasteryRow
+          key={id}
+          nodeId={id}
+          nodeType={nodeType}
+          nodeGate={nodeGates?.[id]}
+          isExpanded={expanded.has(id)}
+          onToggle={() => onToggle(id)}
+        />
       ))}
-    </SimpleGrid>
+    </Stack>
   );
 }
 
@@ -60,7 +94,18 @@ export function TagMastery() {
   const { traversalState, loading, error } = cellState;
 
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [expanded, setExpanded] = useState(() => new Set());
   const [recalculating, setRecalculating] = useState(false);
+
+  const toggleExpanded = (nodeId) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  };
 
   const runRecalculate = () => {
     setRecalculating(true);
@@ -136,14 +181,37 @@ export function TagMastery() {
         <Tabs.List>
           <Tabs.Tab value="ds">Data Structures ({dsIds.length})</Tabs.Tab>
           <Tabs.Tab value="technique">Techniques ({techniqueIds.length})</Tabs.Tab>
+          <Tabs.Tab value="compound">Compound ({getCompoundProblems().length})</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="ds" pt="md">
-          <NodeGrid nodeIds={dsIds} nodeGates={nodeGates} search={search} />
+          <NodeFilterChips nodeIds={dsIds} nodeGates={nodeGates} value={filter} onChange={setFilter} />
+          <NodeList
+            nodeIds={dsIds}
+            nodeType="ds"
+            nodeGates={nodeGates}
+            search={search}
+            filter={filter}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+          />
         </Tabs.Panel>
 
         <Tabs.Panel value="technique" pt="md">
-          <NodeGrid nodeIds={techniqueIds} nodeGates={nodeGates} search={search} />
+          <NodeFilterChips nodeIds={techniqueIds} nodeGates={nodeGates} value={filter} onChange={setFilter} />
+          <NodeList
+            nodeIds={techniqueIds}
+            nodeType="technique"
+            nodeGates={nodeGates}
+            search={search}
+            filter={filter}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="compound" pt="md">
+          <CompoundProblemsList />
         </Tabs.Panel>
       </Tabs>
     </Container>

@@ -14,12 +14,17 @@ const LABEL_COLUMN_WIDTH = 160;
 const TECHNIQUE_COLUMN_WIDTH = 44;
 const GRID_GAP = 3;
 
-function buildAxes(grid) {
+// "none" (the direct-cell sentinel -- a ds::none or none::technique cell)
+// deliberately never becomes a row/column here. Direct-use problems already
+// surface through the normal row/column attempt log (a DS's primary_ds match
+// already includes its ::none problems) -- see CellAttemptLog.jsx's
+// direct-only toggle, which is where they're meant to be browsed instead.
+export function buildAxes(grid) {
   const dsSet = new Set();
   const techniqueSet = new Set();
   grid.forEach((cell) => {
-    dsSet.add(cell.primary_ds);
-    techniqueSet.add(cell.primary_technique);
+    if (cell.primary_ds !== "none") dsSet.add(cell.primary_ds);
+    if (cell.primary_technique !== "none") techniqueSet.add(cell.primary_technique);
   });
   return {
     dsList: Array.from(dsSet).sort(),

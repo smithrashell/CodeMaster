@@ -123,15 +123,15 @@ describe('getActiveCells / initializeActiveCells / setActiveCells', () => {
   });
 
   it('initializeActiveCells moves off a resumed cell that is already exhausted or topped out', async () => {
-    // array::monotonic queue has totalProblems: 3 (real pattern_stats.json data)
+    // hash table::recursion has totalProblems: 3 (real pattern_stats.json data)
     getAllCellProgress.mockResolvedValue([
-      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], last_active_at: '2026-01-01T00:00:00.000Z' },
+      { cell: 'hash table::recursion', attempted_problem_ids: [1, 2, 3], last_active_at: '2026-01-01T00:00:00.000Z' },
     ]);
     getAllTagMastery.mockResolvedValue([]);
 
     const cells = await initializeActiveCells();
 
-    expect(cells[0].cell).not.toBe('array::monotonic queue');
+    expect(cells[0].cell).not.toBe('hash table::recursion');
     expect(cells[0].cell).not.toBe(START_CELL); // resumed via movement logic, not the hardcoded default
   });
 });
@@ -283,9 +283,9 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
   it('ranks by friction ascending then totalProblems descending', () => {
     const ranked = rankAdjacentCells('array::backtracking', () => false);
 
-    expect(ranked[0]).toMatchObject({ cell: 'array::dynamic programming', totalProblems: 279 });
-    expect(ranked[1]).toMatchObject({ cell: 'array::greedy', totalProblems: 188 });
-    expect(ranked[2]).toMatchObject({ cell: 'array::binary search', totalProblems: 142 });
+    expect(ranked[0]).toMatchObject({ cell: 'array::dynamic programming', totalProblems: 245 });
+    expect(ranked[1]).toMatchObject({ cell: 'array::sorting', totalProblems: 187 });
+    expect(ranked[2]).toMatchObject({ cell: 'array::none', totalProblems: 170 });
     // Monotonically non-increasing totalProblems (all friction 2 for this cell)
     for (let i = 1; i < ranked.length; i++) {
       expect(ranked[i - 1].totalProblems).toBeGreaterThanOrEqual(ranked[i].totalProblems);
@@ -293,14 +293,14 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
   });
 
   it('deprioritizes an already-mastered candidate when friction and totalProblems tie', () => {
-    // array::intervals and array::union find both have totalProblems=10 under array::backtracking
-    const isCellMastered = (cellId) => cellId === 'array::intervals';
+    // array::divide and conquer and array::combinatorics both have totalProblems=10 under array::backtracking
+    const isCellMastered = (cellId) => cellId === 'array::divide and conquer';
 
     const ranked = rankAdjacentCells('array::backtracking', isCellMastered);
-    const tiedPair = ranked.filter((c) => c.cell === 'array::intervals' || c.cell === 'array::union find');
+    const tiedPair = ranked.filter((c) => c.cell === 'array::divide and conquer' || c.cell === 'array::combinatorics');
 
-    expect(tiedPair[0].cell).toBe('array::union find'); // unmastered comes first
-    expect(tiedPair[1].cell).toBe('array::intervals'); // mastered comes second
+    expect(tiedPair[0].cell).toBe('array::combinatorics'); // unmastered comes first
+    expect(tiedPair[1].cell).toBe('array::divide and conquer'); // mastered comes second
   });
 
   it('returns an empty array for an unknown cell', () => {
@@ -313,31 +313,31 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
     const ranked = rankAdjacentCells('array::dynamic programming', () => false);
 
     expect(ranked[0]).toMatchObject({ cell: 'array::bitmask', via: 'ALTERNATIVE', totalProblems: 14 });
-    expect(ranked[1]).toMatchObject({ cell: 'array::memoization', via: 'ALTERNATIVE', totalProblems: 2 });
+    expect(ranked[1]).toMatchObject({ cell: 'array::memoization', via: 'ALTERNATIVE', totalProblems: 1 });
     const greedyIndex = ranked.findIndex((c) => c.cell === 'array::greedy');
-    expect(greedyIndex).toBeGreaterThan(1); // ranks below both ALTERNATIVE neighbors despite its 188-problem pool
+    expect(greedyIndex).toBeGreaterThan(1); // ranks below both ALTERNATIVE neighbors despite its 92-problem pool
   });
 });
 
 describe('isCellExhausted', () => {
   it('is false when fewer problems are attempted than the cell has', () => {
-    // array::monotonic queue has totalProblems: 3
+    // hash table::recursion has totalProblems: 3
     const progress = { attempted_problem_ids: [1, 2] };
-    expect(isCellExhausted(progress, 'array::monotonic queue')).toBe(false);
+    expect(isCellExhausted(progress, 'hash table::recursion')).toBe(false);
   });
 
   it('is true once every problem in the cell has been attempted', () => {
     const progress = { attempted_problem_ids: [1, 2, 3] };
-    expect(isCellExhausted(progress, 'array::monotonic queue')).toBe(true);
+    expect(isCellExhausted(progress, 'hash table::recursion')).toBe(true);
   });
 
   it('is true when attempted count exceeds total (defensive, should not normally happen)', () => {
     const progress = { attempted_problem_ids: [1, 2, 3, 4] };
-    expect(isCellExhausted(progress, 'array::monotonic queue')).toBe(true);
+    expect(isCellExhausted(progress, 'hash table::recursion')).toBe(true);
   });
 
   it('is false for a never-visited cell (no progress record)', () => {
-    expect(isCellExhausted(undefined, 'array::monotonic queue')).toBe(false);
+    expect(isCellExhausted(undefined, 'hash table::recursion')).toBe(false);
   });
 
   it('is false for an unknown cell id', () => {
@@ -388,13 +388,13 @@ describe('isCellOverdwelled', () => {
 
 describe('shouldMoveFromCell', () => {
   it('triggers on exhaustion alone', () => {
-    const progress = { attempted_problem_ids: [1, 2, 3] }; // array::monotonic queue has 3 total
-    expect(shouldMoveFromCell(progress, 'array::monotonic queue', { mastered: false }, { mastered: false })).toBe(true);
+    const progress = { attempted_problem_ids: [1, 2, 3] }; // hash table::recursion has 3 total
+    expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: false }, { mastered: false })).toBe(true);
   });
 
   it('triggers on topping out alone', () => {
     const progress = { attempted_problem_ids: [1] };
-    expect(shouldMoveFromCell(progress, 'array::monotonic queue', { mastered: true }, { mastered: true })).toBe(true);
+    expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: true }, { mastered: true })).toBe(true);
   });
 
   it('triggers on overdwelling alone, given node config', () => {
@@ -425,7 +425,7 @@ describe('shouldMoveFromCell', () => {
 
   it('does not trigger on overdwelling when node config is omitted (back-compat callers)', () => {
     const progress = { attempted_problem_ids: [1] };
-    expect(shouldMoveFromCell(progress, 'array::monotonic queue', { mastered: false }, { mastered: false })).toBe(false);
+    expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: false }, { mastered: false })).toBe(false);
   });
 });
 
@@ -598,18 +598,18 @@ describe('advanceActiveCells', () => {
 describe('advanceActiveCellsAfterAttempt', () => {
   it('persists a move when the active cell is exhausted', async () => {
     StorageService.getSessionState.mockResolvedValue({
-      cells: [{ cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' }],
+      cells: [{ cell: 'hash table::recursion', role: 'primary', activated_at: 't0' }],
     });
-    // array::monotonic queue has totalProblems: 3 -- fully attempted, must move.
+    // hash table::recursion has totalProblems: 3 -- fully attempted, must move.
     getAllCellProgress.mockResolvedValue([
-      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+      { cell: 'hash table::recursion', attempted_problem_ids: [1, 2, 3], recent_results: [] },
     ]);
     getAllTagMastery.mockResolvedValue([]);
 
     const next = await advanceActiveCellsAfterAttempt();
 
     expect(next).toHaveLength(1);
-    expect(next[0].cell).not.toBe('array::monotonic queue');
+    expect(next[0].cell).not.toBe('hash table::recursion');
     expect(StorageService.setSessionState).toHaveBeenCalledWith(
       'active_cells',
       expect.objectContaining({ cells: next })
@@ -663,21 +663,21 @@ describe('advanceActiveCellsAfterAttempt', () => {
   it('uses a legal pending override as the move destination and clears it afterward', async () => {
     StorageService.getSessionState.mockImplementation((key) => {
       if (key === 'active_cells') {
-        return Promise.resolve({ cells: [{ cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' }] });
+        return Promise.resolve({ cells: [{ cell: 'hash table::recursion', role: 'primary', activated_at: 't0' }] });
       }
       if (key === 'next_cell_override') {
-        return Promise.resolve({ overrides: [{ fromCell: 'array::monotonic queue', toCell: 'array::binary search' }] });
+        return Promise.resolve({ overrides: [{ fromCell: 'hash table::recursion', toCell: 'hash table::counting' }] });
       }
       return Promise.resolve(null);
     });
     getAllCellProgress.mockResolvedValue([
-      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+      { cell: 'hash table::recursion', attempted_problem_ids: [1, 2, 3], recent_results: [] },
     ]);
     getAllTagMastery.mockResolvedValue([]);
 
     const next = await advanceActiveCellsAfterAttempt();
 
-    expect(next[0].cell).toBe('array::binary search');
+    expect(next[0].cell).toBe('hash table::counting');
     expect(StorageService.setSessionState).toHaveBeenCalledWith('next_cell_override', { overrides: [] });
   });
 
@@ -687,7 +687,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
         return Promise.resolve({ cells: [{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }] });
       }
       if (key === 'next_cell_override') {
-        return Promise.resolve({ overrides: [{ fromCell: 'array::monotonic queue', toCell: 'array::binary search' }] });
+        return Promise.resolve({ overrides: [{ fromCell: 'hash table::recursion', toCell: 'hash table::counting' }] });
       }
       return Promise.resolve(null);
     });
@@ -710,7 +710,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
       if (key === 'active_cells') {
         return Promise.resolve({
           cells: [
-            { cell: 'array::monotonic queue', role: 'primary', activated_at: 't0' },
+            { cell: 'hash table::recursion', role: 'primary', activated_at: 't0' },
             { cell: 'array::two pointers', role: 'secondary', activated_at: 't1' },
           ],
         });
@@ -718,7 +718,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
       if (key === 'next_cell_override') {
         return Promise.resolve({
           overrides: [
-            { fromCell: 'array::monotonic queue', toCell: 'array::binary search' },
+            { fromCell: 'hash table::recursion', toCell: 'hash table::counting' },
             { fromCell: 'array::two pointers', toCell: 'array::greedy' },
           ],
         });
@@ -727,7 +727,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
     });
     getAllCellProgress.mockResolvedValue([
       // primary is exhausted (3/3 problems attempted) -- must move.
-      { cell: 'array::monotonic queue', attempted_problem_ids: [1, 2, 3], recent_results: [] },
+      { cell: 'hash table::recursion', attempted_problem_ids: [1, 2, 3], recent_results: [] },
       // secondary is not exhausted/topped out -- stays put, its override is untouched.
       { cell: 'array::two pointers', attempted_problem_ids: [1], recent_results: [true, false] },
     ]);
@@ -738,7 +738,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
 
     const next = await advanceActiveCellsAfterAttempt();
 
-    expect(next.find((c) => c.role === 'primary').cell).toBe('array::binary search');
+    expect(next.find((c) => c.role === 'primary').cell).toBe('hash table::counting');
     expect(next.find((c) => c.role === 'secondary').cell).toBe('array::two pointers');
     // Only the primary's override was consumed by a real move; the secondary's survives.
     expect(StorageService.setSessionState).toHaveBeenCalledWith(

@@ -55,7 +55,7 @@
         "app.html",
         "app.js",
         "app.css",
-        "LeetCode_Tags_Combined.json",
+        "standard_problems_classified.json",
         "strategy_data.json"
       ],
       "matches": [

@@ -33,9 +33,11 @@ const NEXT_CELL_OVERRIDE_KEY = "next_cell_override";
 // (docs/traversal-algorithm-spec.md §3).
 export const START_CELL = "array::counting";
 
-const PROMOTE_ACCURACY_THRESHOLD = 0.70;
+// Exported so cellTraversalService.js can project "how close to a second
+// active cell" on the Learning Path page without duplicating these numbers.
+export const PROMOTE_ACCURACY_THRESHOLD = 0.70;
 const DEMOTE_ACCURACY_THRESHOLD = 0.50;
-const MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK = 3;
+export const MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK = 3;
 const MAX_CONCURRENT_CELLS = 2;
 
 // ---------------------------------------------------------------------------

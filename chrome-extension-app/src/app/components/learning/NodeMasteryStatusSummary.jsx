@@ -1,34 +1,40 @@
 import React from "react";
-import { Card, Title, Text, Stack } from "@mantine/core";
-import { computeNodeMasteryKpis } from "../cells/nodeMasteryStats.js";
+import { Link } from "react-router-dom";
+import { Card, Title, Text, Group, Anchor, Divider } from "@mantine/core";
+import { computeNodeMasteryKpis, findClosestInProgressNode } from "../cells/nodeMasteryStats.js";
+import { formatNodeName } from "../cells/cellTraversalHelpers.js";
 
-/** Learning Path's compact replacement for the old flat-tag MasteryStatus card -- same counts the Node Mastery page's KPI header shows, via the same shared helper. */
+function Stat({ value, color, label, sub }) {
+  return (
+    <div>
+      <Text fw={700} size="xl" c={color}>{value}</Text>
+      <Text size="xs" c="dimmed">{label}</Text>
+      {sub && <Text size="xs" c="dimmed" mt={2}>{sub}</Text>}
+    </div>
+  );
+}
+
+/** Learning Path's slim pointer into the full Node Mastery page -- 3 counts plus whichever node is closest to closing, not a re-detailed browser of all 40 nodes. */
 export function NodeMasteryStatusSummary({ nodeGates }) {
   const kpis = computeNodeMasteryKpis(nodeGates);
+  const closest = findClosestInProgressNode(nodeGates);
+  const closestLabel = closest
+    ? `closest: ${formatNodeName(closest.nodeId)}, ${closest.remaining} ${closest.unit} to go`
+    : undefined;
 
   return (
-    <Card withBorder p="lg" h={280}>
-      <Title order={4} mb="md">Node Mastery Status</Title>
-      <Stack gap="md">
-        <div>
-          <Text size="sm" mb="xs">Mastered Nodes</Text>
-          <Text fw={500} size="lg" c="green">
-            {kpis.masteredCount} / {kpis.total}
-          </Text>
-        </div>
-        <div>
-          <Text size="sm" mb="xs">In Progress</Text>
-          <Text fw={500} size="lg" c="orange">
-            {kpis.inProgressCount}
-          </Text>
-        </div>
-        <div>
-          <Text size="sm" mb="xs">Not Started</Text>
-          <Text fw={500} size="lg" c="red">
-            {kpis.notStartedCount}
-          </Text>
-        </div>
-      </Stack>
+    <Card withBorder p="lg">
+      <Group justify="space-between" mb="md">
+        <Title order={4}>Node Mastery Snapshot</Title>
+        <Anchor component={Link} to="/strategy/tag-mastery" size="sm">View all {kpis.total} nodes &rarr;</Anchor>
+      </Group>
+      <Group gap="xl">
+        <Stat value={`${kpis.masteredCount} / ${kpis.total}`} color="green" label="Mastered" />
+        <Divider orientation="vertical" />
+        <Stat value={kpis.inProgressCount} color="orange" label="In progress" sub={closestLabel} />
+        <Divider orientation="vertical" />
+        <Stat value={kpis.notStartedCount} color="dimmed" label="Not started" />
+      </Group>
     </Card>
   );
 }

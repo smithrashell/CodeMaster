@@ -3,6 +3,7 @@ import { MASTERY_WINDOW_SIZE } from "../../utils/leitner/Utils.js";
 import { evaluateMasteryGates } from "./tagMasteryGateHelpers.js";
 import {
   getProblemClassification,
+  getProblemChain,
   isCreditable,
   getNodeConfig,
   getAllNodeIds,
@@ -62,6 +63,26 @@ export async function updateTagMasteryForAttempt(problem, attempt) {
   }
 }
 
+// Fans a problem's full solved-approach chain (ds[], techniques[], already
+// filtered to real registered nodes -- see getProblemChain) out into one
+// credit descriptor per distinct node touched. A chain of N ds + M techniques
+// credits N+M nodes, not just the cell's single primary pair -- e.g. Add Two
+// Numbers (linked list::[simulation, math]) credits linked list, simulation,
+// AND math. `touched` carries the FULL opposite-axis list so breadth counts
+// every technique/ds the chain actually exercised, not just one counterpart.
+// For the ordinary single-ds/single-technique case (the majority of
+// problems) this is behaviorally identical to crediting just the pair.
+function buildCreditNodes(chain) {
+  const nodes = [];
+  for (const id of chain.ds) {
+    nodes.push({ id, node_type: "ds", touched: chain.techniques });
+  }
+  for (const id of chain.techniques) {
+    nodes.push({ id, node_type: "technique", touched: chain.ds });
+  }
+  return nodes;
+}
+
 function prepareAttemptData(problem, attempt) {
   const isSuccess = attempt.success;
   const attemptDate = new Date().toISOString();
@@ -71,13 +92,8 @@ function prepareAttemptData(problem, attempt) {
     return { nodes: [], isSuccess, attemptDate };
   }
 
-  // Each attempt credits both axes of its cell: the DS node's touched-techniques
-  // set records the technique as its counterpart, and vice versa — this is the
-  // breadth signal the mastery gates check (see evaluateMasteryGates).
-  const nodes = [
-    { id: classification.primary_ds, node_type: "ds", counterpart: classification.primary_technique },
-    { id: classification.primary_technique, node_type: "technique", counterpart: classification.primary_ds }
-  ];
+  const chain = getProblemChain(problem) || { ds: [], techniques: [] };
+  const nodes = buildCreditNodes(chain);
 
   console.log(`🧠 Updating node mastery for attempt on problem "${problem.title}":`, {
     cell: classification.cell,
@@ -216,8 +232,10 @@ function updateMasteryCounters(masteryData, node, problem, isSuccess, attemptDat
 
   const field = touchedField(node.node_type);
   if (!Array.isArray(masteryData[field])) masteryData[field] = [];
-  if (!masteryData[field].includes(node.counterpart)) {
-    masteryData[field].push(node.counterpart);
+  for (const touchedId of node.touched) {
+    if (!masteryData[field].includes(touchedId)) {
+      masteryData[field].push(touchedId);
+    }
   }
 }
 
@@ -468,10 +486,11 @@ async function buildNodeStatsFromAttempts(db) {
       ? attempt.attempt_date.toISOString()
       : attempt.attempt_date;
 
-    const nodes = [
-      { id: classification.primary_ds, node_type: "ds", counterpart: classification.primary_technique },
-      { id: classification.primary_technique, node_type: "technique", counterpart: classification.primary_ds }
-    ];
+    const chain = getProblemChain({
+      leetcode_id: attempt.leetcode_id,
+      problem_id: attempt.problem_id
+    }) || { ds: [], techniques: [] };
+    const nodes = buildCreditNodes(chain);
 
     for (const node of nodes) {
       accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate);
@@ -506,7 +525,9 @@ function accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate) {
     entry.recent_results = entry.recent_results.slice(-MASTERY_WINDOW_SIZE);
   }
 
-  entry.touched.add(node.counterpart);
+  for (const touchedId of node.touched) {
+    entry.touched.add(touchedId);
+  }
 
   if (!entry.last_practiced || attemptDate > entry.last_practiced) {
     entry.last_practiced = attemptDate;

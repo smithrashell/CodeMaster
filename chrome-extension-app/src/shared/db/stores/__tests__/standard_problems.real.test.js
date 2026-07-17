@@ -23,7 +23,7 @@ jest.mock('../../index.js', () => ({
 
 // Mock the JSON data that standard_problems.js imports at module level.
 // loadStandardProblems() returns this array during insertStandardProblems().
-jest.mock('../../../constants/LeetCode_Tags_Combined.json', () => ([
+jest.mock('../../../constants/standard_problems_classified.json', () => ([
   { id: 1, title: 'Two Sum', slug: 'two-sum', difficulty: 'Easy', tags: ['Array', 'Hash Table'], primary_ds: 'hash table', primary_technique: 'counting', cell: 'hash table::counting', cell_status: 'confirmed' },
   { id: 2, title: 'Add Two Numbers', slug: 'add-two-numbers', difficulty: 'Medium', tags: ['Linked List'], primary_ds: 'linked list', primary_technique: 'math', cell: 'linked list::math', cell_status: 'confirmed' },
   { id: 20, title: 'Valid Parentheses', slug: 'valid-parentheses', difficulty: 'Easy', tags: ['Stack'], primary_ds: 'stack', primary_technique: 'simulation', cell: 'stack::simulation', cell_status: 'confirmed' },

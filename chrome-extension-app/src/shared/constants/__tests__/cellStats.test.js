@@ -14,8 +14,8 @@ describe("cellStats", () => {
         cell: "array::backtracking",
         primary_ds: "array",
         primary_technique: "backtracking",
-        totalProblems: 43,
-        problemCounts: { easy: 2, medium: 28, hard: 13 },
+        totalProblems: 13,
+        problemCounts: { easy: 0, medium: 5, hard: 8 },
         cellStatus: "confirmed"
       });
       expect(Array.isArray(stats.adjacentCells)).toBe(true);
@@ -28,13 +28,13 @@ describe("cellStats", () => {
 
   describe("getCellProblemCounts", () => {
     it("returns the problem counts for a known cell", () => {
-      expect(getCellProblemCounts("array::backtracking")).toEqual({ easy: 2, medium: 28, hard: 13 });
+      expect(getCellProblemCounts("array::backtracking")).toEqual({ easy: 0, medium: 5, hard: 8 });
     });
 
     it("returns a cell with zero Easy/Medium problems accurately (all-Hard cell)", () => {
-      // array::monotonic queue is genuinely Hard-only in the real taxonomy —
+      // hash table::recursion is genuinely Hard-only in the real taxonomy —
       // this is the exact case initializeCellProgress must not default to "easy" for.
-      expect(getCellProblemCounts("array::monotonic queue")).toEqual({ easy: 0, medium: 0, hard: 3 });
+      expect(getCellProblemCounts("hash table::recursion")).toEqual({ easy: 0, medium: 0, hard: 3 });
     });
 
     it("returns null for an unknown cell", () => {
@@ -66,11 +66,11 @@ describe("cellStats", () => {
   });
 
   describe("getAllCellIds", () => {
-    it("returns all 164 cells", () => {
+    it("returns all 204 cells", () => {
       const ids = getAllCellIds();
-      expect(ids).toHaveLength(164);
+      expect(ids).toHaveLength(204);
       expect(ids).toContain("array::backtracking");
-      expect(ids).toContain("array::monotonic queue");
+      expect(ids).toContain("hash table::recursion");
     });
 
     it("returns unique ids", () => {

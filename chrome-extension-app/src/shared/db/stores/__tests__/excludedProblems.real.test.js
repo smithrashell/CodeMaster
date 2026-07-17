@@ -21,11 +21,20 @@ jest.mock('../../index.js', () => ({
   dbHelper: { openDB: jest.fn() },
 }));
 
+// The ground-truth reclassification pass resolved every real problem to a
+// real cell (0 fallback remain today), so seedUnclassifiedExclusions' actual
+// exclude/skip/preserve logic is only exercisable against a synthetic
+// unclassified list -- mocked at the module boundary rather than relied on
+// via incidental real-data counts (see docs/traversal-algorithm-spec.md §6).
+const MOCK_UNCLASSIFIED_IDS = [90001, 90002, 90003];
+jest.mock('../../../constants/masteryNodes.js', () => ({
+  getUnclassifiedProblemIds: jest.fn(() => [90001, 90002, 90003]),
+}));
+
 // --- Imports ---
 
 import { dbHelper } from '../../index.js';
 import { excludeProblem, isExcluded, getExcludedIds, seedUnclassifiedExclusions } from '../excludedProblems.js';
-import { getUnclassifiedProblemIds } from '../../../constants/masteryNodes.js';
 import { createTestDb, closeTestDb, readAll } from '../../../../../test/testDbHelper.js';
 
 // --- Test setup ---
@@ -119,9 +128,9 @@ describe('seedUnclassifiedExclusions', () => {
   it('excludes all fallback-classified problems with reason unclassified', async () => {
     const count = await seedUnclassifiedExclusions();
 
-    expect(count).toBe(38);
+    expect(count).toBe(MOCK_UNCLASSIFIED_IDS.length);
     const all = await readAll(testDb.db, 'excluded_problems');
-    expect(all).toHaveLength(38);
+    expect(all).toHaveLength(MOCK_UNCLASSIFIED_IDS.length);
     all.forEach((record) => {
       expect(record.reason).toBe('unclassified');
       expect(typeof record.excluded_at).toBe('string');
@@ -134,16 +143,16 @@ describe('seedUnclassifiedExclusions', () => {
 
     expect(secondCount).toBe(0);
     const ids = await getExcludedIds();
-    expect(ids.size).toBe(38);
+    expect(ids.size).toBe(MOCK_UNCLASSIFIED_IDS.length);
   });
 
   it('preserves a pre-existing exclusion record for the same problem', async () => {
-    const [firstUnclassifiedId] = getUnclassifiedProblemIds();
+    const [firstUnclassifiedId] = MOCK_UNCLASSIFIED_IDS;
     await excludeProblem(firstUnclassifiedId, 'not_relevant');
 
     const count = await seedUnclassifiedExclusions();
 
-    expect(count).toBe(37); // one already excluded, skipped
+    expect(count).toBe(MOCK_UNCLASSIFIED_IDS.length - 1); // one already excluded, skipped
     const all = await readAll(testDb.db, 'excluded_problems');
     const preserved = all.find((r) => r.leetcode_id === firstUnclassifiedId);
     expect(preserved.reason).toBe('not_relevant');

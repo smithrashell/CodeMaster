@@ -1,5 +1,5 @@
 import NODE_MASTERY_DATA from "./node_mastery.json";
-import STANDARD_PROBLEMS_DATA from "./LeetCode_Tags_Combined.json";
+import STANDARD_PROBLEMS_DATA from "./standard_problems_classified.json";
 
 /**
  * masteryNodes — in-memory lookup layer for the DS×Technique node mastery system.
@@ -7,7 +7,7 @@ import STANDARD_PROBLEMS_DATA from "./LeetCode_Tags_Combined.json";
  * Sources (both bundled, no DB access):
  *  - node_mastery.json: per-node mastery config (thresholds, breadth gates) for
  *    the 14 DataStructure + 26 Technique nodes. See docs/traversal-algorithm-spec.md §2.
- *  - LeetCode_Tags_Combined.json: every standard problem carries
+ *  - standard_problems_classified.json: every standard problem carries
  *    primary_ds / primary_technique / cell / cell_status from the classification pipeline.
  *
  * Node ids are the same normalized (lowercase) tag strings the tag_mastery
@@ -33,7 +33,8 @@ function buildLookups() {
       primary_ds: p.primary_ds,
       primary_technique: p.primary_technique,
       cell: p.cell,
-      cell_status: p.cell_status
+      cell_status: p.cell_status,
+      solutions: p.solutions
     };
     classificationById.set(String(p.id), cls);
     if (p.slug) classificationBySlug.set(p.slug, cls);
@@ -103,6 +104,73 @@ export function getProblemMetadata(problem) {
   const full = resolveProblemRecord(problem);
   if (!full) return null;
   return { id: full.id, title: full.title, slug: full.slug, difficulty: full.difficulty };
+}
+
+/**
+ * The full ranked-solution chain backing a problem's mastery credit -- every
+ * ds/technique its optimal (rank-1) solution actually exercises, not just
+ * the single primary_ds/primary_technique pair the cell key collapses to
+ * (e.g. Add Two Numbers is linked list::[simulation, math], but its cell is
+ * just "linked list::simulation"). Falls back to the single primary pair
+ * when solutions data is absent. Silently drops any id that isn't a
+ * registered node -- covers both "none" (never registered, the direct-cell
+ * sentinel) and one-off vocabulary gaps not yet added to node_mastery.json
+ * (e.g. "offline processing") with the same rule, since getNodeConfig is
+ * already the single source of truth for what's creditable.
+ * @param {Object} problem - Needs one of: leetcode_id, id, problem_id, slug
+ * @returns {{ds: string[], techniques: string[]}|null}
+ */
+export function getProblemChain(problem) {
+  const full = resolveProblemRecord(problem);
+  if (!full) return null;
+  ensureLookups();
+
+  const solution = full.solutions?.[0];
+  const rawDs = solution?.ds?.length
+    ? solution.ds
+    : (full.primary_ds && full.primary_ds !== "none" ? [full.primary_ds] : []);
+  const rawTechniques = solution?.techniques?.length
+    ? solution.techniques
+    : (full.primary_technique && full.primary_technique !== "none" ? [full.primary_technique] : []);
+
+  return {
+    ds: rawDs.filter((id) => nodeConfigById.has(id)),
+    techniques: rawTechniques.filter((id) => nodeConfigById.has(id))
+  };
+}
+
+let compoundProblemsCache = null;
+
+/**
+ * Every standard problem whose optimal (rank-1) solution chains more than
+ * one ds or more than one technique -- the "Compound Problems" browsing
+ * list. Uses the RAW solutions[0] chain (unlike getProblemChain, which
+ * filters to registered nodes for mastery credit) -- display should show a
+ * learner the true chain even if part of it isn't a creditable node yet.
+ * Pure bundled-data derivation; computed once and cached at module scope
+ * (mirrors ensureLookups()' caching) since the source data never changes at
+ * runtime.
+ * @returns {Array<{id, title, slug, difficulty, cell, ds: string[], techniques: string[]}>}
+ */
+export function getCompoundProblems() {
+  if (compoundProblemsCache) return compoundProblemsCache;
+
+  compoundProblemsCache = STANDARD_PROBLEMS_DATA
+    .filter((p) => {
+      const s = p.solutions?.[0];
+      return !!s && ((s.ds?.length ?? 0) > 1 || (s.techniques?.length ?? 0) > 1);
+    })
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      slug: p.slug,
+      difficulty: p.difficulty,
+      cell: p.cell,
+      ds: p.solutions[0].ds || [],
+      techniques: p.solutions[0].techniques || []
+    }));
+
+  return compoundProblemsCache;
 }
 
 /**

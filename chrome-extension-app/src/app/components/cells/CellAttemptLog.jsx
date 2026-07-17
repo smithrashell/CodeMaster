@@ -1,19 +1,33 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { Box, Stack, Group, Text, Badge, Loader, Collapse } from "@mantine/core";
+import { Box, Stack, Group, Text, Badge, Loader, Collapse, Checkbox } from "@mantine/core";
 import { IconCheck, IconX, IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { ChromeAPIErrorHandler } from "../../../shared/services/chrome/chromeAPIErrorHandler.js";
 import logger from "../../../shared/utils/logging/logger.js";
+import { formatNodeName } from "./cellTraversalHelpers.js";
 
 const DIFFICULTY_COLOR = { Easy: "green", Medium: "yellow", Hard: "red" };
 const LOG_MAX_HEIGHT = 560;
 
-/** Groups the flat attempt log by problem, preserving each problem's most-recent-attempt-first order. */
+/**
+ * Groups the flat attempt log by problem, preserving each problem's
+ * most-recent-attempt-first order. `pairedWith` (node-mode only -- see
+ * getNodeAttemptLog) is carried onto the group itself, not just each
+ * attempt: a problem's classification is static, so every attempt in the
+ * group shares the same value.
+ */
 function groupByProblem(attempts) {
   const byProblem = new Map();
   for (const attempt of attempts) {
     const key = String(attempt.id ?? attempt.title);
     if (!byProblem.has(key)) {
-      byProblem.set(key, { key, id: attempt.id, title: attempt.title, difficulty: attempt.difficulty, attempts: [] });
+      byProblem.set(key, {
+        key,
+        id: attempt.id,
+        title: attempt.title,
+        difficulty: attempt.difficulty,
+        pairedWith: attempt.pairedWith,
+        attempts: [],
+      });
     }
     byProblem.get(key).attempts.push(attempt);
   }
@@ -66,6 +80,11 @@ function ProblemGroupRow({ group, isExpanded, onToggle }) {
               {group.difficulty}
             </Badge>
           )}
+          {group.pairedWith !== undefined && (
+            <Badge size="xs" variant="outline" color={group.pairedWith === "none" ? "gray" : "blue"}>
+              {formatNodeName(group.pairedWith)}
+            </Badge>
+          )}
           <Text size="xs" c="dimmed">{group.attempts.length}x</Text>
         </Group>
       </Group>
@@ -96,11 +115,13 @@ export function CellAttemptLog({ cell, cellLabel, node, nodeLabel, sideBySide = 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [expandedKeys, setExpandedKeys] = useState(new Set());
+  const [directOnly, setDirectOnly] = useState(false);
 
   const mode = node ? "node" : cell ? "cell" : null;
 
   useEffect(() => {
     setExpandedKeys(new Set());
+    setDirectOnly(false);
 
     if (!mode) {
       setAttempts(null);
@@ -136,7 +157,17 @@ export function CellAttemptLog({ cell, cellLabel, node, nodeLabel, sideBySide = 
     };
   }, [mode, cell, node?.id, node?.nodeType]);
 
-  const groups = useMemo(() => groupByProblem(attempts || []), [attempts]);
+  // "Direct" here means a direct-use problem -- solved by a DS's native
+  // operation with no technique layered on (or vice versa), pairedWith
+  // "none". Only meaningful in node mode (a row/column can mix direct and
+  // paired problems); cell mode is already scoped to one exact cell.
+  const hasDirectEntries = mode === "node" && (attempts || []).some((a) => a.pairedWith === "none");
+  const directCount = mode === "node" ? (attempts || []).filter((a) => a.pairedWith === "none").length : 0;
+  const groups = useMemo(() => {
+    const source = attempts || [];
+    const visible = mode === "node" && directOnly ? source.filter((a) => a.pairedWith === "none") : source;
+    return groupByProblem(visible);
+  }, [attempts, mode, directOnly]);
 
   const toggleGroup = (key) => {
     setExpandedKeys((prev) => {
@@ -159,6 +190,16 @@ export function CellAttemptLog({ cell, cellLabel, node, nodeLabel, sideBySide = 
   return (
     <Box style={{ flex: "1 1 260px", minWidth: 260 }} mt={sideBySide ? 250 : 0}>
       <Text size="sm" fw={500} mb={4}>{title}</Text>
+
+      {hasDirectEntries && (
+        <Checkbox
+          size="xs"
+          mb="xs"
+          label={`Show only direct-use problems (${directCount})`}
+          checked={directOnly}
+          onChange={(e) => setDirectOnly(e.currentTarget.checked)}
+        />
+      )}
 
       {!mode && <Text size="xs" c="dimmed">Select a cell, row, or column to see everything you&apos;ve attempted there.</Text>}
       {mode && loading && (

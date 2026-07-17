@@ -1,5 +1,24 @@
 import { getCellMasteryBuckets, attachInterviewCellClassification } from "../interviewCellHelpers.js";
 
+// A sentinel id, never a real problem: the ground-truth pass classified every
+// real problem into a real cell (0 fallback remain), so "fallback" is only
+// reachable in tests via a mocked classification. The mock delegates to the
+// real lookup for every other id, so every other test in this file still
+// exercises real bundled data unchanged.
+jest.mock("../../../constants/masteryNodes.js", () => {
+  const actual = jest.requireActual("../../../constants/masteryNodes.js");
+  return {
+    ...actual,
+    getProblemClassification: jest.fn((problem) =>
+      problem?.leetcode_id === -1
+        ? { primary_ds: "array", primary_technique: "simulation", cell: "array::simulation", cell_status: "fallback" }
+        : actual.getProblemClassification(problem)
+    ),
+  };
+});
+
+const FALLBACK_SENTINEL_ID = -1;
+
 function record(tag, { mastered = false, total_attempts = 0, successful_attempts = 0 } = {}) {
   return { tag, mastered, total_attempts, successful_attempts };
 }
@@ -61,12 +80,12 @@ describe("getCellMasteryBuckets", () => {
 describe("attachInterviewCellClassification", () => {
   it("attaches _cell to a cleanly classified problem", () => {
     const [result] = attachInterviewCellClassification([{ leetcode_id: 1 }]);
-    expect(result._cell).toBe("hash table::counting");
+    expect(result._cell).toBe("hash table::none");
     expect(result.leetcode_id).toBe(1);
   });
 
   it("drops fallback-classified problems", () => {
-    const result = attachInterviewCellClassification([{ leetcode_id: 138 }]);
+    const result = attachInterviewCellClassification([{ leetcode_id: FALLBACK_SENTINEL_ID }]);
     expect(result).toEqual([]);
   });
 
@@ -78,7 +97,7 @@ describe("attachInterviewCellClassification", () => {
   it("preserves order and only excludes the unclassified/fallback entries", () => {
     const result = attachInterviewCellClassification([
       { leetcode_id: 1 },
-      { leetcode_id: 138 },
+      { leetcode_id: FALLBACK_SENTINEL_ID },
       { leetcode_id: 99999999 },
     ]);
     expect(result.map((p) => p.leetcode_id)).toEqual([1]);
