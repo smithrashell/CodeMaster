@@ -4,9 +4,10 @@
     "patternStats": "pattern_stats.json",
     "windowSize": 20,
     "notes": [
-      "problemCounts/totalProblems aggregate only confirmed/novel cells from pattern_stats.json; fallback-classified problems (cell_status=fallback) are excluded and must not be folded in on regeneration.",
+      "problemCounts/totalProblems aggregate only confirmed/direct/novel cells from pattern_stats.json; fallback-classified problems (cell_status=fallback) are excluded and must not be folded in on regeneration.",
       "dsNodes.breadthGate.minRequired = max(2, ceil(0.25 * availableTechniques)) -- flat 25% coverage floor, chosen so the largest hub DS nodes (array/hash table/matrix/string) do not get the weakest breadth requirement, which a sqrt-scaled formula produced.",
-      "techniqueNodes.breadthGate.minRequired = min(2, availableDs) -- a binary transferability check (has this technique been shown to generalize beyond one DS context), not a coverage percentage, so it is intentionally not scaled the same way as dsNodes."
+      "techniqueNodes.breadthGate.minRequired = min(2, availableDs) -- a binary transferability check (has this technique been shown to generalize beyond one DS context), not a coverage percentage, so it is intentionally not scaled the same way as dsNodes.",
+      "Regenerated 2026-07-15 from the ground-truth-corrected standard_problems_classified.json / tag_taxonomy.json / pattern_stats.json, via generate_node_mastery.py."
     ]
   },
   "dsNodes": [
@@ -14,32 +15,50 @@
       "id": "array",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 361,
-        "medium": 758,
-        "hard": 342
+        "easy": 324,
+        "medium": 735,
+        "hard": 333
       },
-      "totalProblems": 1461,
+      "totalProblems": 1392,
       "masteryThreshold": 0.75,
-      "minAttemptsRequired": 19,
-      "minUniqueRequired": 14,
+      "minAttemptsRequired": 18,
+      "minUniqueRequired": 13,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 24,
-        "minRequired": 6
+        "availableTechniques": 28,
+        "minRequired": 7
+      }
+    },
+    {
+      "id": "hash table",
+      "classification": "Core Concept",
+      "problemCounts": {
+        "easy": 77,
+        "medium": 243,
+        "hard": 84
+      },
+      "totalProblems": 404,
+      "masteryThreshold": 0.75,
+      "minAttemptsRequired": 13,
+      "minUniqueRequired": 10,
+      "breadthGate": {
+        "type": "distinctTechniques",
+        "availableTechniques": 26,
+        "minRequired": 7
       }
     },
     {
       "id": "string",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 139,
-        "medium": 234,
-        "hard": 111
+        "easy": 96,
+        "medium": 107,
+        "hard": 28
       },
-      "totalProblems": 484,
+      "totalProblems": 231,
       "masteryThreshold": 0.75,
-      "minAttemptsRequired": 13,
-      "minUniqueRequired": 10,
+      "minAttemptsRequired": 11,
+      "minUniqueRequired": 8,
       "breadthGate": {
         "type": "distinctTechniques",
         "availableTechniques": 20,
@@ -50,53 +69,53 @@
       "id": "matrix",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 37,
-        "medium": 143,
-        "hard": 67
+        "easy": 23,
+        "medium": 79,
+        "hard": 35
       },
-      "totalProblems": 247,
+      "totalProblems": 137,
       "masteryThreshold": 0.75,
-      "minAttemptsRequired": 11,
-      "minUniqueRequired": 8,
+      "minAttemptsRequired": 10,
+      "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 21,
+        "availableTechniques": 23,
         "minRequired": 6
       }
     },
     {
-      "id": "hash table",
-      "classification": "Core Concept",
+      "id": "stack",
+      "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 68,
-        "medium": 111,
-        "hard": 21
+        "easy": 10,
+        "medium": 48,
+        "hard": 30
       },
-      "totalProblems": 200,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 11,
-      "minUniqueRequired": 8,
+      "totalProblems": 88,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 9,
+      "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 21,
-        "minRequired": 6
+        "availableTechniques": 18,
+        "minRequired": 5
       }
     },
     {
       "id": "binary tree",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 28,
-        "medium": 94,
-        "hard": 12
+        "easy": 24,
+        "medium": 40,
+        "hard": 6
       },
-      "totalProblems": 134,
+      "totalProblems": 70,
       "masteryThreshold": 0.8,
-      "minAttemptsRequired": 10,
+      "minAttemptsRequired": 9,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 11,
+        "availableTechniques": 12,
         "minRequired": 3
       }
     },
@@ -104,54 +123,72 @@
       "id": "graph",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 2,
-        "medium": 63,
-        "hard": 52
+        "easy": 0,
+        "medium": 35,
+        "hard": 35
       },
-      "totalProblems": 117,
+      "totalProblems": 70,
       "masteryThreshold": 0.8,
-      "minAttemptsRequired": 10,
+      "minAttemptsRequired": 7,
+      "minUniqueRequired": 5,
+      "breadthGate": {
+        "type": "distinctTechniques",
+        "availableTechniques": 16,
+        "minRequired": 4
+      }
+    },
+    {
+      "id": "queue",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 6,
+        "medium": 45,
+        "hard": 19
+      },
+      "totalProblems": 70,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 9,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 14,
-        "minRequired": 4
+        "availableTechniques": 18,
+        "minRequired": 5
+      }
+    },
+    {
+      "id": "tree",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 7,
+        "medium": 34,
+        "hard": 27
+      },
+      "totalProblems": 68,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 9,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctTechniques",
+        "availableTechniques": 23,
+        "minRequired": 6
       }
     },
     {
       "id": "heap (priority queue)",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 5,
-        "medium": 37,
-        "hard": 20
+        "easy": 6,
+        "medium": 33,
+        "hard": 29
       },
-      "totalProblems": 62,
+      "totalProblems": 68,
       "masteryThreshold": 0.8,
       "minAttemptsRequired": 9,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 8,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "tree",
-      "classification": "Core Concept",
-      "problemCounts": {
-        "easy": 3,
-        "medium": 24,
-        "hard": 33
-      },
-      "totalProblems": 60,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 9,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctTechniques",
-        "availableTechniques": 7,
-        "minRequired": 2
+        "availableTechniques": 17,
+        "minRequired": 5
       }
     },
     {
@@ -159,67 +196,13 @@
       "classification": "Fundamental Technique",
       "problemCounts": {
         "easy": 12,
-        "medium": 36,
-        "hard": 4
+        "medium": 39,
+        "hard": 3
       },
-      "totalProblems": 52,
+      "totalProblems": 54,
       "masteryThreshold": 0.8,
       "minAttemptsRequired": 9,
       "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctTechniques",
-        "availableTechniques": 8,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "binary search tree",
-      "classification": "Advanced Technique",
-      "problemCounts": {
-        "easy": 9,
-        "medium": 26,
-        "hard": 3
-      },
-      "totalProblems": 38,
-      "masteryThreshold": 0.85,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
-      "breadthGate": {
-        "type": "distinctTechniques",
-        "availableTechniques": 7,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "stack",
-      "classification": "Fundamental Technique",
-      "problemCounts": {
-        "easy": 8,
-        "medium": 24,
-        "hard": 6
-      },
-      "totalProblems": 38,
-      "masteryThreshold": 0.8,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
-      "breadthGate": {
-        "type": "distinctTechniques",
-        "availableTechniques": 5,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "trie",
-      "classification": "Advanced Technique",
-      "problemCounts": {
-        "easy": 1,
-        "medium": 13,
-        "hard": 14
-      },
-      "totalProblems": 28,
-      "masteryThreshold": 0.85,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
       "breadthGate": {
         "type": "distinctTechniques",
         "availableTechniques": 10,
@@ -227,38 +210,74 @@
       }
     },
     {
-      "id": "queue",
+      "id": "union find",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 1,
+        "medium": 18,
+        "hard": 30
+      },
+      "totalProblems": 49,
+      "masteryThreshold": 0.75,
+      "minAttemptsRequired": 9,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctTechniques",
+        "availableTechniques": 13,
+        "minRequired": 4
+      }
+    },
+    {
+      "id": "trie",
       "classification": "Advanced Technique",
       "problemCounts": {
-        "easy": 5,
-        "medium": 11,
-        "hard": 2
+        "easy": 1,
+        "medium": 15,
+        "hard": 17
       },
-      "totalProblems": 18,
+      "totalProblems": 33,
       "masteryThreshold": 0.85,
       "minAttemptsRequired": 8,
       "minUniqueRequired": 6,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 5,
-        "minRequired": 2
+        "availableTechniques": 14,
+        "minRequired": 4
+      }
+    },
+    {
+      "id": "binary search tree",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 2,
+        "medium": 13,
+        "hard": 5
+      },
+      "totalProblems": 20,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 8,
+      "minUniqueRequired": 6,
+      "breadthGate": {
+        "type": "distinctTechniques",
+        "availableTechniques": 11,
+        "minRequired": 3
       }
     },
     {
       "id": "doubly-linked list",
       "classification": "Advanced Technique",
       "problemCounts": {
-        "easy": 1,
-        "medium": 5,
-        "hard": 3
+        "easy": 0,
+        "medium": 1,
+        "hard": 1
       },
-      "totalProblems": 9,
+      "totalProblems": 2,
       "masteryThreshold": 0.85,
-      "minAttemptsRequired": 7,
+      "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctTechniques",
-        "availableTechniques": 3,
+        "availableTechniques": 1,
         "minRequired": 2
       }
     }
@@ -268,50 +287,50 @@
       "id": "dynamic programming",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 9,
-        "medium": 206,
-        "hard": 216
+        "easy": 4,
+        "medium": 162,
+        "hard": 154
       },
-      "totalProblems": 431,
+      "totalProblems": 320,
       "masteryThreshold": 0.75,
-      "minAttemptsRequired": 13,
-      "minUniqueRequired": 10,
+      "minAttemptsRequired": 12,
+      "minUniqueRequired": 9,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 9,
+        "availableDs": 12,
         "minRequired": 2
       }
     },
     {
-      "id": "greedy",
+      "id": "sorting",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 50,
-        "medium": 226,
-        "hard": 65
+        "easy": 25,
+        "medium": 153,
+        "hard": 82
       },
-      "totalProblems": 341,
+      "totalProblems": 260,
       "masteryThreshold": 0.75,
       "minAttemptsRequired": 12,
       "minUniqueRequired": 9,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 9,
+        "availableDs": 14,
         "minRequired": 2
       }
     },
     {
-      "id": "simulation",
-      "classification": "Fundamental Technique",
+      "id": "math",
+      "classification": "Core Concept",
       "problemCounts": {
-        "easy": 158,
-        "medium": 145,
-        "hard": 23
+        "easy": 79,
+        "medium": 110,
+        "hard": 47
       },
-      "totalProblems": 326,
-      "masteryThreshold": 0.8,
-      "minAttemptsRequired": 12,
-      "minUniqueRequired": 9,
+      "totalProblems": 236,
+      "masteryThreshold": 0.75,
+      "minAttemptsRequired": 11,
+      "minUniqueRequired": 8,
       "breadthGate": {
         "type": "distinctDs",
         "availableDs": 11,
@@ -320,19 +339,19 @@
     },
     {
       "id": "counting",
-      "classification": "Fundamental Technique",
+      "classification": "Core Concept",
       "problemCounts": {
-        "easy": 128,
-        "medium": 91,
-        "hard": 6
+        "easy": 83,
+        "medium": 118,
+        "hard": 19
       },
-      "totalProblems": 225,
-      "masteryThreshold": 0.8,
+      "totalProblems": 220,
+      "masteryThreshold": 0.75,
       "minAttemptsRequired": 11,
       "minUniqueRequired": 8,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 9,
+        "availableDs": 12,
         "minRequired": 2
       }
     },
@@ -340,107 +359,53 @@
       "id": "depth-first search",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 35,
-        "medium": 138,
-        "hard": 52
+        "easy": 31,
+        "medium": 120,
+        "hard": 49
       },
-      "totalProblems": 225,
+      "totalProblems": 200,
       "masteryThreshold": 0.75,
       "minAttemptsRequired": 11,
       "minUniqueRequired": 8,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 11,
+        "availableDs": 14,
         "minRequired": 2
       }
     },
     {
-      "id": "binary search",
+      "id": "greedy",
       "classification": "Core Concept",
       "problemCounts": {
-        "easy": 18,
-        "medium": 98,
-        "hard": 63
+        "easy": 30,
+        "medium": 131,
+        "hard": 38
       },
-      "totalProblems": 179,
+      "totalProblems": 199,
       "masteryThreshold": 0.75,
       "minAttemptsRequired": 11,
       "minUniqueRequired": 8,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 8,
+        "availableDs": 14,
         "minRequired": 2
       }
     },
     {
       "id": "two pointers",
-      "classification": "Core Concept",
-      "problemCounts": {
-        "easy": 65,
-        "medium": 86,
-        "hard": 10
-      },
-      "totalProblems": 161,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 11,
-      "minUniqueRequired": 8,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 8,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "math",
-      "classification": "Core Concept",
-      "problemCounts": {
-        "easy": 71,
-        "medium": 61,
-        "hard": 25
-      },
-      "totalProblems": 157,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 10,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 6,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "sliding window",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 28,
-        "medium": 76,
-        "hard": 25
+        "easy": 47,
+        "medium": 81,
+        "hard": 16
       },
-      "totalProblems": 129,
+      "totalProblems": 144,
       "masteryThreshold": 0.8,
       "minAttemptsRequired": 10,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 5,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "bit manipulation",
-      "classification": "Core Concept",
-      "problemCounts": {
-        "easy": 32,
-        "medium": 57,
-        "hard": 19
-      },
-      "totalProblems": 108,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 10,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 6,
+        "availableDs": 13,
         "minRequired": 2
       }
     },
@@ -448,107 +413,107 @@
       "id": "prefix sum",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 16,
-        "medium": 79,
-        "hard": 12
+        "easy": 14,
+        "medium": 85,
+        "hard": 26
       },
-      "totalProblems": 107,
+      "totalProblems": 125,
       "masteryThreshold": 0.8,
       "minAttemptsRequired": 10,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 5,
+        "availableDs": 9,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "binary search",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 16,
+        "medium": 60,
+        "hard": 33
+      },
+      "totalProblems": 109,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 10,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 10,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "simulation",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 33,
+        "medium": 61,
+        "hard": 11
+      },
+      "totalProblems": 105,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 10,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 12,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "bit manipulation",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 31,
+        "medium": 46,
+        "hard": 19
+      },
+      "totalProblems": 96,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 10,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 10,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "sliding window",
+      "classification": "Fundamental Technique",
+      "problemCounts": {
+        "easy": 16,
+        "medium": 58,
+        "hard": 21
+      },
+      "totalProblems": 95,
+      "masteryThreshold": 0.8,
+      "minAttemptsRequired": 10,
+      "minUniqueRequired": 7,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 9,
         "minRequired": 2
       }
     },
     {
       "id": "breadth-first search",
-      "classification": "Core Concept",
+      "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 4,
-        "medium": 63,
-        "hard": 28
+        "easy": 2,
+        "medium": 60,
+        "hard": 31
       },
-      "totalProblems": 95,
-      "masteryThreshold": 0.75,
+      "totalProblems": 93,
+      "masteryThreshold": 0.8,
       "minAttemptsRequired": 10,
       "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 7,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "sorting",
-      "classification": "Core Concept",
-      "problemCounts": {
-        "easy": 36,
-        "medium": 50,
-        "hard": 5
-      },
-      "totalProblems": 91,
-      "masteryThreshold": 0.75,
-      "minAttemptsRequired": 10,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 7,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "backtracking",
-      "classification": "Fundamental Technique",
-      "problemCounts": {
-        "easy": 2,
-        "medium": 55,
-        "hard": 26
-      },
-      "totalProblems": 83,
-      "masteryThreshold": 0.8,
-      "minAttemptsRequired": 9,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 7,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "monotonic stack",
-      "classification": "Fundamental Technique",
-      "problemCounts": {
-        "easy": 2,
-        "medium": 29,
-        "hard": 19
-      },
-      "totalProblems": 50,
-      "masteryThreshold": 0.8,
-      "minAttemptsRequired": 9,
-      "minUniqueRequired": 7,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 6,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "union find",
-      "classification": "Fundamental Technique",
-      "problemCounts": {
-        "easy": 0,
-        "medium": 19,
-        "hard": 24
-      },
-      "totalProblems": 43,
-      "masteryThreshold": 0.8,
-      "minAttemptsRequired": 7,
-      "minUniqueRequired": 5,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 5,
+        "availableDs": 12,
         "minRequired": 2
       }
     },
@@ -556,53 +521,71 @@
       "id": "enumeration",
       "classification": "Fundamental Technique",
       "problemCounts": {
-        "easy": 12,
-        "medium": 20,
-        "hard": 5
+        "easy": 19,
+        "medium": 44,
+        "hard": 17
       },
-      "totalProblems": 37,
+      "totalProblems": 80,
       "masteryThreshold": 0.8,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
+      "minAttemptsRequired": 9,
+      "minUniqueRequired": 7,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 6,
+        "availableDs": 11,
         "minRequired": 2
       }
     },
     {
-      "id": "recursion",
+      "id": "backtracking",
       "classification": "Advanced Technique",
       "problemCounts": {
-        "easy": 3,
-        "medium": 16,
-        "hard": 12
+        "easy": 0,
+        "medium": 28,
+        "hard": 16
       },
-      "totalProblems": 31,
+      "totalProblems": 44,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 7,
+      "minUniqueRequired": 5,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 10,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "monotonic stack",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 2,
+        "medium": 19,
+        "hard": 9
+      },
+      "totalProblems": 30,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 8,
+      "minUniqueRequired": 6,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 4,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "string matching",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 5,
+        "medium": 10,
+        "hard": 13
+      },
+      "totalProblems": 28,
       "masteryThreshold": 0.85,
       "minAttemptsRequired": 8,
       "minUniqueRequired": 6,
       "breadthGate": {
         "type": "distinctDs",
         "availableDs": 8,
-        "minRequired": 2
-      }
-    },
-    {
-      "id": "geometry",
-      "classification": "Advanced Technique",
-      "problemCounts": {
-        "easy": 6,
-        "medium": 12,
-        "hard": 8
-      },
-      "totalProblems": 26,
-      "masteryThreshold": 0.85,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
-      "breadthGate": {
-        "type": "distinctDs",
-        "availableDs": 3,
         "minRequired": 2
       }
     },
@@ -611,10 +594,10 @@
       "classification": "Advanced Technique",
       "problemCounts": {
         "easy": 2,
-        "medium": 15,
-        "hard": 6
+        "medium": 14,
+        "hard": 8
       },
-      "totalProblems": 23,
+      "totalProblems": 24,
       "masteryThreshold": 0.85,
       "minAttemptsRequired": 8,
       "minUniqueRequired": 6,
@@ -630,15 +613,15 @@
       "problemCounts": {
         "easy": 0,
         "medium": 14,
-        "hard": 9
+        "hard": 7
       },
-      "totalProblems": 23,
+      "totalProblems": 21,
       "masteryThreshold": 0.85,
       "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 3,
+        "availableDs": 6,
         "minRequired": 2
       }
     },
@@ -647,11 +630,11 @@
       "classification": "Advanced Technique",
       "problemCounts": {
         "easy": 0,
-        "medium": 7,
-        "hard": 15
+        "medium": 10,
+        "hard": 8
       },
-      "totalProblems": 22,
-      "masteryThreshold": 0.8,
+      "totalProblems": 18,
+      "masteryThreshold": 0.85,
       "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
@@ -665,16 +648,52 @@
       "classification": "Advanced Technique",
       "problemCounts": {
         "easy": 0,
-        "medium": 5,
+        "medium": 8,
         "hard": 8
       },
-      "totalProblems": 13,
-      "masteryThreshold": 0.8,
+      "totalProblems": 16,
+      "masteryThreshold": 0.85,
       "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 3,
+        "availableDs": 7,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "recursion",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 1,
+        "medium": 5,
+        "hard": 8
+      },
+      "totalProblems": 14,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 8,
+      "minUniqueRequired": 6,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 10,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "combinatorics",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 2,
+        "medium": 7,
+        "hard": 5
+      },
+      "totalProblems": 14,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 8,
+      "minUniqueRequired": 6,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 7,
         "minRequired": 2
       }
     },
@@ -683,16 +702,34 @@
       "classification": "Advanced Technique",
       "problemCounts": {
         "easy": 2,
-        "medium": 7,
-        "hard": 3
+        "medium": 3,
+        "hard": 4
       },
-      "totalProblems": 12,
+      "totalProblems": 9,
       "masteryThreshold": 0.85,
-      "minAttemptsRequired": 8,
-      "minUniqueRequired": 6,
+      "minAttemptsRequired": 7,
+      "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 2,
+        "availableDs": 6,
+        "minRequired": 2
+      }
+    },
+    {
+      "id": "geometry",
+      "classification": "Advanced Technique",
+      "problemCounts": {
+        "easy": 2,
+        "medium": 4,
+        "hard": 2
+      },
+      "totalProblems": 8,
+      "masteryThreshold": 0.85,
+      "minAttemptsRequired": 7,
+      "minUniqueRequired": 5,
+      "breadthGate": {
+        "type": "distinctDs",
+        "availableDs": 5,
         "minRequired": 2
       }
     },
@@ -701,16 +738,16 @@
       "classification": "Advanced Technique",
       "problemCounts": {
         "easy": 0,
-        "medium": 4,
-        "hard": 3
+        "medium": 1,
+        "hard": 1
       },
-      "totalProblems": 7,
+      "totalProblems": 2,
       "masteryThreshold": 0.85,
       "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 6,
+        "availableDs": 8,
         "minRequired": 2
       }
     },
@@ -720,16 +757,16 @@
       "problemCounts": {
         "easy": 0,
         "medium": 0,
-        "hard": 3
+        "hard": 2
       },
-      "totalProblems": 3,
+      "totalProblems": 2,
       "masteryThreshold": 0.8,
       "minAttemptsRequired": 6,
       "minUniqueRequired": 5,
       "breadthGate": {
         "type": "distinctDs",
-        "availableDs": 1,
-        "minRequired": 1
+        "availableDs": 2,
+        "minRequired": 2
       }
     }
   ]

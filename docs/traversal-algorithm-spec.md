@@ -129,7 +129,7 @@ All 17 problems carrying the `Monotonic Queue` LC tag classify to `primary_ds: a
    3. Within remaining ties, `totalProblems` descending — biggest pool wins ties. This encodes "master the largest groups first" and is why early movement naturally stays inside `array`/`hash table`/`string`/`matrix` (early on, breadth gates are unsatisfied on every axis, so the gap-closing tiebreak doesn't discriminate yet and this is the tiebreak that actually decides).
    4. Within remaining ties, deprioritize cells whose DS *and* technique are both already mastered (no new signal left to gain there).
 3. "Stay in the active cell" is always a friction-0 option whenever unattempted problems remain in it, and takes priority over moving on when recent performance is weak (§4) — performance overrides movement rather than the algorithm blindly hopping to the next cheapest cell regardless of how the learner is doing.
-4. **Start state**: begin at `array::counting` — the highest-adjacency, highest-population natural entry point (min degree 7 among all cells, every other cell reachable within 2 hops).
+4. **Start state**: begin at `array::none` — the new-DS onboarding redirect (below) applies to the very first cell exactly as it does to any later first-touch of a DS, since a brand-new learner has zero attempts on every DS including `array`. `array::counting` — the highest-adjacency, highest-population cell overall (min degree 7 among all cells, every other cell reachable within 2 hops) — becomes reachable immediately afterward, as `array`'s own highest-ranked, gap-closing first move out of `array::none`.
 
 ### Gap-directed ranking (breadth-aware tiebreak)
 
@@ -151,6 +151,18 @@ Once a node's breadth gate is satisfied, moves along that axis stop being flagge
 **Learning-science grounding.** This follows the variability-of-practice / contextual-interference literature (Battig; Schmidt's schema theory): a technique rehearsed in only one structural context risks a context-bound trick rather than a transferable skill, and deliberately routing practice through additional distinct contexts once the first is comfortable is what strengthens the generalized schema. It's the same "desirable difficulty" logic §5's probe-and-retry difficulty stepping already relies on (Bjork), applied to context-switching instead of problem difficulty — productive as long as it stays bounded and self-terminating, which the self-limiting property above ensures.
 
 **Backstop, not primary mechanism.** An attempt-windowed stagnation escape hatch (distinct DS count over the last ~20-30 attempts stays low despite strong windowed accuracy) remains worth keeping as a defensive fallback for the edge case where every gap-closing candidate happens to be otherwise deprioritized (e.g., already exhausted) — but with gap-directed ranking in place as the primary mechanism, this should rarely need to trigger.
+
+### New-DS onboarding redirect (direct-cell entry point)
+
+**Decided in the 2026-07-14 ground-truth session** (decisions #6/#7 on `ds::none` / `none::technique` cells): a `DS::none` cell — a problem solved by the data structure's native operation alone, no technique layered on top — is the purest non-diagonal move available for building fluency with a DS in isolation, and should be visited before any of that DS's technique-paired cells the first time a learner meets that DS. This section turns that stated intent into an actual selection rule.
+
+**The rule:** whenever the ranking in §3.2 would move the learner to a cell `D::T` where DS node `D` has `total_attempts == 0`, and a populated `D::none` cell exists in `pattern_stats.json`, redirect the destination to `D::none` instead. `D::T` remains reachable immediately afterward with no extra mechanism needed — gap-directed ranking (above) already treats *any* technique-axis move out of a freshly-onboarded DS as gap-closing, since `D`'s `techniques_touched` breadth gate is necessarily unsatisfied right after a first attempt. Only the entry needed a new rule; the exit already falls out of the existing ranking.
+
+**Symmetric for techniques:** a technique node `T` with `total_attempts == 0` and a populated `none::T` cell gets the same redirect before any of `T`'s DS-paired cells, for the same reason on the opposite axis.
+
+**Not universal — only where the data supports it.** Not every DS has a `::none` cell to redirect to: `graph` has none in the current corpus (a graph is never operated on without *some* traversal/algorithm technique layered on), so a first-touch move to any `graph::*` cell proceeds unmodified. Same for 8 of the 26 technique nodes, which have no `none::` instance either. The redirect is conditional on `D::none` (or `none::T`) actually being a populated cell, never assumed to exist.
+
+**Amends §1's "tops out" trigger for direct cells.** §1 defines topping out as "mastery gates on its DS *and* technique node are both already satisfied" — a `D::none` cell has no technique node in play at all, so this reduces to the one applicable node's gate alone: `D::none` tops out (forcing the onward move above) once `D`'s own mastery gates are satisfied, full stop, rather than waiting on a second node that doesn't exist for this cell.
 
 ---
 

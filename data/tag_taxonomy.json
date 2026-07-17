@@ -4,11 +4,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Arrays & Hashing",
-    "totalProblems": 1787,
+    "totalProblems": 1392,
     "problemCounts": {
-      "easy": 371,
-      "medium": 968,
-      "hard": 448
+      "easy": 324,
+      "medium": 735,
+      "hard": 333
     },
     "classification": "Core Concept",
     "relationships": [
@@ -30,67 +30,67 @@
       {
         "to": "sorting",
         "type": "ENABLES",
-        "problemCount": 378
+        "problemCount": 373
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 335
+        "problemCount": 398
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 268
+        "problemCount": 287
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 242
+        "problemCount": 201
       },
       {
         "to": "prefix sum",
         "type": "ENABLES",
-        "problemCount": 159
+        "problemCount": 215
       },
       {
         "to": "bit manipulation",
         "type": "ENABLES",
-        "problemCount": 151
+        "problemCount": 88
       },
       {
         "to": "two pointers",
         "type": "ENABLES",
-        "problemCount": 129
+        "problemCount": 196
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 116
+        "problemCount": 74
       },
       {
         "to": "sliding window",
         "type": "ENABLES",
-        "problemCount": 95
+        "problemCount": 92
       },
       {
         "to": "counting",
         "type": "ENABLES",
-        "problemCount": 89
+        "problemCount": 206
       },
       {
         "to": "backtracking",
         "type": "ENABLES",
-        "problemCount": 56
+        "problemCount": 45
       },
       {
         "to": "monotonic stack",
         "type": "ENABLES",
-        "problemCount": 57
+        "problemCount": 13
       },
       {
         "to": "union find",
         "type": "ENABLES",
-        "problemCount": 52
+        "problemCount": 8
       },
       {
         "to": "queue",
@@ -100,57 +100,77 @@
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 36
+        "problemCount": 33
       },
       {
         "to": "monotonic queue",
         "type": "ENABLES",
-        "problemCount": 17
+        "problemCount": 8
       },
       {
         "to": "enumeration",
         "type": "ENABLES",
-        "problemCount": 56
+        "problemCount": 135
       },
       {
         "to": "math",
         "type": "ENABLES",
-        "problemCount": 233
+        "problemCount": 231
       },
       {
         "to": "geometry",
         "type": "ENABLES",
-        "problemCount": 31
+        "problemCount": 10
       },
       {
         "to": "bitmask",
         "type": "ENABLES",
-        "problemCount": 37
+        "problemCount": 51
       },
       {
         "to": "intervals",
         "type": "ENABLES",
-        "problemCount": 22
+        "problemCount": 16
       },
       {
         "to": "memoization",
         "type": "ENABLES",
-        "problemCount": 19
+        "problemCount": 29
       },
       {
         "to": "recursion",
         "type": "ENABLES",
-        "problemCount": 5
+        "problemCount": 21
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 6
+        "problemCount": 17
       },
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 50
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 49
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 30
+      },
+      {
+        "to": "shortest path",
+        "type": "ENABLES",
+        "problemCount": 7
+      },
+      {
+        "to": "topological sort",
+        "type": "ENABLES",
+        "problemCount": 6
       }
     ]
   },
@@ -159,11 +179,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Arrays & Hashing",
-    "totalProblems": 652,
+    "totalProblems": 404,
     "problemCounts": {
-      "easy": 158,
-      "medium": 388,
-      "hard": 106
+      "easy": 77,
+      "medium": 243,
+      "hard": 84
     },
     "classification": "Core Concept",
     "relationships": [
@@ -180,17 +200,17 @@
       {
         "to": "counting",
         "type": "ENABLES",
-        "problemCount": 131
+        "problemCount": 110
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 53
+        "problemCount": 48
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 42
+        "problemCount": 48
       },
       {
         "to": "queue",
@@ -200,57 +220,117 @@
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 7
+        "problemCount": 10
       },
       {
         "to": "enumeration",
         "type": "ENABLES",
-        "problemCount": 24
+        "problemCount": 50
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 27
+        "problemCount": 17
       },
       {
         "to": "sorting",
         "type": "ENABLES",
-        "problemCount": 9
+        "problemCount": 82
       },
       {
         "to": "math",
         "type": "ENABLES",
-        "problemCount": 8
+        "problemCount": 42
       },
       {
         "to": "two pointers",
         "type": "ENABLES",
-        "problemCount": 6
+        "problemCount": 16
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 6
-      },
-      {
-        "to": "union find",
-        "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 30
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 34
       },
       {
         "to": "bit manipulation",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 17
       },
       {
         "to": "backtracking",
         "type": "ENABLES",
+        "problemCount": 21
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 48
+      },
+      {
+        "to": "recursion",
+        "type": "ENABLES",
+        "problemCount": 17
+      },
+      {
+        "to": "bitmask",
+        "type": "ENABLES",
+        "problemCount": 10
+      },
+      {
+        "to": "depth-first search",
+        "type": "ENABLES",
+        "problemCount": 52
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 26
+      },
+      {
+        "to": "topological sort",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "prefix sum",
+        "type": "ENABLES",
+        "problemCount": 39
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 15
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 8
+      },
+      {
+        "to": "shortest path",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "monotonic stack",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "geometry",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "intervals",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -259,11 +339,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "String",
-    "totalProblems": 749,
+    "totalProblems": 231,
     "problemCounts": {
-      "easy": 214,
-      "medium": 372,
-      "hard": 163
+      "easy": 96,
+      "medium": 107,
+      "hard": 28
     },
     "classification": "Core Concept",
     "relationships": [
@@ -280,67 +360,62 @@
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 121
+        "problemCount": 15
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 103
+        "problemCount": 52
       },
       {
         "to": "counting",
         "type": "ENABLES",
-        "problemCount": 71
+        "problemCount": 27
       },
       {
         "to": "two pointers",
         "type": "ENABLES",
-        "problemCount": 68
+        "problemCount": 54
       },
       {
         "to": "sorting",
         "type": "ENABLES",
-        "problemCount": 63
+        "problemCount": 9
       },
       {
         "to": "sliding window",
         "type": "ENABLES",
-        "problemCount": 48
+        "problemCount": 22
       },
       {
         "to": "backtracking",
         "type": "ENABLES",
-        "problemCount": 43
+        "problemCount": 17
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 36
+        "problemCount": 22
       },
       {
         "to": "bit manipulation",
         "type": "ENABLES",
-        "problemCount": 36
+        "problemCount": 6
       },
       {
         "to": "prefix sum",
         "type": "ENABLES",
-        "problemCount": 32
+        "problemCount": 9
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 26
+        "problemCount": 3
       },
       {
         "to": "recursion",
         "type": "ENABLES",
-        "problemCount": 16
-      },
-      {
-        "to": "monotonic stack",
-        "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 14
       },
       {
         "to": "queue",
@@ -350,27 +425,42 @@
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 3
       },
       {
         "to": "enumeration",
         "type": "ENABLES",
-        "problemCount": 19
+        "problemCount": 29
       },
       {
         "to": "math",
         "type": "ENABLES",
-        "problemCount": 85
+        "problemCount": 42
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 5
+        "problemCount": 2
       },
       {
-        "to": "union find",
+        "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 6
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 20
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -379,11 +469,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Linked List",
-    "totalProblems": 79,
+    "totalProblems": 54,
     "problemCounts": {
-      "easy": 15,
-      "medium": 57,
-      "hard": 7
+      "easy": 12,
+      "medium": 39,
+      "hard": 3
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -395,12 +485,12 @@
       {
         "to": "two pointers",
         "type": "ENABLES",
-        "problemCount": 18
+        "problemCount": 29
       },
       {
         "to": "recursion",
         "type": "ENABLES",
-        "problemCount": 10
+        "problemCount": 7
       },
       {
         "to": "queue",
@@ -410,17 +500,42 @@
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 2
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 12
+        "problemCount": 9
       },
       {
         "to": "counting",
         "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 3
+      },
+      {
+        "to": "depth-first search",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "greedy",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -429,11 +544,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Linked List",
-    "totalProblems": 11,
+    "totalProblems": 2,
     "problemCounts": {
-      "easy": 1,
-      "medium": 6,
-      "hard": 4
+      "easy": 0,
+      "medium": 1,
+      "hard": 1
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -444,7 +559,7 @@
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 7
+        "problemCount": 1
       }
     ]
   },
@@ -453,13 +568,13 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Trees",
-    "totalProblems": 239,
+    "totalProblems": 68,
     "problemCounts": {
-      "easy": 41,
-      "medium": 149,
-      "hard": 49
+      "easy": 7,
+      "medium": 34,
+      "hard": 27
     },
-    "classification": "Core Concept",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "graph",
@@ -468,32 +583,117 @@
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 187
+        "problemCount": 66
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 82
+        "problemCount": 9
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 31
+        "problemCount": 10
       },
       {
         "to": "recursion",
         "type": "ENABLES",
-        "problemCount": 8
+        "problemCount": 11
       },
       {
         "to": "backtracking",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 1
       },
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 11
+        "problemCount": 3
+      },
+      {
+        "to": "intervals",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "bit manipulation",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 3
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 9
+      },
+      {
+        "to": "binary search",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "greedy",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 3
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "prefix sum",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "simulation",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "geometry",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "topological sort",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 2
       }
     ]
   },
@@ -502,11 +702,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Trees",
-    "totalProblems": 176,
+    "totalProblems": 70,
     "problemCounts": {
-      "easy": 38,
-      "medium": 122,
-      "hard": 16
+      "easy": 24,
+      "medium": 40,
+      "hard": 6
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -517,27 +717,62 @@
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 134
+        "problemCount": 74
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 60
+        "problemCount": 11
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 13
+        "problemCount": 7
       },
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 9
+        "problemCount": 4
       },
       {
         "to": "recursion",
         "type": "ENABLES",
+        "problemCount": 31
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "binary search",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "greedy",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "backtracking",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "bit manipulation",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -546,11 +781,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Trees",
-    "totalProblems": 40,
+    "totalProblems": 20,
     "problemCounts": {
-      "easy": 10,
-      "medium": 27,
-      "hard": 3
+      "easy": 2,
+      "medium": 13,
+      "hard": 5
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -561,27 +796,57 @@
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 24
+        "problemCount": 9
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 9
       },
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 1
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 1
       },
       {
         "to": "recursion",
         "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "intervals",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "greedy",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "simulation",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -590,23 +855,23 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Tries",
-    "totalProblems": 55,
+    "totalProblems": 33,
     "problemCounts": {
-      "easy": 4,
-      "medium": 27,
-      "hard": 24
+      "easy": 1,
+      "medium": 15,
+      "hard": 17
     },
     "classification": "Advanced Technique",
     "relationships": [
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 9
+        "problemCount": 11
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 7
+        "problemCount": 6
       },
       {
         "to": "backtracking",
@@ -614,14 +879,59 @@
         "problemCount": 3
       },
       {
-        "to": "simulation",
+        "to": "bit manipulation",
         "type": "ENABLES",
         "problemCount": 4
       },
       {
-        "to": "bit manipulation",
+        "to": "recursion",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 7
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "greedy",
         "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 7
+      },
+      {
+        "to": "intervals",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "breadth-first search",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -630,23 +940,23 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Heap / Priority Queue",
-    "totalProblems": 183,
+    "totalProblems": 68,
     "problemCounts": {
-      "easy": 15,
-      "medium": 99,
-      "hard": 69
+      "easy": 6,
+      "medium": 33,
+      "hard": 29
     },
     "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "sorting",
         "type": "ENABLES",
-        "problemCount": 74
+        "problemCount": 26
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 52
+        "problemCount": 45
       },
       {
         "to": "shortest path",
@@ -659,24 +969,74 @@
         "problemCount": 14
       },
       {
-        "to": "divide and conquer",
-        "type": "ENABLES",
-        "problemCount": 9
-      },
-      {
-        "to": "monotonic queue",
-        "type": "ENABLES",
-        "problemCount": 12
-      },
-      {
         "to": "intervals",
         "type": "ENABLES",
-        "problemCount": 5
+        "problemCount": 2
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 12
+        "problemCount": 10
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 8
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "breadth-first search",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 3
+      },
+      {
+        "to": "dynamic programming",
+        "type": "ENABLES",
+        "problemCount": 9
+      },
+      {
+        "to": "prefix sum",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "binary search",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "bit manipulation",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "depth-first search",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -685,58 +1045,93 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Graphs",
-    "totalProblems": 152,
+    "totalProblems": 70,
     "problemCounts": {
-      "easy": 3,
-      "medium": 72,
-      "hard": 77
+      "easy": 0,
+      "medium": 35,
+      "hard": 35
     },
     "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 67
+        "problemCount": 54
       },
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 65
+        "problemCount": 31
       },
       {
         "to": "topological sort",
         "type": "ENABLES",
-        "problemCount": 32
+        "problemCount": 25
       },
       {
         "to": "shortest path",
         "type": "ENABLES",
-        "problemCount": 31
+        "problemCount": 16
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 23
+        "problemCount": 24
       },
       {
         "to": "backtracking",
         "type": "ENABLES",
-        "problemCount": 14
-      },
-      {
-        "to": "union find",
-        "type": "ENABLES",
-        "problemCount": 36
+        "problemCount": 3
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 7
+        "problemCount": 9
       },
       {
         "to": "bitmask",
         "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "recursion",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 8
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 8
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -745,11 +1140,11 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Matrix",
-    "totalProblems": 241,
+    "totalProblems": 137,
     "problemCounts": {
-      "easy": 36,
-      "medium": 138,
-      "hard": 67
+      "easy": 23,
+      "medium": 79,
+      "hard": 35
     },
     "classification": "Core Concept",
     "relationships": [
@@ -760,27 +1155,27 @@
       {
         "to": "breadth-first search",
         "type": "ENABLES",
-        "problemCount": 64
+        "problemCount": 33
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 48
+        "problemCount": 50
       },
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 37
+        "problemCount": 26
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 28
+        "problemCount": 23
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 20
+        "problemCount": 12
       },
       {
         "to": "prefix sum",
@@ -790,22 +1185,17 @@
       {
         "to": "backtracking",
         "type": "ENABLES",
-        "problemCount": 8
-      },
-      {
-        "to": "union find",
-        "type": "ENABLES",
-        "problemCount": 24
+        "problemCount": 9
       },
       {
         "to": "divide and conquer",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 8
       },
       {
         "to": "enumeration",
         "type": "ENABLES",
-        "problemCount": 8
+        "problemCount": 21
       },
       {
         "to": "shortest path",
@@ -815,42 +1205,67 @@
       {
         "to": "counting",
         "type": "ENABLES",
-        "problemCount": 16
+        "problemCount": 8
       },
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 9
+        "problemCount": 10
       },
       {
         "to": "two pointers",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 7
       },
       {
         "to": "sorting",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 9
       },
       {
         "to": "monotonic stack",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 2
       },
       {
         "to": "bit manipulation",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 8
       },
       {
         "to": "topological sort",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 2
       },
       {
         "to": "math",
         "type": "ENABLES",
+        "problemCount": 12
+      },
+      {
+        "to": "memoization",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "bitmask",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "sliding window",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -859,11 +1274,11 @@
     "tier": 1,
     "nodeType": "Hybrid",
     "patternCategory": "Stack",
-    "totalProblems": 164,
+    "totalProblems": 88,
     "problemCounts": {
-      "easy": 23,
-      "medium": 92,
-      "hard": 49
+      "easy": 10,
+      "medium": 48,
+      "hard": 30
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -885,7 +1300,7 @@
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 14
+        "problemCount": 12
       },
       {
         "to": "depth-first search",
@@ -894,7 +1309,7 @@
       {
         "to": "depth-first search",
         "type": "ENABLES",
-        "problemCount": 3
+        "problemCount": 34
       },
       {
         "to": "queue",
@@ -904,12 +1319,82 @@
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 5
+        "problemCount": 14
       },
       {
         "to": "recursion",
         "type": "ENABLES",
+        "problemCount": 7
+      },
+      {
+        "to": "monotonic stack",
+        "type": "ENABLES",
+        "problemCount": 47
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 10
+      },
+      {
+        "to": "topological sort",
+        "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "breadth-first search",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "dynamic programming",
+        "type": "ENABLES",
+        "problemCount": 10
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "binary search",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "backtracking",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "geometry",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "string matching",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "prefix sum",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -918,13 +1403,13 @@
     "tier": 1,
     "nodeType": "Hybrid",
     "patternCategory": "Stack",
-    "totalProblems": 63,
+    "totalProblems": 30,
     "problemCounts": {
       "easy": 2,
-      "medium": 37,
-      "hard": 24
+      "medium": 19,
+      "hard": 9
     },
-    "classification": "Fundamental Technique",
+    "classification": "Advanced Technique",
     "relationships": [
       {
         "to": "stack",
@@ -947,11 +1432,11 @@
     "tier": 1,
     "nodeType": "Hybrid",
     "patternCategory": "Graphs",
-    "totalProblems": 83,
+    "totalProblems": 49,
     "problemCounts": {
       "easy": 1,
-      "medium": 44,
-      "hard": 38
+      "medium": 18,
+      "hard": 30
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -977,6 +1462,71 @@
       {
         "to": "breadth-first search",
         "type": "ALTERNATIVE"
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 16
+      },
+      {
+        "to": "greedy",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "breadth-first search",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "enumeration",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 4
+      },
+      {
+        "to": "depth-first search",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "bit manipulation",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "prefix sum",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "backtracking",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "simulation",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "geometry",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -985,13 +1535,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Two Pointers",
-    "totalProblems": 210,
+    "totalProblems": 144,
     "problemCounts": {
-      "easy": 59,
-      "medium": 126,
-      "hard": 25
+      "easy": 47,
+      "medium": 81,
+      "hard": 16
     },
-    "classification": "Core Concept",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "array",
@@ -1020,11 +1570,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Sliding Window",
-    "totalProblems": 142,
+    "totalProblems": 95,
     "problemCounts": {
-      "easy": 18,
-      "medium": 85,
-      "hard": 39
+      "easy": 16,
+      "medium": 58,
+      "hard": 21
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -1058,13 +1608,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Binary Search",
-    "totalProblems": 289,
+    "totalProblems": 109,
     "problemCounts": {
-      "easy": 30,
-      "medium": 155,
-      "hard": 104
+      "easy": 16,
+      "medium": 60,
+      "hard": 33
     },
-    "classification": "Core Concept",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "array",
@@ -1097,11 +1647,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Prefix Sum",
-    "totalProblems": 187,
+    "totalProblems": 125,
     "problemCounts": {
-      "easy": 17,
-      "medium": 117,
-      "hard": 53
+      "easy": 14,
+      "medium": 85,
+      "hard": 26
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -1132,11 +1682,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Sorting",
-    "totalProblems": 428,
+    "totalProblems": 260,
     "problemCounts": {
-      "easy": 84,
-      "medium": 251,
-      "hard": 93
+      "easy": 25,
+      "medium": 153,
+      "hard": 82
     },
     "classification": "Core Concept",
     "relationships": [
@@ -1157,13 +1707,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Counting",
-    "totalProblems": 153,
+    "totalProblems": 220,
     "problemCounts": {
-      "easy": 52,
-      "medium": 86,
-      "hard": 15
+      "easy": 83,
+      "medium": 118,
+      "hard": 19
     },
-    "classification": "Fundamental Technique",
+    "classification": "Core Concept",
     "relationships": [
       {
         "to": "hash table",
@@ -1187,11 +1737,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Simulation",
-    "totalProblems": 166,
+    "totalProblems": 105,
     "problemCounts": {
-      "easy": 70,
-      "medium": 84,
-      "hard": 12
+      "easy": 33,
+      "medium": 61,
+      "hard": 11
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -1222,13 +1772,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Bit Manipulation",
-    "totalProblems": 229,
+    "totalProblems": 96,
     "problemCounts": {
-      "easy": 48,
-      "medium": 107,
-      "hard": 74
+      "easy": 31,
+      "medium": 46,
+      "hard": 19
     },
-    "classification": "Core Concept",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "array",
@@ -1257,11 +1807,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Bit Manipulation",
-    "totalProblems": 47,
+    "totalProblems": 18,
     "problemCounts": {
       "easy": 0,
-      "medium": 16,
-      "hard": 31
+      "medium": 10,
+      "hard": 8
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1286,11 +1836,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Recursion",
-    "totalProblems": 46,
+    "totalProblems": 14,
     "problemCounts": {
-      "easy": 9,
-      "medium": 22,
-      "hard": 15
+      "easy": 1,
+      "medium": 5,
+      "hard": 8
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1320,11 +1870,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Graphs",
-    "totalProblems": 305,
+    "totalProblems": 200,
     "problemCounts": {
-      "easy": 39,
-      "medium": 193,
-      "hard": 73
+      "easy": 31,
+      "medium": 120,
+      "hard": 49
     },
     "classification": "Core Concept",
     "relationships": [
@@ -1373,13 +1923,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Graphs",
-    "totalProblems": 235,
+    "totalProblems": 93,
     "problemCounts": {
-      "easy": 20,
-      "medium": 148,
-      "hard": 67
+      "easy": 2,
+      "medium": 60,
+      "hard": 31
     },
-    "classification": "Core Concept",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "tree",
@@ -1412,11 +1962,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Dynamic Programming",
-    "totalProblems": 549,
+    "totalProblems": 320,
     "problemCounts": {
-      "easy": 13,
-      "medium": 270,
-      "hard": 266
+      "easy": 4,
+      "medium": 162,
+      "hard": 154
     },
     "classification": "Core Concept",
     "relationships": [
@@ -1465,11 +2015,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Dynamic Programming",
-    "totalProblems": 41,
+    "totalProblems": 2,
     "problemCounts": {
-      "easy": 3,
-      "medium": 12,
-      "hard": 26
+      "easy": 0,
+      "medium": 1,
+      "hard": 1
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1493,11 +2043,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Greedy",
-    "totalProblems": 391,
+    "totalProblems": 199,
     "problemCounts": {
-      "easy": 44,
-      "medium": 262,
-      "hard": 85
+      "easy": 30,
+      "medium": 131,
+      "hard": 38
     },
     "classification": "Core Concept",
     "relationships": [
@@ -1533,13 +2083,13 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Backtracking",
-    "totalProblems": 106,
+    "totalProblems": 44,
     "problemCounts": {
-      "easy": 3,
-      "medium": 71,
-      "hard": 32
+      "easy": 0,
+      "medium": 28,
+      "hard": 16
     },
-    "classification": "Fundamental Technique",
+    "classification": "Advanced Technique",
     "relationships": [
       {
         "to": "array",
@@ -1585,11 +2135,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Advanced Graphs",
-    "totalProblems": 32,
+    "totalProblems": 16,
     "problemCounts": {
       "easy": 0,
-      "medium": 14,
-      "hard": 18
+      "medium": 8,
+      "hard": 8
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1613,11 +2163,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Advanced Graphs",
-    "totalProblems": 31,
+    "totalProblems": 21,
     "problemCounts": {
       "easy": 0,
-      "medium": 18,
-      "hard": 13
+      "medium": 14,
+      "hard": 7
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1647,11 +2197,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Intervals",
-    "totalProblems": 26,
+    "totalProblems": 9,
     "problemCounts": {
-      "easy": 1,
-      "medium": 19,
-      "hard": 6
+      "easy": 2,
+      "medium": 3,
+      "hard": 4
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1677,11 +2227,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Math",
-    "totalProblems": 542,
+    "totalProblems": 236,
     "problemCounts": {
-      "easy": 140,
-      "medium": 264,
-      "hard": 138
+      "easy": 79,
+      "medium": 110,
+      "hard": 47
     },
     "classification": "Core Concept",
     "relationships": [
@@ -1707,11 +2257,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Math",
-    "totalProblems": 38,
+    "totalProblems": 8,
     "problemCounts": {
-      "easy": 9,
-      "medium": 16,
-      "hard": 13
+      "easy": 2,
+      "medium": 4,
+      "hard": 2
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1731,13 +2281,13 @@
     "tier": 1,
     "nodeType": "DataStructure",
     "patternCategory": "Queue",
-    "totalProblems": 46,
+    "totalProblems": 70,
     "problemCounts": {
-      "easy": 7,
-      "medium": 20,
+      "easy": 6,
+      "medium": 45,
       "hard": 19
     },
-    "classification": "Advanced Technique",
+    "classification": "Fundamental Technique",
     "relationships": [
       {
         "to": "array",
@@ -1772,22 +2322,22 @@
       {
         "to": "sliding window",
         "type": "ENABLES",
-        "problemCount": 12
+        "problemCount": 11
       },
       {
         "to": "dynamic programming",
         "type": "ENABLES",
-        "problemCount": 10
+        "problemCount": 11
       },
       {
         "to": "binary search",
         "type": "ENABLES",
-        "problemCount": 8
+        "problemCount": 7
       },
       {
         "to": "simulation",
         "type": "ENABLES",
-        "problemCount": 7
+        "problemCount": 13
       },
       {
         "to": "prefix sum",
@@ -1797,12 +2347,67 @@
       {
         "to": "greedy",
         "type": "ENABLES",
-        "problemCount": 4
+        "problemCount": 6
       },
       {
         "to": "bit manipulation",
         "type": "ENABLES",
         "problemCount": 3
+      },
+      {
+        "to": "monotonic queue",
+        "type": "ENABLES",
+        "problemCount": 14
+      },
+      {
+        "to": "breadth-first search",
+        "type": "ENABLES",
+        "problemCount": 135
+      },
+      {
+        "to": "topological sort",
+        "type": "ENABLES",
+        "problemCount": 15
+      },
+      {
+        "to": "counting",
+        "type": "ENABLES",
+        "problemCount": 6
+      },
+      {
+        "to": "depth-first search",
+        "type": "ENABLES",
+        "problemCount": 5
+      },
+      {
+        "to": "bitmask",
+        "type": "ENABLES",
+        "problemCount": 3
+      },
+      {
+        "to": "sorting",
+        "type": "ENABLES",
+        "problemCount": 10
+      },
+      {
+        "to": "two pointers",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "combinatorics",
+        "type": "ENABLES",
+        "problemCount": 1
+      },
+      {
+        "to": "math",
+        "type": "ENABLES",
+        "problemCount": 2
+      },
+      {
+        "to": "shortest path",
+        "type": "ENABLES",
+        "problemCount": 1
       }
     ]
   },
@@ -1811,11 +2416,11 @@
     "tier": 1,
     "nodeType": "Hybrid",
     "patternCategory": "Queue",
-    "totalProblems": 17,
+    "totalProblems": 2,
     "problemCounts": {
       "easy": 0,
-      "medium": 5,
-      "hard": 12
+      "medium": 0,
+      "hard": 2
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1840,11 +2445,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Divide and Conquer",
-    "totalProblems": 47,
+    "totalProblems": 24,
     "problemCounts": {
-      "easy": 5,
-      "medium": 25,
-      "hard": 17
+      "easy": 2,
+      "medium": 14,
+      "hard": 8
     },
     "classification": "Advanced Technique",
     "relationships": [
@@ -1900,11 +2505,11 @@
     "tier": 1,
     "nodeType": "Technique",
     "patternCategory": "Enumeration",
-    "totalProblems": 99,
+    "totalProblems": 80,
     "problemCounts": {
-      "easy": 25,
-      "medium": 49,
-      "hard": 25
+      "easy": 19,
+      "medium": 44,
+      "hard": 17
     },
     "classification": "Fundamental Technique",
     "relationships": [
@@ -1927,6 +2532,48 @@
         "to": "matrix",
         "type": "REQUIRES",
         "problemCount": 8
+      }
+    ]
+  },
+  {
+    "id": "combinatorics",
+    "tier": 1,
+    "nodeType": "Technique",
+    "patternCategory": "Math",
+    "totalProblems": 14,
+    "problemCounts": {
+      "easy": 2,
+      "medium": 7,
+      "hard": 5
+    },
+    "classification": "Advanced Technique",
+    "provenance": "ground-truth-pilot-2026-07-14 — n=1 (Unique Paths), split out of the 'math' catch-all because it names a distinct closed-form/counting-formula technique the generic 'math' label was hiding. Counts and relationships are NOT corpus-derived yet, unlike this file's other nodes — revisit once more of the corpus is ground-truthed via build_neetcode_ground_truth.py's methodology.",
+    "relationships": [
+      {
+        "to": "array",
+        "type": "REQUIRES",
+        "problemCount": 1
+      }
+    ]
+  },
+  {
+    "id": "string matching",
+    "tier": 1,
+    "nodeType": "Technique",
+    "patternCategory": "String",
+    "totalProblems": 28,
+    "problemCounts": {
+      "easy": 5,
+      "medium": 10,
+      "hard": 13
+    },
+    "classification": "Advanced Technique",
+    "provenance": "ground-truth-pilot-2026-07-14 — n=1 (Subtree of Another Tree's alternate approach: serialize both trees to strings via DFS, then substring-match, e.g. KMP/Rabin-Karp). Counts and relationships are NOT corpus-derived yet, unlike this file's other nodes — revisit once more of the corpus is ground-truthed via build_neetcode_ground_truth.py's methodology.",
+    "relationships": [
+      {
+        "to": "string",
+        "type": "REQUIRES",
+        "problemCount": 1
       }
     ]
   }
