@@ -55,3 +55,41 @@ export function evaluateMasteryGates({
 
   return { mastered, volumeOK, uniqueOK, accuracyOK, breadthOK, allGatesPass };
 }
+
+/**
+ * Continuous 0-1 "how close to fully mastered" score for one node, built
+ * from the same 4 gates evaluateMasteryGates checks pass/fail on -- but
+ * unlike that function, this never collapses to a boolean. Each applicable
+ * gate contributes its own progress fraction (value/required, capped at 1
+ * so an already-cleared gate doesn't earn extra credit for exceeding its
+ * bar), then the whole thing is averaged. Mirrors the progressFraction
+ * formula cellTraversalService.js's gateGapEntries already uses for the
+ * Learning Path page's "Road Ahead" display -- this is the same idea
+ * reused as a ranking signal instead of a display one (see
+ * docs/traversal-algorithm-spec.md §3's mastery-closeness tiebreak).
+ *
+ * The breadth gate is skipped (never included in the average) when
+ * requirements.breadthMinRequired is null, same "applicable" convention
+ * evaluateMasteryGates and gateGapEntries both already use.
+ * @param {Object} params
+ * @param {number} params.totalAttempts
+ * @param {number} params.uniqueProblems
+ * @param {number} params.masteryRatio
+ * @param {{masteryThreshold:number, minAttemptsRequired:number, minUniqueRequired:number, breadthMinRequired?:number|null}} params.requirements
+ * @param {number} [params.breadthCount]
+ * @returns {number} 0-1, 1 meaning every applicable gate is already satisfied
+ */
+export function computeMasteryCloseness({ totalAttempts, uniqueProblems, masteryRatio, requirements, breadthCount }) {
+  const progressFraction = (value, required) => (required > 0 ? Math.min(1, value / required) : 1);
+
+  const fractions = [
+    progressFraction(totalAttempts, requirements.minAttemptsRequired),
+    progressFraction(uniqueProblems, requirements.minUniqueRequired),
+    progressFraction(masteryRatio, requirements.masteryThreshold),
+  ];
+  if (requirements.breadthMinRequired != null) {
+    fractions.push(progressFraction(breadthCount ?? 0, requirements.breadthMinRequired));
+  }
+
+  return fractions.reduce((sum, f) => sum + f, 0) / fractions.length;
+}

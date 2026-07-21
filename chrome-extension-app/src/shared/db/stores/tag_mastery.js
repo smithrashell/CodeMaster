@@ -248,14 +248,103 @@ export function calculateMasteryRatio(masteryData) {
     : 0;
 }
 
+// Node-level volume-floor scaling (decided 2026-07-21, replacing node_mastery.json's
+// baked-in sqrt(total/10) numbers -- see calculateNodeMinimumAttempts below).
+const NODE_VOLUME_SCALING_MULTIPLIER = 3;
+const NODE_VOLUME_FLOOR = 6;
+const NODE_VOLUME_CEILING = 50;
+
+/**
+ * How many total attempts, aggregated across every cell a DS/technique node
+ * spans, count as a genuinely meaningful volume floor for that node's own
+ * mastery gate. Same general shape as node_mastery.json's precomputed
+ * numbers (2 attempts per populated difficulty tier + sublinear
+ * sqrt(total/10) scaling, floor/ceiling clamped) but with the scaling term
+ * multiplied up 3x and the ceiling raised from 30 to 50.
+ *
+ * Why: the original (multiplier=1) formula was checked against real usage
+ * and found to go essentially silent almost immediately for big hub nodes --
+ * "array" (1392 aggregate problems) computed to 18, which a genuinely
+ * active learner clears by roughly their 20th attempt, leaving ~70+ more
+ * real attempts (many users end up well past 90) where the volume/unique
+ * gates are already satisfied and contribute nothing further; accuracy
+ * ends up doing 100% of the real gatekeeping from that point on. The
+ * multiplier is a deliberate tuning choice (not a "correction" to some
+ * known-right original number -- there isn't one), picked to make volume a
+ * more durable, meaningfully-differentiated checkpoint between small and
+ * large nodes without pushing toward a flat-percentage-of-pool scheme
+ * (e.g. 25% of array's 1392 would be ~348 attempts -- reintroducing the
+ * "excessive attempts for a huge topic" problem the sqrt shape exists to
+ * avoid in the first place). Still purely sublinear, still floor/ceiling
+ * clamped, same philosophy as before, just recalibrated.
+ *
+ * Computed live from problemCounts rather than reading node_mastery.json's
+ * own (now-superseded) minAttemptsRequired/minUniqueRequired fields -- no
+ * data regeneration needed, and no dependency on generate_node_mastery.py,
+ * which isn't checked into this repo. getNodeConfig(nodeId).minAttemptsRequired
+ * itself is left untouched/unread from here on for any REAL node (still the
+ * old formula's output, now vestigial) -- except where cellSelection.js's
+ * isCellOverdwelled still reads it directly for a DIFFERENT, cell-scoped
+ * question that has its own separate, not-yet-implemented redesign pending.
+ *
+ * getMasteryRequirements below only calls this when problemCounts is
+ * actually present. Every real bundled node config has one; synthetic
+ * test configs built without it (e.g. tag_mastery.real.test.js's
+ * makeNodeConfig helper, which injects tiny explicit thresholds like 1-4 to
+ * test gate-crossing logic without simulating dozens of attempts) fall back
+ * to their own explicit minAttemptsRequired/minUniqueRequired fields
+ * unchanged -- deliberate, not an oversight: this formula's floor (6) can
+ * never go low enough to replace what those tests need to inject directly.
+ * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
+ * @returns {number}
+ */
+export function calculateNodeMinimumAttempts(problemCounts) {
+  const { easy = 0, medium = 0, hard = 0 } = problemCounts || {};
+  const total = easy + medium + hard;
+  const tiers = (easy > 0 ? 1 : 0) + (medium > 0 ? 1 : 0) + (hard > 0 ? 1 : 0);
+  const baseCoverage = tiers * 2;
+  const scalingFactor = Math.ceil(NODE_VOLUME_SCALING_MULTIPLIER * Math.sqrt(total / 10));
+  return Math.min(NODE_VOLUME_CEILING, Math.max(NODE_VOLUME_FLOOR, baseCoverage + scalingFactor));
+}
+
 export function getMasteryRequirements(nodeId) {
   const config = getNodeConfig(nodeId);
   const masteryThreshold = config?.masteryThreshold ?? 0.80;
-  const minAttemptsRequired = config?.minAttemptsRequired ?? 6;
-  const minUniqueRequired = config?.minUniqueRequired ?? Math.ceil(minAttemptsRequired * 0.7);
+  const minAttemptsRequired = config?.problemCounts
+    ? calculateNodeMinimumAttempts(config.problemCounts)
+    : (config?.minAttemptsRequired ?? 6);
+  const minUniqueRequired = config?.problemCounts
+    ? Math.ceil(minAttemptsRequired * 0.7)
+    : (config?.minUniqueRequired ?? Math.ceil(minAttemptsRequired * 0.7));
   const breadthMinRequired = config?.breadthGate?.minRequired ?? null;
 
   return { masteryThreshold, minAttemptsRequired, minUniqueRequired, breadthMinRequired };
+}
+
+/**
+ * Pulls the 4 raw mastery-gate inputs (requirements + totalAttempts/
+ * uniqueProblems/masteryRatio/breadthCount) for one node out of its
+ * tag_mastery record. Shared by every evaluateMasteryGates/
+ * computeMasteryCloseness caller (cellTraversalService.js's
+ * buildNodeGateEntry for the grid's gate display, cellSelection.js's
+ * mastery-closeness ranking tiebreak for cell selection) so the
+ * masteryRecord -> raw-gate-input extraction can't drift between them --
+ * same reasoning as evaluateMasteryGates itself living in one shared place.
+ * @param {string} nodeId
+ * @param {Object|null} masteryRecord - tag_mastery record for this node, or null if never attempted
+ * @returns {{requirements:Object, totalAttempts:number, uniqueProblems:number, masteryRatio:number, breadthCount:number}}
+ */
+export function extractNodeMasteryInputs(nodeId, masteryRecord) {
+  const nodeConfig = getNodeConfig(nodeId);
+  const requirements = getMasteryRequirements(nodeId);
+  const totalAttempts = masteryRecord?.total_attempts ?? 0;
+  const uniqueProblems = new Set(masteryRecord?.attempted_problem_ids || []).size;
+  const masteryRatio = masteryRecord ? calculateMasteryRatio(masteryRecord) : 0;
+  const breadthCount = masteryRecord && nodeConfig
+    ? new Set(masteryRecord[touchedField(nodeConfig.node_type)] || []).size
+    : 0;
+
+  return { requirements, totalAttempts, uniqueProblems, masteryRatio, breadthCount };
 }
 
 function updateMasteryStatus(masteryData, masteryRatio, { requirements, attemptDate, breadthCount }) {

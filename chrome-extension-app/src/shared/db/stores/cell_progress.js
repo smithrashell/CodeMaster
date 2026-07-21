@@ -271,6 +271,106 @@ export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts, s
 }
 
 /**
+ * How many total/unique attempts within ONE cell count as "genuinely
+ * sampled" for that cell's own pool size — the same sublinear scaling shape
+ * tag_relationships.js's (legacy, module-private) calculateMinimumAttempts
+ * already established for flat tags: a base of 2 attempts per populated
+ * difficulty tier, plus sqrt(total/10) scaling so large cells don't demand
+ * excessive volume, clamped to [6, 30]. Reimplemented locally rather than
+ * imported — that module's mastery-threshold role is being phased out in
+ * favor of node_mastery (docs/issues/tier-progression-vs-cell-traversal-overlap.md),
+ * so this borrows the well-reasoned shape without taking on a live
+ * dependency on code the project is moving away from. Unique floor mirrors
+ * node mastery's own ratio (ceil(minAttempts * 0.7), tag_mastery.js).
+ * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
+ * @returns {{minAttempts:number, minUnique:number}}
+ */
+export function calculateCellSampleFloor(problemCounts) {
+  const { easy = 0, medium = 0, hard = 0 } = problemCounts || {};
+  const total = easy + medium + hard;
+  const tiers = (easy > 0 ? 1 : 0) + (medium > 0 ? 1 : 0) + (hard > 0 ? 1 : 0);
+  const baseCoverage = tiers * 2;
+  const scalingFactor = Math.ceil(Math.sqrt(total / 10));
+  const minAttempts = Math.min(30, Math.max(6, baseCoverage + scalingFactor));
+  const minUnique = Math.ceil(minAttempts * 0.7);
+  return { minAttempts, minUnique };
+}
+
+/**
+ * Cell-local completion signal, independent of whether the DS/technique
+ * NODES this cell belongs to are mastered — those aggregate across EVERY
+ * cell sharing that node, which cuts two ways this closes:
+ *  - A cell can be force-moved by isCellToppedOut (cellSelection.js) with
+ *    zero real engagement of its own, purely because its two nodes happen
+ *    to already be mastered via OTHER cells.
+ *  - Conversely a cell can sit well past "clearly done" locally (high
+ *    accuracy at its own hardest difficulty, solid volume) while its nodes
+ *    stay unmastered because OTHER cells under those nodes are dragging
+ *    accuracy/breadth down, with no local signal to move on except the
+ *    (much later) exhaustion/overdwell backstops.
+ *
+ * True once ALL of: (1) current_difficulty is already at this cell's
+ * highest available tier (availableDifficulties' last entry — never counts
+ * "mastered" while an easier tier is still current and a harder one
+ * exists), (2) total_attempts and unique attempted_problem_ids both clear
+ * calculateCellSampleFloor for this cell's own pool size, (3) the current
+ * recent_results window (already scoped to attempts since the last
+ * difficulty change, so inherently "at the ceiling") clears the SAME
+ * accuracy bar evaluateDifficultyStep uses to decide a step-up is
+ * warranted — reused as-is, not a new threshold.
+ *
+ * Deliberately does NOT special-case small cells whose pool is smaller than
+ * the sample floor: isCellExhausted already force-moves once every problem
+ * in the cell is attempted, so a cell too small to ever reach
+ * calculateCellSampleFloor's minUnique is always caught by exhaustion
+ * first — this simply never gets the chance to fire for it, which is
+ * correct, not a gap.
+ * @param {Object} cellProgress
+ * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
+ * @returns {boolean}
+ */
+export function isCellLocallyMastered(cellProgress, problemCounts) {
+  if (!cellProgress || !problemCounts) return false;
+
+  const ceiling = availableDifficulties(problemCounts).slice(-1)[0];
+  if (!ceiling || cellProgress.current_difficulty !== ceiling) return false;
+
+  const { minAttempts, minUnique } = calculateCellSampleFloor(problemCounts);
+  if ((cellProgress.total_attempts ?? 0) < minAttempts) return false;
+
+  const uniqueCount = new Set(cellProgress.attempted_problem_ids || []).size;
+  if (uniqueCount < minUnique) return false;
+
+  const recent = cellProgress.recent_results;
+  if (!Array.isArray(recent) || recent.length === 0) return false;
+  const accuracy = recent.filter(Boolean).length / recent.length;
+  return accuracy >= STEP_UP_ACCURACY_THRESHOLD;
+}
+
+// Overdwell (cellSelection.js's isCellOverdwelled) should always be a HIGHER
+// bar than isCellLocallyMastered's own sample floor for the same pool -- it
+// exists purely to backstop a learner who's neither exhausted the cell,
+// gotten node-mastered, nor locally mastered it; local mastery should
+// always get the first chance to fire for anyone actually performing well.
+const OVERDWELL_SAMPLE_FLOOR_MULTIPLIER = 2;
+
+/**
+ * How many attempts within a single continuous "stint" of a cell being
+ * active (see cellSelection.js's isCellOverdwelled -- "stint" meaning since
+ * this cell most recently became active, not all-time) count as dwelling
+ * too long without any positive signal. Simply calculateCellSampleFloor's
+ * own volume floor for this cell's pool, doubled -- guarantees overdwell
+ * never fires before local mastery COULD have for the same cell (given
+ * equal-or-better performance), so overdwell only ever catches the case
+ * where neither exhaustion, node mastery, nor local mastery ever fired.
+ * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
+ * @returns {number}
+ */
+export function calculateCellOverdwellCap(problemCounts) {
+  return calculateCellSampleFloor(problemCounts).minAttempts * OVERDWELL_SAMPLE_FLOOR_MULTIPLIER;
+}
+
+/**
  * Returns the progress record for a single cell, or undefined if none
  * exists yet. Opens its own transaction — for standalone reads outside the
  * per-attempt crediting flow (e.g. the traversal algorithm's cell-selection
@@ -363,16 +463,33 @@ export async function buildCellProgressFromAttempts(db, settingsMaxDifficulty) {
  * Used both as a user-triggered recompute and as the one-time migration
  * backfill for existing users who have attempt history but predate this
  * store's existence (see onboardingService.js's needsCellProgressBackfill).
+ *
+ * Also prunes any existing record whose cell no longer receives any attempt
+ * under the CURRENT classification -- mirrors tag_mastery.js's
+ * writeRecomputedNodeMastery prune (which node records already had; cell
+ * records never did). Without this, a cell reclassification (a problem's
+ * primary_ds/primary_technique changing in the bundled data) leaves the old
+ * cell's total_attempts sitting in place forever: the grid keeps showing it
+ * "in progress" even though zero real attempts classify there anymore.
  * @param {string} [settingsMaxDifficulty]
  * @returns {Promise<void>}
  */
 export async function calculateCellProgress(settingsMaxDifficulty) {
   try {
     const db = await openDB();
-    const cellProgressByCell = await buildCellProgressFromAttempts(db, settingsMaxDifficulty);
+    const [cellProgressByCell, existingRecords] = await Promise.all([
+      buildCellProgressFromAttempts(db, settingsMaxDifficulty),
+      getAllCellProgress(),
+    ]);
 
     const transaction = db.transaction(["cell_progress"], "readwrite");
     const store = transaction.objectStore("cell_progress");
+
+    for (const record of existingRecords) {
+      if (!cellProgressByCell.has(record.cell)) {
+        store.delete(record.cell);
+      }
+    }
 
     for (const record of cellProgressByCell.values()) {
       await saveCellProgressRecord(store, record);

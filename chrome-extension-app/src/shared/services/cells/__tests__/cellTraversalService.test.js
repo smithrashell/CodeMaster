@@ -1,7 +1,9 @@
 jest.mock('../../../db/stores/cellSelection.js', () => ({
   getActiveCells: jest.fn(),
+  setActiveCells: jest.fn(),
   buildCellDecisionHelpers: jest.requireActual('../../../db/stores/cellSelection.js').buildCellDecisionHelpers,
   rankAdjacentCells: jest.requireActual('../../../db/stores/cellSelection.js').rankAdjacentCells,
+  realignActiveCells: jest.requireActual('../../../db/stores/cellSelection.js').realignActiveCells,
   getNextCellOverrides: jest.fn(),
   setNextCellOverride: jest.fn(),
   clearNextCellOverride: jest.fn(),
@@ -15,8 +17,7 @@ jest.mock('../../../db/stores/tag_mastery.js', () => {
   const actual = jest.requireActual('../../../db/stores/tag_mastery.js');
   return {
     getAllTagMastery: jest.fn(),
-    calculateMasteryRatio: actual.calculateMasteryRatio,
-    touchedField: actual.touchedField,
+    extractNodeMasteryInputs: actual.extractNodeMasteryInputs,
     getMasteryRequirements: actual.getMasteryRequirements,
   };
 });
@@ -26,17 +27,19 @@ jest.mock('../../../db/stores/attempts.js', () => ({
 
 import {
   getActiveCells,
+  setActiveCells,
   getNextCellOverrides,
   setNextCellOverride as persistNextCellOverride,
 } from '../../../db/stores/cellSelection.js';
 import { getAllCellProgress } from '../../../db/stores/cell_progress.js';
-import { getAllTagMastery } from '../../../db/stores/tag_mastery.js';
+import { getAllTagMastery, getMasteryRequirements } from '../../../db/stores/tag_mastery.js';
 import { getAllAttempts } from '../../../db/stores/attempts.js';
 import { evaluateMasteryGates } from '../../../db/stores/tagMasteryGateHelpers.js';
-import { getAllNodeIds, getNodeConfig } from '../../../constants/masteryNodes.js';
+import { getAllNodeIds } from '../../../constants/masteryNodes.js';
 import {
   CellTraversalService,
   getCellTraversalState,
+  realignActiveCellPointer,
   setNextCellOverride,
   buildCellPath,
   getCellAttemptLog,
@@ -129,6 +132,28 @@ describe('getCellTraversalState', () => {
     expect(state.upNextCandidates[0].currentOverride).toBeNull();
   });
 
+  it('ranks a candidate whose new node is already close to mastery ahead of same-friction candidates with bigger pools', async () => {
+    // array::counting's real neighbors include array::dynamic programming (245
+    // problems) and array::math (96) -- math's technique node is the "new"
+    // node array::math would introduce. Give it a near-maxed mastery record
+    // so every gate is at/near its cap, driving its closeness score to ~1.
+    getAllTagMastery.mockResolvedValue([
+      {
+        tag: 'math',
+        total_attempts: 999,
+        successful_attempts: 999,
+        attempted_problem_ids: Array.from({ length: 999 }, (_, i) => i),
+        recent_results: Array(20).fill(true),
+        ds_touched: Array.from({ length: 20 }, (_, i) => `ds-${i}`),
+      },
+    ]);
+
+    const state = await getCellTraversalState();
+
+    expect(state.upNextCandidates[0].fromCell).toBe('array::counting');
+    expect(state.upNextCandidates[0].candidates[0].cell).toBe('array::math');
+  });
+
   it('surfaces the current override only on the candidate list for its own fromCell', async () => {
     getNextCellOverrides.mockResolvedValue([{ fromCell: 'array::counting', toCell: 'array::two pointers' }]);
 
@@ -219,6 +244,50 @@ describe('getCellTraversalState', () => {
   });
 });
 
+describe('realignActiveCellPointer', () => {
+  it('redirects a zero-attempt active cell to the current top-ranked candidate and persists it', async () => {
+    // Real problem id 242 ("Valid Anagram") credits array::counting -- the
+    // one real cell in this fixture's practice history, so it's the "last
+    // real cell" realignActiveCells re-ranks from.
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 242, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    getAllCellProgress.mockResolvedValue([]); // array::two pointers has 0 real attempts of its own
+    // Score "math" as close to mastery -- array::counting's real top-pool
+    // neighbor would otherwise be array::dynamic programming.
+    getAllTagMastery.mockResolvedValue([
+      {
+        tag: 'math',
+        total_attempts: 999,
+        successful_attempts: 999,
+        attempted_problem_ids: Array.from({ length: 999 }, (_, i) => i),
+        recent_results: Array(20).fill(true),
+        ds_touched: Array.from({ length: 20 }, (_, i) => `ds-${i}`),
+      },
+    ]);
+    setActiveCells.mockResolvedValue(undefined);
+
+    const next = await realignActiveCellPointer();
+
+    expect(next).toEqual([{ cell: 'array::math', role: 'primary', activated_at: expect.any(String), attemptsAtActivation: 0 }]);
+    expect(setActiveCells).toHaveBeenCalledWith(next);
+  });
+
+  it('does not persist anything when the active cell already has real attempts of its own', async () => {
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 242, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    getAllCellProgress.mockResolvedValue([{ cell: 'array::two pointers', total_attempts: 4 }]);
+
+    const next = await realignActiveCellPointer();
+
+    expect(next).toEqual([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
+    expect(setActiveCells).not.toHaveBeenCalled();
+  });
+});
+
 describe('nodeGates', () => {
   it('has exactly one entry per real node (15 DS + 27 technique = 42), not per cell', async () => {
     const state = await getCellTraversalState();
@@ -244,14 +313,15 @@ describe('nodeGates', () => {
   });
 
   it('cross-checks a fully-passing node against a direct call to the real evaluateMasteryGates', async () => {
-    // Manufacture a record that clears every one of "counting"'s real thresholds
-    // (minAttemptsRequired 11, minUniqueRequired 8, masteryThreshold 0.80, breadth 2 DS).
+    // Manufacture a record that clears every one of "counting"'s real thresholds --
+    // sized against getMasteryRequirements('counting') below rather than hardcoded
+    // numbers, so this stays correct across any future formula recalibration.
     const countingRecord = {
       tag: 'counting',
       node_type: 'technique',
-      total_attempts: 12,
-      successful_attempts: 10,
-      attempted_problem_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      total_attempts: 22,
+      successful_attempts: 20,
+      attempted_problem_ids: Array.from({ length: 16 }, (_, i) => i + 1),
       recent_results: [true, true, true, true, true, true, true, true, true, false],
       mastered: false,
       ds_touched: ['array', 'hash table'],
@@ -261,12 +331,7 @@ describe('nodeGates', () => {
     const state = await getCellTraversalState();
     const gate = state.nodeGates.counting;
 
-    const requirements = {
-      masteryThreshold: getNodeConfig('counting').masteryThreshold,
-      minAttemptsRequired: getNodeConfig('counting').minAttemptsRequired,
-      minUniqueRequired: getNodeConfig('counting').minUniqueRequired,
-      breadthMinRequired: getNodeConfig('counting').breadthGate?.minRequired ?? null,
-    };
+    const requirements = getMasteryRequirements('counting');
     const expected = evaluateMasteryGates({
       totalAttempts: countingRecord.total_attempts,
       uniqueProblems: new Set(countingRecord.attempted_problem_ids).size,
@@ -294,20 +359,22 @@ describe('roadAhead', () => {
   });
 
   it('is "close" and names the bottleneck gate when at most 2 gates are open', async () => {
+    // Sized against real getMasteryRequirements('array')/('counting') (volume/unique
+    // floors), not hardcoded numbers -- clears everything except array's breadth.
     getAllTagMastery.mockResolvedValue([
       {
         tag: 'array',
-        total_attempts: 19,
-        successful_attempts: 15,
-        attempted_problem_ids: Array.from({ length: 14 }, (_, i) => i),
+        total_attempts: 42,
+        successful_attempts: 32,
+        attempted_problem_ids: Array.from({ length: 30 }, (_, i) => i),
         techniques_touched: ['two pointers', 'sliding window', 'dfs', 'bfs', 'greedy', 'backtracking'], // 6, needs 7
         mastered: false,
       },
       {
         tag: 'counting',
-        total_attempts: 11,
-        successful_attempts: 9,
-        attempted_problem_ids: Array.from({ length: 8 }, (_, i) => i),
+        total_attempts: 21,
+        successful_attempts: 17,
+        attempted_problem_ids: Array.from({ length: 15 }, (_, i) => i),
         ds_touched: ['array', 'hash table'],
         mastered: false,
       },
@@ -326,17 +393,17 @@ describe('roadAhead', () => {
     getAllTagMastery.mockResolvedValue([
       {
         tag: 'array',
-        total_attempts: 19,
-        successful_attempts: 15,
-        attempted_problem_ids: Array.from({ length: 14 }, (_, i) => i),
+        total_attempts: 42,
+        successful_attempts: 32,
+        attempted_problem_ids: Array.from({ length: 30 }, (_, i) => i),
         techniques_touched: ['two pointers', 'sliding window', 'dfs', 'bfs', 'greedy', 'backtracking', 'binary search'],
         mastered: false,
       },
       {
         tag: 'counting',
-        total_attempts: 11,
-        successful_attempts: 9,
-        attempted_problem_ids: Array.from({ length: 8 }, (_, i) => i),
+        total_attempts: 21,
+        successful_attempts: 17,
+        attempted_problem_ids: Array.from({ length: 15 }, (_, i) => i),
         ds_touched: ['array', 'hash table'],
         mastered: false,
       },
@@ -564,6 +631,21 @@ describe('getNodeAttemptLog', () => {
     const log = await getNodeAttemptLog('array', 'ds');
     expect(log).toEqual([expect.objectContaining({ id: 11, pairedWith: 'two pointers' })]);
   });
+
+  it('includes a compound problem in a secondary node\'s log even though that node is not its primary_technique', async () => {
+    // Real problem: leetcode_id 2 = "Add Two Numbers", cell linked list::simulation,
+    // but its optimal chain's techniques are [simulation, math] -- math mastery is
+    // credited (tag_mastery.js's buildCreditNodes) even though math isn't primary.
+    getAllAttempts.mockResolvedValue([
+      { leetcode_id: 2, success: true, attempt_date: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    const mathLog = await getNodeAttemptLog('math', 'technique');
+    expect(mathLog.map((entry) => entry.id)).toEqual([2]);
+
+    const simulationLog = await getNodeAttemptLog('simulation', 'technique');
+    expect(simulationLog.map((entry) => entry.id)).toEqual([2]);
+  });
 });
 
 describe('getAttemptedProblemStatus', () => {
@@ -623,8 +705,9 @@ describe('setNextCellOverride', () => {
 });
 
 describe('CellTraversalService export shape', () => {
-  it('exposes getCellTraversalState, setNextCellOverride, clearNextCellOverride, getCellAttemptLog, getNodeAttemptLog, and getAttemptedProblemStatus', () => {
+  it('exposes getCellTraversalState, realignActiveCellPointer, setNextCellOverride, clearNextCellOverride, getCellAttemptLog, getNodeAttemptLog, and getAttemptedProblemStatus', () => {
     expect(typeof CellTraversalService.getCellTraversalState).toBe('function');
+    expect(typeof CellTraversalService.realignActiveCellPointer).toBe('function');
     expect(typeof CellTraversalService.setNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.clearNextCellOverride).toBe('function');
     expect(typeof CellTraversalService.getCellAttemptLog).toBe('function');

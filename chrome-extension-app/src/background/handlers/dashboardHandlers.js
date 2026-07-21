@@ -19,6 +19,7 @@ import { getAllSessions } from "../../shared/db/stores/sessions.js";
 import { calculateTagMastery } from "../../shared/db/stores/tag_mastery.js";
 import { getAllAttempts } from "../../shared/db/stores/attempts.js";
 import { fetchAllProblems } from "../../shared/db/stores/problems.js";
+import { realignActiveCellPointer } from "../../shared/services/cells/cellTraversalService.js";
 
 export const dashboardHandlers = {
   getDashboardStatistics: (request, _dependencies, sendResponse, finishRequest) => {
@@ -120,7 +121,12 @@ export const dashboardHandlers = {
   },
 
   recalculateTagMastery: (_request, _dependencies, sendResponse, finishRequest) => {
+    // Recompute node/cell mastery from full attempt history, then re-check
+    // whether the active cell pointer still holds up under that fresh data
+    // (realignActiveCellPointer only ever redirects a cell with zero real
+    // attempts of its own -- never discards practice progress).
     calculateTagMastery()
+      .then(() => realignActiveCellPointer())
       .then(() => sendResponse({ result: { success: true } }))
       .catch((error) => sendResponse({ error: error.message }))
       .finally(finishRequest);

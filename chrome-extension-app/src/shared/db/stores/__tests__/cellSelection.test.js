@@ -10,14 +10,17 @@ jest.mock('../../../services/storage/storageService.js', () => ({
 // instance (test/setup.js installs fake-indexeddb/auto for every test file)
 // happening to be empty.
 jest.mock('../cell_progress.js', () => ({
+  ...jest.requireActual('../cell_progress.js'),
   getAllCellProgress: jest.fn(),
+  getCellProgress: jest.fn(),
 }));
 jest.mock('../tag_mastery.js', () => ({
+  ...jest.requireActual('../tag_mastery.js'),
   getAllTagMastery: jest.fn(),
 }));
 
 import { StorageService } from '../../../services/storage/storageService.js';
-import { getAllCellProgress } from '../cell_progress.js';
+import { getAllCellProgress, getCellProgress } from '../cell_progress.js';
 import { getAllTagMastery } from '../tag_mastery.js';
 import {
   getActiveCells,
@@ -29,6 +32,7 @@ import {
   resolveMoveDestination,
   rankAdjacentCells,
   selectResumeCell,
+  realignActiveCells,
   isCellExhausted,
   isCellToppedOut,
   isCellOverdwelled,
@@ -37,6 +41,7 @@ import {
   shouldDemoteConcurrency,
   advanceActiveCells,
   advanceActiveCellsAfterAttempt,
+  buildCellDecisionHelpers,
   START_CELL,
 } from '../cellSelection.js';
 
@@ -46,6 +51,7 @@ beforeEach(() => {
   // Default: no history -- pickResumeCellFromHistory returns null, callers fall back to START_CELL.
   getAllCellProgress.mockResolvedValue([]);
   getAllTagMastery.mockResolvedValue([]);
+  getCellProgress.mockResolvedValue(undefined);
 });
 
 describe('START_CELL', () => {
@@ -103,6 +109,29 @@ describe('getActiveCells / initializeActiveCells / setActiveCells', () => {
 
     expect(cells).toEqual([expect.objectContaining({ cell: START_CELL, role: 'primary' })]);
     expect(StorageService.setSessionState).toHaveBeenCalled();
+  });
+
+  it('initializeActiveCells snapshots the resume cell\'s current total_attempts as attemptsAtActivation -- a fresh "stint" starting now, not a continuation of prior dwelling', async () => {
+    getAllCellProgress.mockResolvedValue([
+      { cell: 'array::two pointers', attempted_problem_ids: [1, 2], last_active_at: '2026-01-01T00:00:00.000Z' },
+    ]);
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', mastered: false },
+      { tag: 'two pointers', mastered: false },
+    ]);
+    getCellProgress.mockResolvedValue({ cell: 'array::two pointers', total_attempts: 47 });
+
+    const cells = await initializeActiveCells();
+
+    expect(cells[0]).toMatchObject({ cell: 'array::two pointers', attemptsAtActivation: 47 });
+  });
+
+  it('initializeActiveCells defaults attemptsAtActivation to 0 when the resume cell has no cell_progress record yet', async () => {
+    getCellProgress.mockResolvedValue(undefined);
+
+    const cells = await initializeActiveCells();
+
+    expect(cells[0].attemptsAtActivation).toBe(0);
   });
 
   it('initializeActiveCells resumes at real history instead of START_CELL for an existing user', async () => {
@@ -279,6 +308,81 @@ describe('selectResumeCell', () => {
   });
 });
 
+describe('realignActiveCells', () => {
+  // array::backtracking's real top-pool neighbor (no closeness signal) is
+  // array::dynamic programming (245 problems) -- see the rankAdjacentCells
+  // describe block below for the full real-data breakdown.
+  const cellPath = [{ cell: 'array::backtracking', firstAttemptDate: '2026-01-01T00:00:00.000Z' }];
+
+  it('leaves an active cell untouched when it has real attempts of its own', () => {
+    const activeCells = [{ cell: 'array::sorting', role: 'primary', activated_at: 't0' }];
+    const cellProgressByCell = new Map([['array::sorting', { total_attempts: 3 }]]);
+
+    const next = realignActiveCells(activeCells, cellPath, () => false, () => 0, cellProgressByCell);
+
+    expect(next).toEqual(activeCells);
+  });
+
+  it('leaves an active cell untouched when cell_progress has no record at all but total_attempts must default to 0 safely', () => {
+    // No cell_progress record AND no cellPath entry to re-rank from -- nothing to do.
+    const activeCells = [{ cell: 'array::sorting', role: 'primary', activated_at: 't0' }];
+
+    const next = realignActiveCells(activeCells, [], () => false, () => 0, new Map());
+
+    expect(next).toEqual(activeCells);
+  });
+
+  it('leaves an active cell untouched when it IS the last real cell (nothing to re-rank against)', () => {
+    const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
+    const cellProgressByCell = new Map(); // 0 attempts
+
+    const next = realignActiveCells(activeCells, cellPath, () => false, () => 0, cellProgressByCell);
+
+    expect(next).toEqual(activeCells);
+  });
+
+  it('redirects a zero-attempt active cell to the current top-ranked candidate from the last real cell', () => {
+    const activeCells = [{ cell: 'array::binary search', role: 'primary', activated_at: 't0' }];
+    const cellProgressByCell = new Map(); // array::binary search has 0 attempts
+    // Score "sorting" (array::sorting's technique) as close to mastery --
+    // real pool size alone would pick array::dynamic programming instead.
+    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+
+    const next = realignActiveCells(activeCells, cellPath, () => false, getNodeCloseness, cellProgressByCell);
+
+    expect(next[0].cell).toBe('array::sorting');
+    expect(next[0].role).toBe('primary');
+    // A fresh dwelling "stint" starts at the redirect -- snapshotted from the
+    // destination's own (here, still-zero) total_attempts, not carried over.
+    expect(next[0].attemptsAtActivation).toBe(0);
+  });
+
+  it('leaves the active cell untouched when it already IS the current top-ranked candidate', () => {
+    // With no closeness signal, array::backtracking's real top candidate is
+    // array::dynamic programming (biggest pool) -- put it there already.
+    const activeCells = [{ cell: 'array::dynamic programming', role: 'primary', activated_at: 't0' }];
+    const cellProgressByCell = new Map();
+
+    const next = realignActiveCells(activeCells, cellPath, () => false, () => 0, cellProgressByCell);
+
+    expect(next).toEqual(activeCells);
+  });
+
+  it('evaluates each concurrently active cell independently', () => {
+    const activeCells = [
+      { cell: 'array::dynamic programming', role: 'primary', activated_at: 't0' }, // has real attempts -- kept
+      { cell: 'array::binary search', role: 'secondary', activated_at: 't1' }, // 0 attempts -- redirected
+    ];
+    const cellProgressByCell = new Map([['array::dynamic programming', { total_attempts: 10 }]]);
+    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+
+    const next = realignActiveCells(activeCells, cellPath, () => false, getNodeCloseness, cellProgressByCell);
+
+    expect(next.find((c) => c.role === 'primary').cell).toBe('array::dynamic programming');
+    expect(next.find((c) => c.role === 'secondary').cell).toBe('array::sorting');
+  });
+});
+
 describe('rankAdjacentCells (real pattern_stats.json data)', () => {
   it('ranks by friction ascending then totalProblems descending', () => {
     const ranked = rankAdjacentCells('array::backtracking', () => false);
@@ -316,6 +420,93 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
     expect(ranked[1]).toMatchObject({ cell: 'array::memoization', via: 'ALTERNATIVE', totalProblems: 1 });
     const greedyIndex = ranked.findIndex((c) => c.cell === 'array::greedy');
     expect(greedyIndex).toBeGreaterThan(1); // ranks below both ALTERNATIVE neighbors despite its 92-problem pool
+  });
+});
+
+describe('rankAdjacentCells — mastery-closeness tiebreak', () => {
+  it('ranks a candidate whose new node is close to mastery ahead of same-friction candidates with bigger pools', () => {
+    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+    const ranked = rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
+
+    // array::sorting's new node (vs array::backtracking) is technique "sorting".
+    // array::dynamic programming (245) and array::none (170) have bigger pools
+    // but score 0 closeness, so sorting should still rank first.
+    expect(ranked[0].cell).toBe('array::sorting');
+  });
+
+  it('is checked before the ALTERNATIVE-edge preference, not after', () => {
+    const getNodeCloseness = (nodeId) => (nodeId === 'greedy' ? 0.9 : 0);
+    const ranked = rankAdjacentCells('array::dynamic programming', () => false, getNodeCloseness);
+
+    // array::bitmask/array::memoization are via:"ALTERNATIVE" and would
+    // normally win before pool size, but array::greedy's new node ("greedy")
+    // scores highest closeness, which is now the earlier tiebreak.
+    expect(ranked[0].cell).toBe('array::greedy');
+  });
+
+  it('queries closeness using whichever axis actually changed -- the DS for a same-technique candidate, the technique for a same-DS candidate', () => {
+    const seen = [];
+    const getNodeCloseness = (nodeId) => {
+      seen.push(nodeId);
+      return 0;
+    };
+    rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
+
+    expect(seen).toContain('string'); // string::backtracking -- DS axis changed
+    expect(seen).toContain('sorting'); // array::sorting -- technique axis changed
+    expect(seen).not.toContain('backtracking'); // shared technique, never re-queried as "new"
+    expect(seen).not.toContain('array'); // shared DS, never re-queried as "new"
+  });
+
+  it('does not crash when a candidate\'s new node is an unregistered direct-use placeholder ("none")', () => {
+    const ranked = rankAdjacentCells('array::backtracking', () => false, () => 1);
+    expect(ranked.find((c) => c.cell === 'array::none')).toBeDefined();
+  });
+
+  it('omitting getNodeCloseness entirely preserves the pre-closeness ranking (friction -> ALTERNATIVE -> pool size)', () => {
+    const withDefault = rankAdjacentCells('array::dynamic programming', () => false);
+    const withExplicitZero = rankAdjacentCells('array::dynamic programming', () => false, () => 0);
+
+    expect(withDefault).toEqual(withExplicitZero);
+    expect(withDefault[0].cell).toBe('array::bitmask'); // ALTERNATIVE still wins when closeness ties at 0
+  });
+});
+
+describe('buildCellDecisionHelpers — getNodeCloseness', () => {
+  it('returns 0 for a node with no mastery record at all', () => {
+    const { getNodeCloseness } = buildCellDecisionHelpers([], []);
+    expect(getNodeCloseness('array')).toBe(0);
+  });
+
+  it('returns 0 for an unregistered node id instead of throwing', () => {
+    const { getNodeCloseness } = buildCellDecisionHelpers([], []);
+    expect(getNodeCloseness('none')).toBe(0);
+    expect(getNodeCloseness('not-a-real-node')).toBe(0);
+  });
+
+  it('rises as a real mastery record gets closer to its gates, and actually changes rankAdjacentCells output', () => {
+    const masteryRecords = [
+      {
+        tag: 'sorting',
+        total_attempts: 50,
+        successful_attempts: 45,
+        attempted_problem_ids: Array.from({ length: 30 }, (_, i) => i),
+        recent_results: Array(20).fill(true),
+        ds_touched: ['array', 'string', 'matrix', 'hash table'],
+      },
+    ];
+    const { getNodeCloseness } = buildCellDecisionHelpers([], masteryRecords);
+
+    const sortingCloseness = getNodeCloseness('sorting');
+    const untouchedCloseness = getNodeCloseness('greedy');
+    expect(sortingCloseness).toBeGreaterThan(untouchedCloseness);
+    expect(untouchedCloseness).toBe(0);
+
+    // Wiring check: this real getNodeCloseness, passed straight into
+    // rankAdjacentCells, should surface array::sorting first among
+    // array::backtracking's friction-2 neighbors on real pattern_stats data.
+    const ranked = rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
+    expect(ranked[0].cell).toBe('array::sorting');
   });
 });
 
@@ -360,29 +551,46 @@ describe('isCellToppedOut', () => {
 });
 
 describe('isCellOverdwelled', () => {
-  it('is false below the larger of the two nodes\' minAttemptsRequired', () => {
-    // array: minAttemptsRequired 19, dynamic programming: minAttemptsRequired 13 -> cap 19
-    const progress = { total_attempts: 18 };
-    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+  // array::dynamic programming: real problemCounts {easy:4,medium:122,hard:119},
+  // calculateCellSampleFloor -> 11, overdwell cap = 11*2 = 22.
+  const counts = { easy: 4, medium: 122, hard: 119 };
+
+  it('is false below the cell-size-adaptive cap', () => {
+    const progress = { total_attempts: 21 };
+    expect(isCellOverdwelled(progress, counts, 0)).toBe(false);
   });
 
-  it('is true once cell attempts reach the larger requirement', () => {
-    const progress = { total_attempts: 19 };
-    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(true);
+  it('is true once dwelling attempts reach the cap', () => {
+    const progress = { total_attempts: 22 };
+    expect(isCellOverdwelled(progress, counts, 0)).toBe(true);
   });
 
-  it('takes the max of the two nodes, not the min or the sum', () => {
-    const progress = { total_attempts: 14 };
-    // If it took the min (13) this would already be true; it should still be false against the max (19).
-    expect(isCellOverdwelled(progress, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+  it('measures attempts SINCE ACTIVATION, not all-time total_attempts -- a big all-time count with a recent activation baseline does not fire', () => {
+    // total_attempts is huge (e.g. inflated by passive Leitner review resurfacing
+    // over months), but only 10 of those happened since this cell most recently
+    // became active -- nowhere near the 22 cap.
+    const progress = { total_attempts: 100 };
+    expect(isCellOverdwelled(progress, counts, 90)).toBe(false);
+  });
+
+  it('fires once dwelling (not all-time) attempts cross the cap, even with a huge all-time count', () => {
+    const progress = { total_attempts: 100 };
+    expect(isCellOverdwelled(progress, counts, 78)).toBe(true); // 100-78=22, at the cap
+  });
+
+  it('treats a missing attemptsAtActivation baseline as "just activated now" -- never fires without a real baseline', () => {
+    // e.g. selectResumeCell evaluating a candidate resume cell that isn't the
+    // committed active cell yet -- no real activation baseline exists.
+    const progress = { total_attempts: 500 };
+    expect(isCellOverdwelled(progress, counts)).toBe(false);
   });
 
   it('is false for a never-visited cell (no progress record)', () => {
-    expect(isCellOverdwelled(undefined, { minAttemptsRequired: 19 }, { minAttemptsRequired: 13 })).toBe(false);
+    expect(isCellOverdwelled(undefined, counts, 0)).toBe(false);
   });
 
-  it('is false when node config is missing (defensive)', () => {
-    expect(isCellOverdwelled({ total_attempts: 100 }, undefined, undefined)).toBe(false);
+  it('is false when problemCounts is missing (unknown cell, defensive)', () => {
+    expect(isCellOverdwelled({ total_attempts: 100 }, null, 0)).toBe(false);
   });
 });
 
@@ -397,17 +605,30 @@ describe('shouldMoveFromCell', () => {
     expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: true }, { mastered: true })).toBe(true);
   });
 
-  it('triggers on overdwelling alone, given node config', () => {
-    const progress = { attempted_problem_ids: [1], total_attempts: 19 };
+  it('triggers on overdwelling alone (real cell-size-adaptive cap, dwelling since activation)', () => {
+    // array::dynamic programming's overdwell cap is 22 (see isCellOverdwelled describe block).
+    const progress = { attempted_problem_ids: [1], total_attempts: 22 };
     expect(
       shouldMoveFromCell(
         progress,
         'array::dynamic programming',
         { mastered: false },
         { mastered: false },
-        { dsNodeConfig: { minAttemptsRequired: 19 }, techniqueNodeConfig: { minAttemptsRequired: 13 } }
+        { attemptsAtActivation: 0 }
       )
     ).toBe(true);
+  });
+
+  it('triggers on local cell mastery alone (real pattern_stats.json data: array::dynamic programming, sample floor 11/8)', () => {
+    const progress = {
+      current_difficulty: 'hard', // this cell's highest available tier
+      total_attempts: 11,
+      attempted_problem_ids: Array.from({ length: 11 }, (_, i) => i + 1), // 11 unique, clears both floors
+      recent_results: [true, true, true, true, true], // 100% >= 80% step-up bar
+    };
+    // Neither node is mastered and no overdwell config is given -- isolates
+    // isCellLocallyMastered as the only trigger that could be firing here.
+    expect(shouldMoveFromCell(progress, 'array::dynamic programming', { mastered: false }, { mastered: false })).toBe(true);
   });
 
   it('does not trigger when no condition holds', () => {
@@ -418,12 +639,12 @@ describe('shouldMoveFromCell', () => {
         'array::dynamic programming',
         { mastered: false },
         { mastered: false },
-        { dsNodeConfig: { minAttemptsRequired: 19 }, techniqueNodeConfig: { minAttemptsRequired: 13 } }
+        { attemptsAtActivation: 0 }
       )
     ).toBe(false);
   });
 
-  it('does not trigger on overdwelling when node config is omitted (back-compat callers)', () => {
+  it('does not trigger on overdwelling when attemptsAtActivation is omitted (back-compat callers, e.g. selectResumeCell)', () => {
     const progress = { attempted_problem_ids: [1] };
     expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: false }, { mastered: false })).toBe(false);
   });
@@ -511,6 +732,15 @@ describe('advanceActiveCells', () => {
     expect(next[0].role).toBe('primary');
   });
 
+  it('snapshots the destination cell\'s current total_attempts as attemptsAtActivation on a real move -- a fresh dwelling "stint" starts now', () => {
+    const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
+    const cellProgressByCell = new Map([['array::dynamic programming', { total_attempts: 30 }]]);
+
+    const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell);
+
+    expect(next[0]).toMatchObject({ cell: 'array::dynamic programming', attemptsAtActivation: 30 });
+  });
+
   it('promotes a second concurrent cell when the primary is doing well', () => {
     const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
     const cellProgressByCell = new Map([
@@ -521,7 +751,7 @@ describe('advanceActiveCells', () => {
 
     expect(next).toHaveLength(2);
     expect(next[0]).toMatchObject({ cell: 'array::backtracking', role: 'primary' });
-    expect(next[1]).toMatchObject({ cell: 'array::dynamic programming', role: 'secondary' });
+    expect(next[1]).toMatchObject({ cell: 'array::dynamic programming', role: 'secondary', attemptsAtActivation: 0 });
   });
 
   it('demotes back to 1 cell when a secondary cell is struggling', () => {
@@ -560,7 +790,7 @@ describe('advanceActiveCells', () => {
     const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
     const overrides = [{ fromCell: 'array::backtracking', toCell: 'array::greedy' }];
 
-    const next = advanceActiveCells(activeCells, () => true, () => false, new Map(), overrides);
+    const next = advanceActiveCells(activeCells, () => true, () => false, new Map(), { overrides });
 
     expect(next[0].cell).toBe('array::greedy');
   });
@@ -568,7 +798,7 @@ describe('advanceActiveCells', () => {
   it('ignores overrides and behaves exactly as the no-override case when omitted', () => {
     const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
 
-    const withEmptyOverrides = advanceActiveCells(activeCells, () => true, () => false, new Map(), []);
+    const withEmptyOverrides = advanceActiveCells(activeCells, () => true, () => false, new Map(), { overrides: [] });
     const withoutOverrideParam = advanceActiveCells(activeCells, () => true, () => false, new Map());
 
     expect(withEmptyOverrides).toEqual(withoutOverrideParam);
@@ -588,7 +818,7 @@ describe('advanceActiveCells', () => {
       ['array::greedy', { recent_results: [] }],
     ]);
 
-    const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell, overrides);
+    const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell, { overrides });
 
     expect(next.find((c) => c.role === 'primary').cell).toBe('array::bitmask');
     expect(next.find((c) => c.role === 'secondary').cell).toBe('array::sorting');

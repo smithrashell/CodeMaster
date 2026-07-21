@@ -21,7 +21,15 @@ jest.mock('../../index.js', () => ({
   dbHelper: { openDB: jest.fn() },
 }));
 
-import { calculateTagSimilarity, getTagMastery, upsertTagMastery } from '../tag_mastery.js';
+import {
+  calculateTagSimilarity,
+  getTagMastery,
+  upsertTagMastery,
+  getMasteryRequirements,
+  calculateMasteryRatio,
+  calculateNodeMinimumAttempts,
+  extractNodeMasteryInputs,
+} from '../tag_mastery.js';
 import { dbHelper } from '../../index.js';
 
 // ---------------------------------------------------------------------------
@@ -349,6 +357,98 @@ describe('calculateTagSimilarity', () => {
       // base before difficulty = 3.0, * 1.2 → 3.6
       expect(result).toBeCloseTo(3.6, 5);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// extractNodeMasteryInputs — pure function tests
+// ---------------------------------------------------------------------------
+
+describe('extractNodeMasteryInputs', () => {
+  it('returns the node\'s real requirements plus zeroed inputs when there is no mastery record yet', () => {
+    const result = extractNodeMasteryInputs('array', null);
+    expect(result.requirements).toEqual(getMasteryRequirements('array'));
+    expect(result.totalAttempts).toBe(0);
+    expect(result.uniqueProblems).toBe(0);
+    expect(result.masteryRatio).toBe(0);
+    expect(result.breadthCount).toBe(0);
+  });
+
+  it('derives attempts/unique/ratio/breadth from a real mastery record', () => {
+    const masteryRecord = {
+      total_attempts: 8,
+      attempted_problem_ids: [1, 2, 3, 2], // 3 unique
+      recent_results: [true, true, false, true],
+      techniques_touched: ['two pointers', 'sliding window'],
+    };
+    const result = extractNodeMasteryInputs('array', masteryRecord);
+    expect(result.uniqueProblems).toBe(3);
+    expect(result.totalAttempts).toBe(8);
+    expect(result.masteryRatio).toBe(calculateMasteryRatio(masteryRecord));
+    expect(result.breadthCount).toBe(2); // techniques_touched, since "array" is a ds node
+  });
+
+  it('reads ds_touched (not techniques_touched) for a technique node', () => {
+    const masteryRecord = {
+      total_attempts: 5,
+      attempted_problem_ids: [1],
+      recent_results: [true],
+      ds_touched: ['array', 'string', 'matrix'],
+    };
+    const result = extractNodeMasteryInputs('two pointers', masteryRecord);
+    expect(result.breadthCount).toBe(3);
+  });
+
+  it('returns breadthCount 0 for an unregistered node id instead of throwing', () => {
+    const result = extractNodeMasteryInputs('not-a-real-node', { total_attempts: 4, ds_touched: ['array'] });
+    expect(result.breadthCount).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// calculateNodeMinimumAttempts — pure function tests (2026-07-21 recalibration:
+// multiplier 1->3, ceiling 30->50, see docs/traversal-algorithm-spec.md §2)
+// ---------------------------------------------------------------------------
+
+describe('calculateNodeMinimumAttempts', () => {
+  it('scales real hub nodes well past the old sqrt(x1) numbers, without exceeding the new ceiling', () => {
+    // array: 1392 total, 3 tiers -> base 6 + ceil(3*sqrt(139.2))=36 -> 42 (was 18)
+    expect(calculateNodeMinimumAttempts({ easy: 324, medium: 735, hard: 333 })).toBe(42);
+    // hash table: 404 total, 3 tiers -> base 6 + ceil(3*sqrt(40.4))=20 -> 26 (was 13)
+    expect(calculateNodeMinimumAttempts({ easy: 77, medium: 243, hard: 84 })).toBe(26);
+  });
+
+  it('leaves tiny pools anchored at the floor (6), unchanged from before', () => {
+    // doubly-linked list: 2 total, 2 tiers -> base 4 + ceil(3*sqrt(0.2))=2 -> 6 (already at floor)
+    expect(calculateNodeMinimumAttempts({ easy: 0, medium: 1, hard: 1 })).toBe(6);
+  });
+
+  it('treats missing problemCounts as an empty pool rather than throwing', () => {
+    expect(calculateNodeMinimumAttempts(undefined)).toBe(6);
+    expect(calculateNodeMinimumAttempts({})).toBe(6);
+  });
+
+  it('never exceeds the ceiling even for a hypothetical much larger pool', () => {
+    expect(calculateNodeMinimumAttempts({ easy: 5000, medium: 5000, hard: 5000 })).toBe(50);
+  });
+});
+
+describe('getMasteryRequirements — real-node wiring and synthetic-config fallback', () => {
+  it('computes minAttemptsRequired/minUniqueRequired live from a real node\'s problemCounts', () => {
+    const requirements = getMasteryRequirements('array');
+    expect(requirements.minAttemptsRequired).toBe(42);
+    expect(requirements.minUniqueRequired).toBe(30); // ceil(42 * 0.7)
+  });
+
+  it('falls back to node_mastery.json\'s own (old-formula) numbers for a node with no problemCounts at all', () => {
+    // "not-a-real-node" resolves to a null config -- no problemCounts, so this
+    // exercises the exact same fallback branch synthetic test configs rely on
+    // (see tag_mastery.real.test.js's makeNodeConfig-based suite, which mocks
+    // getNodeConfig with small explicit thresholds and no problemCounts at all --
+    // that whole suite is the real regression guard for this fallback staying in place).
+    const requirements = getMasteryRequirements('not-a-real-node');
+    expect(requirements.minAttemptsRequired).toBe(6);
+    expect(requirements.minUniqueRequired).toBe(5); // ceil(6 * 0.7)
   });
 });
 

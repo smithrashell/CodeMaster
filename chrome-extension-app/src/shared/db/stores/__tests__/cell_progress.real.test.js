@@ -34,6 +34,9 @@ import {
   getAllCellProgress,
   buildCellProgressFromAttempts,
   calculateCellProgress,
+  calculateCellSampleFloor,
+  isCellLocallyMastered,
+  calculateCellOverdwellCap,
 } from '../cell_progress.js';
 
 let testDb;
@@ -386,6 +389,103 @@ describe('evaluateDifficultyStep', () => {
   });
 });
 
+describe('calculateCellSampleFloor', () => {
+  it('scales sublinearly with pool size, clamped to [6, 30]', () => {
+    // total=15, tiers=3 -> base 6 + ceil(sqrt(1.5))=2 -> 8; unique = ceil(8*0.7)=6
+    expect(calculateCellSampleFloor({ easy: 5, medium: 5, hard: 5 })).toEqual({ minAttempts: 8, minUnique: 6 });
+    // total=245 (array::dynamic programming's real pool), tiers=3 -> base 6 + ceil(sqrt(24.5))=5 -> 11; unique=ceil(11*0.7)=8
+    expect(calculateCellSampleFloor({ easy: 50, medium: 100, hard: 95 })).toEqual({ minAttempts: 11, minUnique: 8 });
+    // total=2, tiers=1 -> base 2 + ceil(sqrt(0.2))=1 -> 3, clamped up to the 6 floor; unique=ceil(6*0.7)=5
+    expect(calculateCellSampleFloor({ easy: 2, medium: 0, hard: 0 })).toEqual({ minAttempts: 6, minUnique: 5 });
+  });
+
+  it('treats missing problemCounts as an empty/zero pool rather than throwing', () => {
+    expect(calculateCellSampleFloor(undefined)).toEqual({ minAttempts: 6, minUnique: 5 });
+    expect(calculateCellSampleFloor({})).toEqual({ minAttempts: 6, minUnique: 5 });
+  });
+});
+
+describe('isCellLocallyMastered', () => {
+  const counts = { easy: 5, medium: 5, hard: 5 }; // sample floor: 8 attempts / 6 unique
+
+  it('returns false when cellProgress or problemCounts is missing', () => {
+    expect(isCellLocallyMastered(null, counts)).toBe(false);
+    expect(isCellLocallyMastered({ current_difficulty: 'hard' }, null)).toBe(false);
+  });
+
+  it('returns false when current_difficulty has not reached this cell\'s highest available tier', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'medium'; // hard problems exist too
+    for (let i = 1; i <= 8; i++) updateCellProgressForAttempt(record, i, true, `t${i}`);
+
+    expect(isCellLocallyMastered(record, counts)).toBe(false);
+  });
+
+  it('returns false below the sample floor even with perfect recent accuracy', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'hard';
+    for (let i = 1; i <= 3; i++) updateCellProgressForAttempt(record, i, true, `t${i}`); // floor is 8
+
+    expect(isCellLocallyMastered(record, counts)).toBe(false);
+  });
+
+  it('returns false below the unique-problem floor, even with enough raw attempts (repeats do not count)', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'hard';
+    // 8 total attempts but only 2 distinct problems -- clears minAttempts, not minUnique
+    for (let i = 1; i <= 8; i++) updateCellProgressForAttempt(record, (i % 2) + 1, true, `t${i}`);
+
+    expect(record.total_attempts).toBe(8);
+    expect(new Set(record.attempted_problem_ids).size).toBe(2);
+    expect(isCellLocallyMastered(record, counts)).toBe(false);
+  });
+
+  it('returns false when recent accuracy at the ceiling is below the step-up bar', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'hard';
+    for (let i = 1; i <= 8; i++) updateCellProgressForAttempt(record, i, i > 5, `t${i}`); // last 5 -> 3/5 = 60%
+
+    expect(record.recent_results.filter(Boolean).length / record.recent_results.length).toBeLessThan(0.8);
+    expect(isCellLocallyMastered(record, counts)).toBe(false);
+  });
+
+  it('returns true once ceiling difficulty, sample floor, and accuracy are all satisfied', () => {
+    const record = initializeCellProgress('array::two pointers', 'array', 'two pointers', counts);
+    record.current_difficulty = 'hard';
+    for (let i = 1; i <= 8; i++) updateCellProgressForAttempt(record, i, true, `t${i}`);
+
+    expect(isCellLocallyMastered(record, counts)).toBe(true);
+  });
+
+  it('never fires for a pool smaller than its own unique floor -- isCellExhausted is the binding trigger there instead', () => {
+    const tinyCounts = { easy: 2, medium: 0, hard: 0 }; // minUnique=5, but only 2 real problems exist
+    const record = initializeCellProgress('array::monotonic queue', 'array', 'monotonic queue', tinyCounts);
+    record.current_difficulty = 'easy';
+    for (let i = 1; i <= 6; i++) updateCellProgressForAttempt(record, (i % 2) + 1, true, `t${i}`);
+
+    expect(new Set(record.attempted_problem_ids).size).toBe(2);
+    expect(isCellLocallyMastered(record, tinyCounts)).toBe(false);
+  });
+});
+
+describe('calculateCellOverdwellCap', () => {
+  it('is always double calculateCellSampleFloor\'s own minAttempts for the same pool', () => {
+    const counts = { easy: 4, medium: 122, hard: 119 }; // array::dynamic programming, real data
+    const { minAttempts } = calculateCellSampleFloor(counts);
+    expect(minAttempts).toBe(11);
+    expect(calculateCellOverdwellCap(counts)).toBe(22);
+  });
+
+  it('scales with a tiny pool the same way the sample floor does (both floor-anchored)', () => {
+    const tinyCounts = { easy: 2, medium: 0, hard: 0 };
+    expect(calculateCellOverdwellCap(tinyCounts)).toBe(calculateCellSampleFloor(tinyCounts).minAttempts * 2);
+  });
+
+  it('treats missing problemCounts as an empty pool rather than throwing', () => {
+    expect(calculateCellOverdwellCap(undefined)).toBe(calculateCellSampleFloor(undefined).minAttempts * 2);
+  });
+});
+
 describe('normalizeMaxDifficulty', () => {
   it('maps capitalized settings values to lowercase tiers', () => {
     expect(normalizeMaxDifficulty('Easy')).toBe('easy');
@@ -586,6 +686,27 @@ describe('buildCellProgressFromAttempts / calculateCellProgress', () => {
   it('calculateCellProgress does not throw when there are no attempts (fresh user, harmless no-op)', async () => {
     await expect(calculateCellProgress()).resolves.toBeUndefined();
     expect(await readAll(testDb.db, 'cell_progress')).toEqual([]);
+  });
+
+  it('calculateCellProgress prunes a stale record whose cell no longer receives any attempt under current classification', async () => {
+    // Simulates a reclassification: this record is left over from before a
+    // problem's primary_ds/primary_technique changed, so no attempt classifies
+    // into "array::sorting" anymore under the mocked classification below.
+    await seedStore(testDb.db, 'cell_progress', [
+      initializeCellProgress('array::sorting', 'array', 'sorting'),
+    ]);
+
+    mockClassificationsById({
+      1: { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers' },
+    });
+    await seedStore(testDb.db, 'attempts', [
+      { id: 'a1', problem_id: 1, success: true, attempt_date: '2026-01-01T00:00:00.000Z', time_spent: 100 },
+    ]);
+
+    await calculateCellProgress();
+
+    const stored = await readAll(testDb.db, 'cell_progress');
+    expect(stored.map((r) => r.cell)).toEqual(['array::two pointers']);
   });
 });
 

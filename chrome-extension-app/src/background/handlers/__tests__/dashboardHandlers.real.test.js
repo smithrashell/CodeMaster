@@ -65,6 +65,14 @@ jest.mock('../../../shared/db/stores/problems.js', () => ({
   fetchAllProblems: jest.fn(),
 }));
 
+jest.mock('../../../shared/db/stores/tag_mastery.js', () => ({
+  calculateTagMastery: jest.fn(),
+}));
+
+jest.mock('../../../shared/services/cells/cellTraversalService.js', () => ({
+  realignActiveCellPointer: jest.fn(),
+}));
+
 // ---------------------------------------------------------------------------
 // 2. Imports
 // ---------------------------------------------------------------------------
@@ -90,6 +98,8 @@ import FocusCoordinationService from '../../../shared/services/focus/focusCoordi
 import { getAllSessions } from '../../../shared/db/stores/sessions.js';
 import { getAllAttempts } from '../../../shared/db/stores/attempts.js';
 import { fetchAllProblems } from '../../../shared/db/stores/problems.js';
+import { calculateTagMastery } from '../../../shared/db/stores/tag_mastery.js';
+import { realignActiveCellPointer } from '../../../shared/services/cells/cellTraversalService.js';
 
 // ---------------------------------------------------------------------------
 // 3. Helpers
@@ -543,6 +553,45 @@ describe('dashboardHandlers', () => {
         recommendations: [],
         error: 'Failed to get interview analytics',
       });
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // recalculateTagMastery
+  // -----------------------------------------------------------------------
+  describe('recalculateTagMastery', () => {
+    it('recomputes mastery, then realigns the active-cell pointer, in that order', async () => {
+      const callOrder = [];
+      calculateTagMastery.mockImplementation(() => {
+        callOrder.push('calculateTagMastery');
+        return Promise.resolve();
+      });
+      realignActiveCellPointer.mockImplementation(() => {
+        callOrder.push('realignActiveCellPointer');
+        return Promise.resolve([]);
+      });
+
+      const sendResponse = sr();
+      const finishRequest = fr();
+      dashboardHandlers.recalculateTagMastery({}, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(callOrder).toEqual(['calculateTagMastery', 'realignActiveCellPointer']);
+      expect(sendResponse).toHaveBeenCalledWith({ result: { success: true } });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+
+    it('responds with an error if realignment fails, without throwing', async () => {
+      calculateTagMastery.mockResolvedValue(undefined);
+      realignActiveCellPointer.mockRejectedValue(new Error('realign fail'));
+
+      const sendResponse = sr();
+      const finishRequest = fr();
+      dashboardHandlers.recalculateTagMastery({}, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ error: 'realign fail' });
+      expect(finishRequest).toHaveBeenCalled();
     });
   });
 

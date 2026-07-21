@@ -40,11 +40,13 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   const activeCells = await getActiveCells();
   if (!activeCells || activeCells.length === 0) return [];
 
+  const { isCellMastered, getNodeCloseness } = await buildCellRankingHelpers();
   const selectionContext = {
     availableProblems,
     settingsMaxDifficulty,
     newProblemDifficultyCap,
-    isCellMastered: await buildIsCellMasteredCheck(),
+    isCellMastered,
+    getNodeCloseness,
   };
   const shares = splitCountAcrossCells(count, activeCells.length);
   const selected = [];
@@ -63,25 +65,36 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   return selected;
 }
 
-async function buildIsCellMasteredCheck() {
+/**
+ * Fetches real mastery records once and derives the two candidate-ranking
+ * closures (isCellMastered, getNodeCloseness) rankAdjacentCells needs --
+ * shared by every caller in this file so the "same ranking the traversal
+ * algorithm itself uses" claim in this module's docstring stays true,
+ * including the mastery-closeness tiebreak (docs/traversal-algorithm-spec.md
+ * §3), not just the friction/pool-size/mastered parts.
+ * @returns {Promise<{isCellMastered:(cellId:string)=>boolean, getNodeCloseness:(nodeId:string)=>number}>}
+ */
+async function buildCellRankingHelpers() {
   const masteryRecords = await getAllTagMastery();
-  return buildCellDecisionHelpers([], masteryRecords).isCellMastered;
+  const { isCellMastered, getNodeCloseness } = buildCellDecisionHelpers([], masteryRecords);
+  return { isCellMastered, getNodeCloseness };
 }
 
 /**
  * Picks up to `count` real problems for one active cell, falling back to
  * its ranked adjacent cells (docs/traversal-algorithm-spec.md §3 ranking:
- * friction ascending, population descending, unmastered preferred) if the
- * cell itself can't fill the share. Never reaches outside the cell graph.
+ * friction ascending, mastery-closeness descending, population descending,
+ * unmastered preferred) if the cell itself can't fill the share. Never
+ * reaches outside the cell graph.
  */
 async function selectProblemsForCellWithFallback(cellId, count, usedIds, selectionContext) {
-  const { availableProblems, settingsMaxDifficulty, newProblemDifficultyCap, isCellMastered } = selectionContext;
+  const { availableProblems, settingsMaxDifficulty, newProblemDifficultyCap, isCellMastered, getNodeCloseness } = selectionContext;
   const difficultyCeilings = { settingsMaxDifficulty, newProblemDifficultyCap };
   const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings);
   if (picks.length >= count) return picks;
 
   const localUsedIds = new Set([...usedIds, ...picks.map((p) => p.id)]);
-  const candidates = rankAdjacentCells(cellId, isCellMastered);
+  const candidates = rankAdjacentCells(cellId, isCellMastered, getNodeCloseness);
 
   for (const candidate of candidates) {
     if (picks.length >= count) break;
@@ -162,7 +175,7 @@ async function selectProblemsForCell(cellId, count, availableProblems, usedIds, 
 export async function selectReplacementProblemsForCells(cellIds, count, difficulty, availableProblems, excludeIds) {
   if (count <= 0 || !cellIds || cellIds.length === 0) return [];
 
-  const isCellMastered = await buildIsCellMasteredCheck();
+  const { isCellMastered, getNodeCloseness } = await buildCellRankingHelpers();
   const usedIds = new Set(excludeIds);
   const picks = [];
   const uniqueCellIds = [...new Set(cellIds)];
@@ -176,7 +189,7 @@ export async function selectReplacementProblemsForCells(cellIds, count, difficul
 
   for (const cellId of uniqueCellIds) {
     if (picks.length >= count) break;
-    const candidates = rankAdjacentCells(cellId, isCellMastered);
+    const candidates = rankAdjacentCells(cellId, isCellMastered, getNodeCloseness);
     for (const candidate of candidates) {
       if (picks.length >= count) break;
       const morePicks = pickFromCellAtDifficulty(candidate.cell, count - picks.length, availableProblems, usedIds, difficulty);

@@ -6,12 +6,15 @@ import {
   getTechniqueNodeIds,
   getProblemClassification,
   getProblemMetadata,
+  getProblemChain,
   isCreditable,
 } from "../../constants/masteryNodes.js";
 import {
   getActiveCells,
+  setActiveCells,
   buildCellDecisionHelpers,
   rankAdjacentCells,
+  realignActiveCells,
   getNextCellOverrides,
   setNextCellOverride as persistNextCellOverride,
   clearNextCellOverride as clearNextCellOverrideRecord,
@@ -19,12 +22,7 @@ import {
   MIN_ATTEMPTS_FOR_CONCURRENCY_CHECK,
 } from "../../db/stores/cellSelection.js";
 import { getAllCellProgress } from "../../db/stores/cell_progress.js";
-import {
-  getAllTagMastery,
-  calculateMasteryRatio,
-  touchedField,
-  getMasteryRequirements,
-} from "../../db/stores/tag_mastery.js";
+import { getAllTagMastery, extractNodeMasteryInputs } from "../../db/stores/tag_mastery.js";
 import { evaluateMasteryGates } from "../../db/stores/tagMasteryGateHelpers.js";
 import { getAllAttempts } from "../../db/stores/attempts.js";
 
@@ -55,19 +53,16 @@ function buildCellDisplayProgress(progress) {
  * evaluateMasteryGates() the live mastery-crediting path uses -- never a
  * reimplementation. A node with no mastery record yet still gets a real,
  * zeroed entry (not omitted) so the UI can render "0/19 attempts" rather
- * than needing a separate not-yet-attempted branch.
+ * than needing a separate not-yet-attempted branch. The raw-input
+ * extraction (attempts/unique/ratio/breadth from the mastery record) is
+ * extractNodeMasteryInputs (tag_mastery.js) -- shared with cellSelection.js's
+ * mastery-closeness ranking tiebreak so the two can't drift apart.
  */
 function buildNodeGateEntry(nodeId, masteryByNode) {
   const masteryRecord = masteryByNode.get(nodeId) ?? null;
   const nodeConfig = getNodeConfig(nodeId);
-  const requirements = getMasteryRequirements(nodeId);
-
-  const totalAttempts = masteryRecord?.total_attempts ?? 0;
-  const uniqueProblems = new Set(masteryRecord?.attempted_problem_ids || []).size;
-  const masteryRatio = masteryRecord ? calculateMasteryRatio(masteryRecord) : 0;
-  const breadthCount = masteryRecord
-    ? new Set(masteryRecord[touchedField(nodeConfig.node_type)] || []).size
-    : 0;
+  const { requirements, totalAttempts, uniqueProblems, masteryRatio, breadthCount } =
+    extractNodeMasteryInputs(nodeId, masteryRecord);
 
   const gates = evaluateMasteryGates({
     totalAttempts,
@@ -140,9 +135,9 @@ function buildActiveCellDetail(activeCell, cellProgressByCell, nodeGates) {
  * active cell resolves against its own override only (concurrency allows 2
  * simultaneously active cells, each with an independent pick).
  */
-function buildUpNextCandidates(activeCells, isCellMastered, overrideByFromCell) {
+function buildUpNextCandidates(activeCells, isCellMastered, overrideByFromCell, getNodeCloseness) {
   return activeCells.map((activeCell) => {
-    const candidates = rankAdjacentCells(activeCell.cell, isCellMastered)
+    const candidates = rankAdjacentCells(activeCell.cell, isCellMastered, getNodeCloseness)
       .slice(0, 3)
       .map((candidate) => ({ ...candidate, isMastered: isCellMastered(candidate.cell) }));
 
@@ -292,25 +287,34 @@ export async function getCellAttemptLog(cell) {
 /**
  * Every attempt made under one DS or technique node, across ALL of its
  * cells -- same shape and same "raw, not deduped" convention as
- * getCellAttemptLog, just filtered on the node's own axis
- * (primary_ds/primary_technique) instead of the exact cell, PLUS a
- * `pairedWith` field naming what the OTHER axis was for each entry ("none"
- * for a direct-use problem, e.g. an array::none attempt when querying DS
- * "array"). Backs the grid's row/column-header selection: clicking "array"
- * (a DS) or "two pointers" (a technique) shows every attempt classified
- * under that node regardless of which cell it fell into, and the
- * direct-only toggle in CellAttemptLog.jsx filters on `pairedWith`.
+ * getCellAttemptLog. Matched against the node's full credited chain
+ * (getProblemChain's ds[]/techniques[], the same list buildCreditNodes in
+ * tag_mastery.js fans mastery credit out to), NOT just the problem's single
+ * primary_ds/primary_technique pair -- a compound problem (e.g. Add Two
+ * Numbers, linked list::[simulation, math]) credits "math" mastery even
+ * though its cell is linked list::simulation, so its log must include that
+ * attempt too or the node's gate numbers and its attempt list silently
+ * disagree about what was "attempted." Also carries a `pairedWith` field,
+ * the OTHER axis of the problem's primary pair ("none" for a direct-use
+ * problem, e.g. an array::none attempt when querying DS "array") -- backs
+ * the direct-only toggle in CellAttemptLog.jsx. Backs the grid's
+ * row/column-header selection: clicking "array" (a DS) or "two pointers" (a
+ * technique) shows every attempt credited to that node regardless of which
+ * cell it fell into.
  * @param {string} nodeId
  * @param {"ds"|"technique"} nodeType
  * @returns {Promise<Array<{id, title, difficulty, success, attemptDate, pairedWith}>>}
  */
 export async function getNodeAttemptLog(nodeId, nodeType) {
   const entries = await creditedAttemptsChronological();
-  const field = nodeType === "ds" ? "primary_ds" : "primary_technique";
+  const chainField = nodeType === "ds" ? "ds" : "techniques";
   const pairedField = nodeType === "ds" ? "primary_technique" : "primary_ds";
 
   return entries
-    .filter(({ classification }) => classification[field] === nodeId)
+    .filter(({ attempt }) => {
+      const chain = getProblemChain({ leetcode_id: attempt.leetcode_id, problem_id: attempt.problem_id });
+      return !!chain && chain[chainField].includes(nodeId);
+    })
     .map((entry) => toAttemptLogEntry(entry, pairedField))
     .sort((a, b) => new Date(b.attemptDate) - new Date(a.attemptDate));
 }
@@ -408,9 +412,9 @@ function computeImminence(gaps) {
  * goes after the move that's actually imminent -- never overridable this
  * deep, read-only preview only.
  */
-function buildFurtherOut(topCandidateCell, isCellMastered, excludeCells) {
+function buildFurtherOut(topCandidateCell, isCellMastered, excludeCells, getNodeCloseness) {
   if (!topCandidateCell) return [];
-  return rankAdjacentCells(topCandidateCell, isCellMastered)
+  return rankAdjacentCells(topCandidateCell, isCellMastered, getNodeCloseness)
     .filter((c) => !excludeCells.has(c.cell))
     .slice(0, 2)
     .map((c) => ({ cell: c.cell }));
@@ -423,7 +427,7 @@ function buildFurtherOut(topCandidateCell, isCellMastered, excludeCells) {
  * page's own view -- distinct from upNextCandidates (which Settings uses for
  * the actual override picker) even though it's built from the same ranking.
  */
-function buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates) {
+function buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates, getNodeCloseness) {
   return activeCells.map((activeCell) => {
     const stats = getCellStats(activeCell.cell);
     const gaps = buildCellGaps(stats, nodeGates);
@@ -439,7 +443,7 @@ function buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates
       gaps,
       imminence,
       next: { top, alt },
-      furtherOut: buildFurtherOut(top, isCellMastered, exclude),
+      furtherOut: buildFurtherOut(top, isCellMastered, exclude, getNodeCloseness),
     };
   });
 }
@@ -455,7 +459,7 @@ function buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates
  * cell is already active (nothing to project -- it's real now) or if there's
  * no active cell at all.
  */
-function buildProjectedSecondary(activeCells, cellProgressByCell, isCellMastered) {
+function buildProjectedSecondary(activeCells, cellProgressByCell, isCellMastered, getNodeCloseness) {
   if (activeCells.length !== 1) return null;
   const primary = activeCells[0];
 
@@ -464,7 +468,7 @@ function buildProjectedSecondary(activeCells, cellProgressByCell, isCellMastered
   const successes = recent.filter(Boolean).length;
   const accuracy = attempts > 0 ? successes / attempts : 0;
 
-  const candidates = rankAdjacentCells(primary.cell, isCellMastered);
+  const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness);
   const projectedCell = candidates.find((c) => c.cell !== primary.cell)?.cell ?? null;
   if (!projectedCell) return null;
 
@@ -501,12 +505,12 @@ export async function getCellTraversalState() {
     buildCellPath(),
   ]);
 
-  const { isCellMastered, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const { isCellMastered, getNodeCloseness, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
   const masteryByNode = buildMasteryLookup(masteryRecords);
   const activeRoleByCell = new Map(activeCells.map((c) => [c.cell, c.role]));
   const overrideByFromCell = new Map(overrides.map((o) => [o.fromCell, o]));
   const nodeGates = buildAllNodeGates(masteryByNode);
-  const upNextCandidates = buildUpNextCandidates(activeCells, isCellMastered, overrideByFromCell);
+  const upNextCandidates = buildUpNextCandidates(activeCells, isCellMastered, overrideByFromCell, getNodeCloseness);
 
   return {
     activeCells: activeCells.map((activeCell) => buildActiveCellDetail(activeCell, cellProgressByCell, nodeGates)),
@@ -514,9 +518,40 @@ export async function getCellTraversalState() {
     grid: buildGridCells(cellProgressByCell, activeRoleByCell, isCellMastered),
     nodeGates,
     path,
-    roadAhead: buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates),
-    projectedSecondary: buildProjectedSecondary(activeCells, cellProgressByCell, isCellMastered),
+    roadAhead: buildRoadAhead(activeCells, nodeGates, isCellMastered, upNextCandidates, getNodeCloseness),
+    projectedSecondary: buildProjectedSecondary(activeCells, cellProgressByCell, isCellMastered, getNodeCloseness),
   };
+}
+
+/**
+ * Corrects any active cell that has zero real attempts of its own by
+ * re-ranking with CURRENT mastery data (cellSelection.js's
+ * realignActiveCells -- see that function's docstring for the full
+ * rationale/heuristic). Safe to call any time: never touches an active cell
+ * with real progress, and persists only when something actually changed.
+ * Wired into the "Recalculate Mastery" action (dashboardHandlers.js) so a
+ * mastery recompute and an active-cell correctness check happen together --
+ * a ranking change (or a mastery recompute that changes the underlying
+ * gate numbers) can leave a just-landed-on, never-practiced cell pointing
+ * somewhere the algorithm wouldn't currently pick.
+ * @returns {Promise<Array<{cell, role, activated_at}>>} the (possibly corrected) active-cell pointer
+ */
+export async function realignActiveCellPointer() {
+  const [activeCells, cellProgressRecords, masteryRecords, cellPath] = await Promise.all([
+    getActiveCells(),
+    getAllCellProgress(),
+    getAllTagMastery(),
+    buildCellPath(),
+  ]);
+
+  const { isCellMastered, getNodeCloseness, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const next = realignActiveCells(activeCells, cellPath, isCellMastered, getNodeCloseness, cellProgressByCell);
+
+  if (JSON.stringify(next) !== JSON.stringify(activeCells)) {
+    await setActiveCells(next);
+  }
+
+  return next;
 }
 
 /**
@@ -538,6 +573,7 @@ export async function setNextCellOverride(fromCell, toCell) {
 
 export const CellTraversalService = {
   getCellTraversalState,
+  realignActiveCellPointer,
   setNextCellOverride,
   clearNextCellOverride: clearNextCellOverrideRecord,
   getCellAttemptLog,

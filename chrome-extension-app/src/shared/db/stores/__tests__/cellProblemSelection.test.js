@@ -14,6 +14,7 @@ jest.mock('../cell_progress.js', () => ({
 }));
 
 jest.mock('../tag_mastery.js', () => ({
+  ...jest.requireActual('../tag_mastery.js'),
   getAllTagMastery: jest.fn().mockResolvedValue([]),
 }));
 

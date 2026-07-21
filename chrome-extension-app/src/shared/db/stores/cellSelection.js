@@ -1,8 +1,9 @@
 import { StorageService } from "../../services/storage/storageService.js";
-import { getAdjacentCells, getCellStats } from "../../constants/cellStats.js";
+import { getAdjacentCells, getCellStats, getCellProblemCounts } from "../../constants/cellStats.js";
 import { getNodeConfig } from "../../constants/masteryNodes.js";
-import { getAllCellProgress } from "./cell_progress.js";
-import { getAllTagMastery } from "./tag_mastery.js";
+import { getAllCellProgress, getCellProgress, isCellLocallyMastered, calculateCellOverdwellCap } from "./cell_progress.js";
+import { getAllTagMastery, extractNodeMasteryInputs } from "./tag_mastery.js";
+import { computeMasteryCloseness } from "./tagMasteryGateHelpers.js";
 
 /**
  * cellSelection — the DS×Technique cell traversal decision engine:
@@ -48,7 +49,7 @@ const MAX_CONCURRENT_CELLS = 2;
  * Returns the current active-cell pointer, initializing to the cold-start
  * default if none exists yet (fresh install, or first run after this
  * feature ships for an existing user).
- * @returns {Promise<Array<{cell:string, role:"primary"|"secondary", activated_at:string}>>}
+ * @returns {Promise<Array<{cell:string, role:"primary"|"secondary", activated_at:string, attemptsAtActivation:number}>>}
  */
 export async function getActiveCells() {
   const stored = await StorageService.getSessionState(ACTIVE_CELLS_KEY);
@@ -65,11 +66,22 @@ export async function getActiveCells() {
  * existed should not be sent back to array::counting regardless of where
  * their real progress is. Falls back to START_CELL only when there is
  * genuinely no cell_progress history yet (a real fresh user).
- * @returns {Promise<Array<{cell, role, activated_at}>>}
+ *
+ * Snapshots the resume cell's current total_attempts as attemptsAtActivation
+ * (see isCellOverdwelled) -- this is a fresh "stint" starting now, not a
+ * continuation of however much all-time dwelling happened before.
+ * @returns {Promise<Array<{cell, role, activated_at, attemptsAtActivation}>>}
  */
 export async function initializeActiveCells() {
   const resumeCell = await pickResumeCellFromHistory();
-  const cells = [{ cell: resumeCell || START_CELL, role: "primary", activated_at: new Date().toISOString() }];
+  const cellId = resumeCell || START_CELL;
+  const progress = await getCellProgress(cellId);
+  const cells = [{
+    cell: cellId,
+    role: "primary",
+    activated_at: new Date().toISOString(),
+    attemptsAtActivation: progress?.total_attempts ?? 0,
+  }];
   await setActiveCells(cells);
   return cells;
 }
@@ -85,27 +97,33 @@ async function pickResumeCellFromHistory() {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const masteryRecords = await getAllTagMastery();
-  const { shouldMove, isCellMastered } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const { shouldMove, isCellMastered, getNodeCloseness } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
 
-  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered);
+  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness);
 }
 
 /**
- * Builds the shouldMove/isCellMastered closures (and a cell-keyed progress
- * map) that advanceActiveCells and selectResumeCell need, from real
- * cell_progress + tag_mastery records. Shared by pickResumeCellFromHistory,
- * advanceActiveCellsAfterAttempt, and cellProblemSelection.js's
- * adjacent-cell fallback ranking, so the DS/technique node lookup logic
- * lives in exactly one place. Exported for that last case.
+ * Builds the shouldMove/isCellMastered/getNodeCloseness closures (and a
+ * cell-keyed progress map) that advanceActiveCells and selectResumeCell
+ * need, from real cell_progress + tag_mastery records. Shared by
+ * pickResumeCellFromHistory, advanceActiveCellsAfterAttempt, and
+ * cellProblemSelection.js's adjacent-cell fallback ranking, so the
+ * DS/technique node lookup logic lives in exactly one place. Exported for
+ * that last case.
  * @param {Object[]} cellProgressRecords
  * @param {Object[]} masteryRecords
- * @returns {{shouldMove:(cellId:string)=>boolean, isCellMastered:(cellId:string)=>boolean, cellProgressByCell:Map<string,Object>}}
+ * @returns {{shouldMove:(cellId:string, attemptsAtActivation?:number)=>boolean, isCellMastered:(cellId:string)=>boolean, getNodeCloseness:(nodeId:string)=>number, cellProgressByCell:Map<string,Object>}}
  */
 export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
   const masteryByNode = new Map(masteryRecords.map((m) => [m.tag, m]));
   const cellProgressByCell = new Map(cellProgressRecords.map((r) => [r.cell, r]));
 
-  const shouldMove = (cellId) => {
+  // attemptsAtActivation (see isCellOverdwelled) is optional -- omitted by
+  // callers evaluating a cell that isn't a real active-cell record yet (e.g.
+  // selectResumeCell, checking a candidate resume cell before committing to
+  // it), which naturally makes overdwell unable to fire there: a cell can't
+  // already be "overdwelled" the instant you'd resume on it.
+  const shouldMove = (cellId, attemptsAtActivation) => {
     const stats = getCellStats(cellId);
     if (!stats) return false;
     return shouldMoveFromCell(
@@ -113,7 +131,7 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
       cellId,
       masteryByNode.get(stats.primary_ds),
       masteryByNode.get(stats.primary_technique),
-      { dsNodeConfig: getNodeConfig(stats.primary_ds), techniqueNodeConfig: getNodeConfig(stats.primary_technique) }
+      { attemptsAtActivation }
     );
   };
   const isCellMastered = (cellId) => {
@@ -121,8 +139,19 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
     if (!stats) return false;
     return isCellToppedOut(masteryByNode.get(stats.primary_ds), masteryByNode.get(stats.primary_technique));
   };
+  // How close a DS/technique node is to full mastery (0-1, all 4 gates
+  // averaged -- see computeMasteryCloseness), keyed off the node's OWN
+  // attempt history across every cell it appears in, not just this cell.
+  // Unregistered ids (e.g. "none", a direct-use pairing's placeholder axis)
+  // return 0 rather than throwing. Used by rankAdjacentCells's
+  // mastery-closeness tiebreak (docs/traversal-algorithm-spec.md §3).
+  const getNodeCloseness = (nodeId) => {
+    if (!getNodeConfig(nodeId)) return 0;
+    const inputs = extractNodeMasteryInputs(nodeId, masteryByNode.get(nodeId) ?? null);
+    return computeMasteryCloseness(inputs);
+  };
 
-  return { shouldMove, isCellMastered, cellProgressByCell };
+  return { shouldMove, isCellMastered, getNodeCloseness, cellProgressByCell };
 }
 
 /**
@@ -140,19 +169,21 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
  * must not leak forward onto whatever cell is active next. A concurrent
  * second active cell's own override, if any, is untouched unless IT also
  * moves this tick.
- * @returns {Promise<Array<{cell, role, activated_at}>>}
+ * @returns {Promise<Array<{cell, role, activated_at, attemptsAtActivation}>>}
  */
 export async function advanceActiveCellsAfterAttempt() {
   const activeCells = await getActiveCells();
   const cellProgressRecords = await getAllCellProgress();
   const masteryRecords = await getAllTagMastery();
-  const { shouldMove, isCellMastered, cellProgressByCell } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const { shouldMove, isCellMastered, getNodeCloseness, cellProgressByCell } =
+    buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
   const overrides = await getNextCellOverrides();
 
-  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, overrides);
+  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, { overrides, getNodeCloseness });
 
   for (const override of overrides) {
-    if (shouldMove(override.fromCell)) {
+    const matchingActive = activeCells.find((c) => c.cell === override.fromCell);
+    if (shouldMove(override.fromCell, matchingActive?.attemptsAtActivation)) {
       await clearNextCellOverride(override.fromCell);
     }
   }
@@ -166,8 +197,8 @@ export async function advanceActiveCellsAfterAttempt() {
 
 /**
  * Persists the active-cell pointer.
- * @param {Array<{cell, role, activated_at}>} cells
- * @returns {Promise<Array<{cell, role, activated_at}>>}
+ * @param {Array<{cell, role, activated_at, attemptsAtActivation}>} cells
+ * @returns {Promise<Array<{cell, role, activated_at, attemptsAtActivation}>>}
  */
 export async function setActiveCells(cells) {
   await StorageService.setSessionState(ACTIVE_CELLS_KEY, { cells, updated_at: new Date().toISOString() });
@@ -226,27 +257,68 @@ export async function clearNextCellOverride(fromCell) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Which of a candidate cell's two nodes is the one NOT shared with the
+ * current cell -- i.e. the node a move to that candidate would actually be
+ * introducing. A same-DS move (technique axis changed) surfaces the new
+ * technique; a same-technique move (DS axis changed) surfaces the new DS.
+ * Returns null when either cell's stats are unknown or (defensively)
+ * neither axis actually differs.
+ * @param {{primary_ds:string, primary_technique:string}|null} currentStats
+ * @param {{primary_ds:string, primary_technique:string}|null} candidateStats
+ * @returns {string|null}
+ */
+function candidateNewNode(currentStats, candidateStats) {
+  if (!currentStats || !candidateStats) return null;
+  if (candidateStats.primary_ds !== currentStats.primary_ds) return candidateStats.primary_ds;
+  if (candidateStats.primary_technique !== currentStats.primary_technique) return candidateStats.primary_technique;
+  return null;
+}
+
+/**
  * Ranks a cell's friction-2 adjacent candidates for the next move: friction
  * ascending (all single-axis moves in this taxonomy are friction 2 — see
- * spec §3, diagonal/friction-4 moves are never required), then preferring
- * `via: "ALTERNATIVE"` neighbors (same problem shape, genuinely different
- * technique — stronger breadth evidence than an arbitrary new-technique
- * move, docs/issues/large-cell-dwell-and-technique-alternatives.md Part 2a),
- * then totalProblems descending (biggest pool wins remaining ties), then
+ * spec §3, diagonal/friction-4 moves are never required), then
+ * mastery-closeness descending (prefer landing on a node that's already
+ * close to its own full mastery bar over opening a brand-new one — see
+ * "Mastery-closeness ranking" below), then preferring `via: "ALTERNATIVE"`
+ * neighbors (same problem shape, genuinely different technique — stronger
+ * breadth evidence than an arbitrary new-technique move,
+ * docs/issues/large-cell-dwell-and-technique-alternatives.md Part 2a), then
+ * totalProblems descending (biggest pool wins remaining ties), then
  * deprioritizing candidates whose DS and technique nodes are both already
  * mastered (no new signal left to gain there).
  *
- * The spec's gap-directed ranking tiebreak (breadth-gate-aware, would sit
- * between friction and the ALTERNATIVE step below) is designed but not yet
- * implemented — see the same issue doc.
+ * Mastery-closeness ranking (docs/traversal-algorithm-spec.md §3):
+ * supersedes the spec's original breadth-gate-only "gap-directed ranking"
+ * idea, which was designed but never implemented. Instead of rewarding
+ * moves that touch an *unexplored* DS/technique combo (diversify-first),
+ * this rewards moves whose new node -- the one the candidate cell doesn't
+ * share with currentCell, via candidateNewNode -- already has the highest
+ * computeMasteryCloseness score across ALL 4 gates (not just breadth),
+ * using that node's OWN attempt history across every cell it appears in.
+ * The effect: a learner tends to finish off nodes that are already close to
+ * mastery rather than spreading onto brand-new ones. Unregistered/unknown
+ * nodes (e.g. a direct-use "none" pairing) score 0 and simply fall through
+ * to the ALTERNATIVE/pool-size tiebreaks below, same as before this change.
  * @param {string} currentCell
  * @param {(cellId:string) => boolean} isCellMastered - true if both nodes backing this cell are already mastered
+ * @param {(nodeId:string) => number} [getNodeCloseness] - 0-1 mastery-closeness score for a node id (buildCellDecisionHelpers); omitted/default scores every candidate 0, preserving the pre-closeness ordering exactly
  * @returns {Array<{cell:string, via:string, direction:string|null, friction:number, totalProblems:number}>}
  */
-export function rankAdjacentCells(currentCell, isCellMastered) {
+export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness = () => 0) {
+  const currentStats = getCellStats(currentCell);
   const adjacent = getAdjacentCells(currentCell);
+  const closenessByCell = new Map(
+    adjacent.map((candidate) => {
+      const newNode = candidateNewNode(currentStats, getCellStats(candidate.cell));
+      return [candidate.cell, newNode ? getNodeCloseness(newNode) : 0];
+    })
+  );
+
   return [...adjacent].sort((a, b) => {
     if (a.friction !== b.friction) return a.friction - b.friction;
+    const closenessDiff = closenessByCell.get(b.cell) - closenessByCell.get(a.cell);
+    if (closenessDiff !== 0) return closenessDiff;
     const aAlternative = a.via === "ALTERNATIVE";
     const bAlternative = b.via === "ALTERNATIVE";
     if (aAlternative !== bAlternative) return aAlternative ? -1 : 1;
@@ -291,9 +363,10 @@ export function resolveMoveDestination(candidates, activeCellId, override) {
  * @param {Object[]} cellProgressRecords - every cell_progress record (getAllCellProgress())
  * @param {(cellId:string) => boolean} shouldMove
  * @param {(cellId:string) => boolean} isCellMastered
+ * @param {(nodeId:string) => number} [getNodeCloseness] - see rankAdjacentCells
  * @returns {string|null} the resume cell id, or null if there's truly nothing to resume from
  */
-export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered) {
+export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness = () => 0) {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const sortedByRecency = [...cellProgressRecords].sort(
@@ -303,11 +376,53 @@ export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered
   for (const record of sortedByRecency) {
     if (!shouldMove(record.cell)) return record.cell;
 
-    const candidates = rankAdjacentCells(record.cell, isCellMastered);
+    const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness);
     if (candidates[0]) return candidates[0].cell;
   }
 
   return null; // every known cell needs to move and has nowhere to go (defensive, shouldn't happen)
+}
+
+/**
+ * Corrects a stale active-cell pick left over from a ranking change (e.g.
+ * the mastery-closeness tiebreak, docs/traversal-algorithm-spec.md §3):
+ * an active cell with ZERO real attempts of its own was only ever landed on
+ * by a past move decision, never actually practiced -- so redirecting it
+ * costs nothing. Re-ranks the last genuinely-attempted cell's adjacent
+ * candidates with CURRENT data (fresh mastery/closeness) and swaps to
+ * whatever ranks #1 now if that differs from the current pick. An active
+ * cell with ANY real attempts is always left untouched -- this never
+ * discards practice progress, it only redirects a pick nothing has been
+ * invested in yet.
+ *
+ * Heuristic, not a full historical replay: "the last genuinely-attempted
+ * cell" is cellPath's last entry (buildCellPath, cellTraversalService.js --
+ * chronological, one entry per cell at its first real attempt), used as a
+ * proxy for "the cell this pick was ranked from," whether it arrived via a
+ * real single-cell move or a concurrency promotion off the primary. Does
+ * not re-simulate the whole traversal from scratch.
+ * @param {Array<{cell, role, activated_at, attemptsAtActivation}>} activeCells
+ * @param {Array<{cell:string, firstAttemptDate:string}>} cellPath - buildCellPath() output, chronological
+ * @param {(cellId:string) => boolean} isCellMastered
+ * @param {(nodeId:string) => number} getNodeCloseness
+ * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record
+ * @returns {Array<{cell, role, activated_at, attemptsAtActivation}>}
+ */
+export function realignActiveCells(activeCells, cellPath, isCellMastered, getNodeCloseness, cellProgressByCell) {
+  const lastRealCell = cellPath.length > 0 ? cellPath[cellPath.length - 1].cell : null;
+  const now = new Date().toISOString();
+
+  return activeCells.map((active) => {
+    const attempts = cellProgressByCell.get(active.cell)?.total_attempts ?? 0;
+    if (attempts > 0) return active; // real progress here -- never second-guess it
+    if (!lastRealCell || lastRealCell === active.cell) return active; // nothing to re-rank from
+
+    const candidates = rankAdjacentCells(lastRealCell, isCellMastered, getNodeCloseness);
+    const top = candidates[0]?.cell;
+    if (!top || top === active.cell) return active; // still the algorithm's own top pick
+
+    return { cell: top, role: active.role, activated_at: now, attemptsAtActivation: cellProgressByCell.get(top)?.total_attempts ?? 0 };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -343,39 +458,59 @@ export function isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) {
 }
 
 /**
- * True once this cell's own attempt count (cell_progress.total_attempts —
- * every attempt, not just unique problems) reaches the larger of its two
- * backing nodes' volume floors (node_mastery.json's minAttemptsRequired).
- * Backstops the largest, single-technique-dominant cells (e.g.
- * array::dynamic programming, 279 problems): isCellExhausted realistically
- * never fires on a pool that size, and isCellToppedOut can't either, since a
- * cell can never move its DS's breadth counter (techniques_touched) past 1
- * on its own. Anchored to minAttemptsRequired rather than a fraction of this
- * cell's own totalProblems because a fraction under 100% would fire before
- * isCellExhausted on every cell size, not just large ones — this anchor is
- * only ever smaller than totalProblems for the large cells that actually
- * need a backstop (docs/issues/large-cell-dwell-and-technique-alternatives.md
+ * True once this cell's DWELLING attempts -- real attempts since it most
+ * recently BECAME active, not all-time total_attempts -- reach
+ * calculateCellOverdwellCap (cell_progress.js) for this cell's own pool
+ * size. Backstops the case where a cell is neither exhausted, node-mastered,
+ * nor locally mastered (isCellLocallyMastered already catches "doing well" --
+ * this only ever fires for a struggling/neutral stretch with no other
+ * signal), for cells too large to realistically exhaust or move their DS's
+ * breadth counter on their own (docs/issues/large-cell-dwell-and-technique-alternatives.md
  * Part 1).
+ *
+ * Redesigned 2026-07-21 (was: all-time total_attempts vs. a NODE-aggregate
+ * cap, i.e. array::dynamic programming's cap came from "array" DS's
+ * minAttemptsRequired -- a number about array's ENTIRE aggregate pool
+ * across every cell it spans, not this one cell's own 245-problem pool).
+ * Two real problems that redesign fixed: (1) the cap had nothing to do with
+ * the cell's own size; (2) total_attempts is fed by passive Leitner review
+ * resurfacing indefinitely, independent of whether the cell is actively
+ * being worked -- meaning a cell could cross a fixed all-time cap through
+ * quiet review traffic alone, and once crossed, total_attempts never
+ * decreases, so returning to that cell later re-triggered this on the very
+ * next attempt, permanently, forever. Scoping to "attempts since this cell
+ * became active" (attemptsAtActivation, snapshotted wherever a cell becomes
+ * active -- see initializeActiveCells/advanceActiveCells/realignActiveCells)
+ * fixes both: review attempts elsewhere don't count, and a fresh return
+ * visit gets a genuinely fresh dwelling count, not a permanently-tripped one.
  * @param {Object} cellProgress - the cell's cell_progress record (may be undefined for a never-visited cell)
- * @param {Object} dsNodeConfig - masteryNodes.js getNodeConfig() result for the cell's primary_ds
- * @param {Object} techniqueNodeConfig - getNodeConfig() result for the cell's primary_technique
+ * @param {{easy?:number, medium?:number, hard?:number}} problemCounts - this cell's own pool (getCellProblemCounts)
+ * @param {number} [attemptsAtActivation] - cellProgress.total_attempts snapshotted when this cell most recently became active; omitted (e.g. a resume-cell candidate that isn't active yet) means "just activated now," so this can never fire
  * @returns {boolean}
  */
-export function isCellOverdwelled(cellProgress, dsNodeConfig, techniqueNodeConfig) {
-  const cap = Math.max(dsNodeConfig?.minAttemptsRequired ?? 0, techniqueNodeConfig?.minAttemptsRequired ?? 0);
-  if (cap <= 0) return false;
-  return (cellProgress?.total_attempts ?? 0) >= cap;
+export function isCellOverdwelled(cellProgress, problemCounts, attemptsAtActivation) {
+  if (!problemCounts) return false;
+  const cap = calculateCellOverdwellCap(problemCounts);
+  const totalAttempts = cellProgress?.total_attempts ?? 0;
+  const baseline = attemptsAtActivation ?? totalAttempts;
+  const dwellingAttempts = totalAttempts - baseline;
+  return dwellingAttempts >= cap;
 }
 
 /**
- * Combines all three move triggers.
+ * Combines all four move triggers: exhausted (pool empty), topped out
+ * (both backing NODES mastered -- an aggregate signal from every cell that
+ * shares them), overdwelled (dwelling-scoped, cell-size-adaptive backstop),
+ * or locally mastered (isCellLocallyMastered, cell_progress.js -- a
+ * genuinely cell-scoped signal, independent of the other three, that fires
+ * whether or not the nodes are mastered: real variety either way, per the
+ * 2026-07-21 decision in docs/traversal-algorithm-spec.md §1).
  * @param {Object} cellProgress
  * @param {string} cellId
  * @param {Object} dsMasteryRecord
  * @param {Object} techniqueMasteryRecord
- * @param {Object} [nodeConfigs] - getNodeConfig() results for isCellOverdwelled, omitted by back-compat callers that only care about the first two triggers
- * @param {Object} [nodeConfigs.dsNodeConfig]
- * @param {Object} [nodeConfigs.techniqueNodeConfig]
+ * @param {Object} [options]
+ * @param {number} [options.attemptsAtActivation] - see isCellOverdwelled
  * @returns {boolean}
  */
 export function shouldMoveFromCell(
@@ -383,12 +518,14 @@ export function shouldMoveFromCell(
   cellId,
   dsMasteryRecord,
   techniqueMasteryRecord,
-  { dsNodeConfig, techniqueNodeConfig } = {}
+  { attemptsAtActivation } = {}
 ) {
+  const problemCounts = getCellProblemCounts(cellId);
   return (
     isCellExhausted(cellProgress, cellId) ||
     isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) ||
-    isCellOverdwelled(cellProgress, dsNodeConfig, techniqueNodeConfig)
+    isCellOverdwelled(cellProgress, problemCounts, attemptsAtActivation) ||
+    isCellLocallyMastered(cellProgress, problemCounts)
   );
 }
 
@@ -445,25 +582,33 @@ export function shouldDemoteConcurrency(activeCells, cellProgressByCell) {
  * NOT persist; callers pass the result to setActiveCells. Order of
  * operations: resolve any required per-cell moves first, then evaluate
  * concurrency (promote/demote) against the resulting cell set.
- * @param {Array<{cell, role, activated_at}>} activeCells - current pointer
- * @param {(cellId:string) => boolean} shouldMove - true if this active cell must move now (isCellExhausted/isCellToppedOut, caller-assembled)
+ * @param {Array<{cell, role, activated_at, attemptsAtActivation}>} activeCells - current pointer
+ * @param {(cellId:string, attemptsAtActivation?:number) => boolean} shouldMove - true if this active cell must move now (isCellExhausted/isCellToppedOut/isCellOverdwelled/isCellLocallyMastered, caller-assembled)
  * @param {(cellId:string) => boolean} isCellMastered - both nodes mastered, for ranking tiebreak
- * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record, for concurrency accuracy checks
- * @param {Array<{fromCell:string, toCell:string}>} [overrides] - a user's bounded "up next" picks, one per active cell at most, resolved via resolveMoveDestination; omitted/empty preserves today's fully-automatic behavior exactly
- * @returns {Array<{cell, role, activated_at}>}
+ * @param {Map<string, Object>} cellProgressByCell - cell id -> cell_progress record, for concurrency accuracy checks and attemptsAtActivation snapshotting
+ * @param {Object} [options]
+ * @param {Array<{fromCell:string, toCell:string}>} [options.overrides] - a user's bounded "up next" picks, one per active cell at most, resolved via resolveMoveDestination; omitted/empty preserves today's fully-automatic behavior exactly
+ * @param {(nodeId:string) => number} [options.getNodeCloseness] - see rankAdjacentCells
+ * @returns {Array<{cell, role, activated_at, attemptsAtActivation}>}
  */
-export function advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, overrides = []) {
+export function advanceActiveCells(
+  activeCells,
+  shouldMove,
+  isCellMastered,
+  cellProgressByCell,
+  { overrides = [], getNodeCloseness = () => 0 } = {}
+) {
   const now = new Date().toISOString();
   const overrideByFromCell = new Map(overrides.map((o) => [o.fromCell, o]));
 
   let next = activeCells.map((active) => {
-    if (!shouldMove(active.cell)) return active;
+    if (!shouldMove(active.cell, active.attemptsAtActivation)) return active;
 
-    const candidates = rankAdjacentCells(active.cell, isCellMastered);
+    const candidates = rankAdjacentCells(active.cell, isCellMastered, getNodeCloseness);
     const nextCell = resolveMoveDestination(candidates, active.cell, overrideByFromCell.get(active.cell) || null);
     if (!nextCell) return active; // no adjacent cell available -- stay put defensively
 
-    return { cell: nextCell, role: active.role, activated_at: now };
+    return { cell: nextCell, role: active.role, activated_at: now, attemptsAtActivation: cellProgressByCell.get(nextCell)?.total_attempts ?? 0 };
   });
 
   if (shouldDemoteConcurrency(next, cellProgressByCell)) {
@@ -471,10 +616,15 @@ export function advanceActiveCells(activeCells, shouldMove, isCellMastered, cell
   } else if (shouldPromoteConcurrency(next, cellProgressByCell)) {
     const primary = next.find((c) => c.role === "primary");
     const activeIds = new Set(next.map((c) => c.cell));
-    const candidates = rankAdjacentCells(primary.cell, isCellMastered);
+    const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness);
     const secondaryCandidate = candidates.find((c) => !activeIds.has(c.cell));
     if (secondaryCandidate) {
-      next = [...next, { cell: secondaryCandidate.cell, role: "secondary", activated_at: now }];
+      next = [...next, {
+        cell: secondaryCandidate.cell,
+        role: "secondary",
+        activated_at: now,
+        attemptsAtActivation: cellProgressByCell.get(secondaryCandidate.cell)?.total_attempts ?? 0,
+      }];
     }
   }
 
