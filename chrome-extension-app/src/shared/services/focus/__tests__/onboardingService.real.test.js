@@ -25,6 +25,12 @@ jest.mock('../../../db/stores/tag_relationships.js', () => ({
 
 jest.mock('../../../db/stores/standard_problems.js', () => ({
   insertStandardProblems: jest.fn().mockResolvedValue(undefined),
+  // Real implementation also catches a cell mismatch against bundled data;
+  // these tests only ever exercise the missing-primary_ds case (that
+  // mismatch path is covered directly in standard_problems.real.test.js).
+  needsStandardProblemsRefresh: jest.fn((records) =>
+    (records || []).some((p) => p.primary_ds === undefined)
+  ),
 }));
 
 jest.mock('../../../db/stores/excludedProblems.js', () => ({

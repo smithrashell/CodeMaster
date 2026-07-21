@@ -220,6 +220,32 @@ export async function normalizeTagForStandardProblems() {
   });
 }
 
+/**
+ * True when `existingRecords` (already-stored standard_problems) need to be
+ * re-seeded from the bundled JSON: either they predate the DS×Technique
+ * classification entirely (missing primary_ds), or a record's cell no
+ * longer matches the bundled ground truth (e.g. a reclassification changed
+ * primary_ds/primary_technique for existing problems). Missing-field alone
+ * can't detect the second case -- pre-reclassification records already HAD
+ * a primary_ds/cell, just a stale one, so the field is present but wrong.
+ * Only records the bundle still recognizes (by id) are compared; an id
+ * absent from the current bundle has nothing to compare against and is left
+ * alone. Exported so onboardingService.js's own "does this user need a
+ * reseed" gate checks the exact same condition insertStandardProblems will
+ * act on, rather than a narrower copy that can silently drift out of sync.
+ * @param {Object[]} existingRecords
+ * @returns {boolean}
+ */
+export function needsStandardProblemsRefresh(existingRecords) {
+  if (!existingRecords || existingRecords.length === 0) return false;
+  const bundledById = new Map(loadStandardProblems().map((p) => [p.id, p]));
+  return existingRecords.some((p) => {
+    if (p.primary_ds === undefined) return true;
+    const bundled = bundledById.get(p.id);
+    return !!bundled && bundled.cell !== p.cell;
+  });
+}
+
 export async function insertStandardProblems(passedDb = null) {
   // Use passed database connection (for test scenarios) or default openDB
   const db = passedDb || await openDB();
@@ -233,10 +259,8 @@ export async function insertStandardProblems(passedDb = null) {
     request.onerror = () => reject(request.error);
   });
 
-  // Reseed when empty OR when records predate the DS×Technique classification
-  // (missing primary_ds) — put() overwrites by id, so a refresh is a plain re-put.
-  const needsClassificationRefresh =
-    existingCheck.length > 0 && existingCheck.some((p) => p.primary_ds === undefined);
+  // put() overwrites by id, so a refresh is a plain re-put.
+  const needsClassificationRefresh = needsStandardProblemsRefresh(existingCheck);
 
   if (existingCheck.length > 0 && !needsClassificationRefresh) {
     logger.info("📚 standard_problems already seeded.");

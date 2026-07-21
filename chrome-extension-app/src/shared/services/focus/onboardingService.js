@@ -1,5 +1,5 @@
 import { buildTagRelationships } from "../../db/stores/tag_relationships.js";
-import { insertStandardProblems } from "../../db/stores/standard_problems.js";
+import { insertStandardProblems, needsStandardProblemsRefresh } from "../../db/stores/standard_problems.js";
 import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
 import { calculateTagMastery } from "../../db/stores/tag_mastery.js";
 import { insertStrategyData } from "../../db/stores/strategy_data.js";
@@ -50,12 +50,12 @@ export async function onboardUserIfNeeded() {
     const isMissingUserData =
       userProblems.length === 0 || tagMastery.length === 0;
     // Existing installs seeded before the DS×Technique classification lack
-    // primary_ds on standard_problems. Kept narrow (reseed + exclusions only) —
-    // widening isMissingStandardData would re-run the expensive
-    // tag/problem-relationship builds for every migrating user.
-    const needsClassificationRefresh =
-      standardProblems.length > 0 &&
-      standardProblems.some((p) => p.primary_ds === undefined);
+    // primary_ds on standard_problems, OR (see needsStandardProblemsRefresh)
+    // carry a cell that no longer matches the bundled ground truth after a
+    // reclassification. Kept narrow (reseed + exclusions only) — widening
+    // isMissingStandardData would re-run the expensive tag/problem-relationship
+    // builds for every migrating user.
+    const needsClassificationRefresh = needsStandardProblemsRefresh(standardProblems);
     // Existing tag_mastery records from before the node-mastery migration lack
     // node_type entirely. Vacuously false on an empty store, so fresh installs
     // (which build mastery organically per-attempt) never trigger this.

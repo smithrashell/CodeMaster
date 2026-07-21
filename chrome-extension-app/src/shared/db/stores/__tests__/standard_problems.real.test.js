@@ -268,6 +268,31 @@ describe('insertStandardProblems', () => {
     const all = await readAll(testDb.db, 'standard_problems');
     expect(all).toHaveLength(3);
   });
+
+  it('reseeds when an existing record\'s cell no longer matches the bundled classification (e.g. after a reclassification)', async () => {
+    await seedStore(testDb.db, 'standard_problems', [
+      { id: 1, title: 'Two Sum', slug: 'two-sum', difficulty: 'Easy', tags: ['Array', 'Hash Table'], primary_ds: 'array', primary_technique: 'sorting', cell: 'array::sorting', cell_status: 'confirmed' },
+    ]);
+
+    await insertStandardProblems(testDb.db);
+
+    const all = await readAll(testDb.db, 'standard_problems');
+    // Refreshed in place (still 3 total, no duplicate), cell now matches the bundle.
+    expect(all).toHaveLength(3);
+    expect(all.find((p) => p.id === 1).cell).toBe('hash table::counting');
+  });
+
+  it('does not reseed when an existing record\'s id is absent from the current bundle (nothing to compare against)', async () => {
+    await seedStore(testDb.db, 'standard_problems', [
+      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed' },
+    ]);
+
+    await insertStandardProblems(testDb.db);
+
+    const all = await readAll(testDb.db, 'standard_problems');
+    expect(all).toHaveLength(1);
+    expect(all[0].id).toBe(100);
+  });
 });
 
 // ---------------------------------------------------------------------------
