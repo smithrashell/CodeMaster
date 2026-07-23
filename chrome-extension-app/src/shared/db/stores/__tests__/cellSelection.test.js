@@ -508,6 +508,38 @@ describe('buildCellDecisionHelpers — getNodeCloseness', () => {
     const ranked = rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
     expect(ranked[0].cell).toBe('array::sorting');
   });
+
+  it('scores an already-mastered node 0, not the ceiling, so ranking never chases finished nodes over in-progress ones', () => {
+    // Found 2026-07-22: computeMasteryCloseness alone gives a mastered node
+    // 1.0 (every gate capped at its max) -- the ceiling, indistinguishable
+    // from "closest to mastery." Left uncapped here, this outranked a
+    // genuinely in-progress node and routed the ranking straight toward
+    // cells that would then immediately isCellToppedOut with zero attempts.
+    const masteryRecords = [
+      {
+        tag: 'sorting',
+        mastered: true,
+        total_attempts: 50,
+        successful_attempts: 45,
+        attempted_problem_ids: Array.from({ length: 30 }, (_, i) => i),
+        recent_results: Array(20).fill(true),
+        ds_touched: ['array', 'string', 'matrix', 'hash table'],
+      },
+      {
+        tag: 'greedy',
+        mastered: false,
+        total_attempts: 3,
+        successful_attempts: 2,
+        attempted_problem_ids: [1, 2, 3],
+        recent_results: [true, true, false],
+        ds_touched: ['array'],
+      },
+    ];
+    const { getNodeCloseness } = buildCellDecisionHelpers([], masteryRecords);
+
+    expect(getNodeCloseness('sorting')).toBe(0);
+    expect(getNodeCloseness('greedy')).toBeGreaterThan(0);
+  });
 });
 
 describe('isCellExhausted', () => {
@@ -600,9 +632,24 @@ describe('shouldMoveFromCell', () => {
     expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: false }, { mastered: false })).toBe(true);
   });
 
-  it('triggers on topping out alone', () => {
-    const progress = { attempted_problem_ids: [1] };
+  it('triggers on topping out alone, once the cell has at least one real attempt', () => {
+    const progress = { attempted_problem_ids: [1], total_attempts: 1 };
     expect(shouldMoveFromCell(progress, 'hash table::recursion', { mastered: true }, { mastered: true })).toBe(true);
+  });
+
+  it('does NOT trigger on topping out for a freshly-landed cell with zero real attempts of its own', () => {
+    // Found 2026-07-22: isCellToppedOut is a pure node-mastery check, so a
+    // cell landed on with zero attempts -- its nodes mastered almost
+    // entirely through OTHER cells -- could force a move before a single
+    // problem was ever served from it. shouldMoveFromCell now requires at
+    // least one real attempt before honoring topped-out, same as every
+    // other trigger already requires real local evidence.
+    expect(shouldMoveFromCell(undefined, 'hash table::recursion', { mastered: true }, { mastered: true })).toBe(false);
+
+    const zeroAttemptProgress = { attempted_problem_ids: [], total_attempts: 0 };
+    expect(
+      shouldMoveFromCell(zeroAttemptProgress, 'hash table::recursion', { mastered: true }, { mastered: true })
+    ).toBe(false);
   });
 
   it('triggers on overdwelling alone (real cell-size-adaptive cap, dwelling since activation)', () => {

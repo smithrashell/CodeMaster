@@ -145,8 +145,22 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
   // Unregistered ids (e.g. "none", a direct-use pairing's placeholder axis)
   // return 0 rather than throwing. Used by rankAdjacentCells's
   // mastery-closeness tiebreak (docs/traversal-algorithm-spec.md §3).
+  //
+  // Already-mastered nodes are forced to 0 rather than passed through
+  // computeMasteryCloseness (found 2026-07-22: a fully-mastered node scores
+  // that function's ceiling, 1.0 -- every gate capped at its max -- so
+  // uncapped, the ranking preferred routing INTO already-mastered territory
+  // over a genuinely in-progress node, backwards from "prefer nodes close to
+  // -- not already at -- full mastery," and fed isCellToppedOut cells
+  // straight to the front of the queue, sometimes forcing a move before a
+  // single problem was served from the landed cell). Scoring 0 instead (same
+  // as never-attempted) lets real in-progress candidates always win this
+  // tiebreak; rankAdjacentCells's separate isCellMastered dedup (tiebreak #5)
+  // still sorts fully-mastered candidates to the back among whatever ties at
+  // 0 here.
   const getNodeCloseness = (nodeId) => {
     if (!getNodeConfig(nodeId)) return 0;
+    if (masteryByNode.get(nodeId)?.mastered) return 0;
     const inputs = extractNodeMasteryInputs(nodeId, masteryByNode.get(nodeId) ?? null);
     return computeMasteryCloseness(inputs);
   };
@@ -449,6 +463,15 @@ export function isCellExhausted(cellProgress, cellId) {
  * reinforcement reps in an already-mastered cell (decided in
  * docs/traversal-algorithm-spec.md §1: "force a move once mastery gates are
  * satisfied").
+ *
+ * Deliberately a pure node-mastery check — it says nothing about whether
+ * THIS cell itself has ever been attempted (that's `cellProgress`, not a
+ * parameter here). Callers deciding whether to actually force a move must
+ * gate on real local engagement themselves; `shouldMoveFromCell` below does
+ * this (`hasRealAttempts`), and `isCellMastered` (cellSelection.js, a
+ * ranking tiebreak signal) intentionally does not, since "does this
+ * candidate offer any new signal" is correctly independent of past
+ * engagement.
  * @param {Object} dsMasteryRecord - tag_mastery record for the cell's primary_ds
  * @param {Object} techniqueMasteryRecord - tag_mastery record for the cell's primary_technique
  * @returns {boolean}
@@ -505,6 +528,19 @@ export function isCellOverdwelled(cellProgress, problemCounts, attemptsAtActivat
  * genuinely cell-scoped signal, independent of the other three, that fires
  * whether or not the nodes are mastered: real variety either way, per the
  * 2026-07-21 decision in docs/traversal-algorithm-spec.md §1).
+ *
+ * Topped-out is gated on this cell having at least one real attempt of its
+ * own (found 2026-07-22, alongside the getNodeCloseness fix above that was
+ * feeding this exact case): isCellToppedOut is a pure node-mastery check, so
+ * a cell landed on with ZERO attempts -- its nodes happened to get mastered
+ * almost entirely through OTHER cells -- could force an immediate second
+ * move before a single problem was ever served from it. Every other trigger
+ * here already requires real local evidence (isCellOverdwelled's dwelling
+ * count, isCellLocallyMastered's sample floor); topped-out was the one
+ * exception. This backstop guarantees a cell always gets sampled at least
+ * once before topping out can redirect it -- once it has, the very next
+ * evaluation still bounces it immediately if the nodes are indeed already
+ * mastered, so this costs exactly one attempt, never indefinite dwelling.
  * @param {Object} cellProgress
  * @param {string} cellId
  * @param {Object} dsMasteryRecord
@@ -521,9 +557,10 @@ export function shouldMoveFromCell(
   { attemptsAtActivation } = {}
 ) {
   const problemCounts = getCellProblemCounts(cellId);
+  const hasRealAttempts = (cellProgress?.total_attempts ?? 0) > 0;
   return (
     isCellExhausted(cellProgress, cellId) ||
-    isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord) ||
+    (hasRealAttempts && isCellToppedOut(dsMasteryRecord, techniqueMasteryRecord)) ||
     isCellOverdwelled(cellProgress, problemCounts, attemptsAtActivation) ||
     isCellLocallyMastered(cellProgress, problemCounts)
   );
