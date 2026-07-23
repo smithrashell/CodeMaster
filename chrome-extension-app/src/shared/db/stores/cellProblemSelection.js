@@ -2,6 +2,7 @@ import { getActiveCells, rankAdjacentCells, buildCellDecisionHelpers } from "./c
 import { getCellProgress, DIFFICULTY_ORDER, availableDifficulties, normalizeMaxDifficulty } from "./cell_progress.js";
 import { getCellProblemCounts, getAdjacentCells } from "../../constants/cellStats.js";
 import { getAllTagMastery } from "./tag_mastery.js";
+import { getProblemChain } from "../../constants/masteryNodes.js";
 import logger from "../../utils/logging/logger.js";
 
 /**
@@ -40,13 +41,14 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
   const activeCells = await getActiveCells();
   if (!activeCells || activeCells.length === 0) return [];
 
-  const { isCellMastered, getNodeCloseness } = await buildCellRankingHelpers();
+  const { isCellMastered, getNodeCloseness, isChainReady } = await buildCellRankingHelpers();
   const selectionContext = {
     availableProblems,
     settingsMaxDifficulty,
     newProblemDifficultyCap,
     isCellMastered,
     getNodeCloseness,
+    isChainReady,
   };
   const shares = splitCountAcrossCells(count, activeCells.length);
   const selected = [];
@@ -66,18 +68,45 @@ export async function selectProblemsFromActiveCells(count, availableProblems, se
 }
 
 /**
- * Fetches real mastery records once and derives the two candidate-ranking
- * closures (isCellMastered, getNodeCloseness) rankAdjacentCells needs --
- * shared by every caller in this file so the "same ranking the traversal
- * algorithm itself uses" claim in this module's docstring stays true,
- * including the mastery-closeness tiebreak (docs/traversal-algorithm-spec.md
- * §3), not just the friction/pool-size/mastered parts.
- * @returns {Promise<{isCellMastered:(cellId:string)=>boolean, getNodeCloseness:(nodeId:string)=>number}>}
+ * Fetches real mastery records once and derives the candidate-ranking
+ * closures (isCellMastered, getNodeCloseness, isChainReady) rankAdjacentCells
+ * and the per-cell problem picker need -- shared by every caller in this
+ * file so the "same ranking the traversal algorithm itself uses" claim in
+ * this module's docstring stays true, including the mastery-closeness
+ * tiebreak (docs/traversal-algorithm-spec.md §3), not just the
+ * friction/pool-size/mastered parts.
+ * @returns {Promise<{isCellMastered:(cellId:string)=>boolean, getNodeCloseness:(nodeId:string)=>number, isChainReady:(problem:Object)=>boolean}>}
  */
 async function buildCellRankingHelpers() {
   const masteryRecords = await getAllTagMastery();
   const { isCellMastered, getNodeCloseness } = buildCellDecisionHelpers([], masteryRecords);
-  return { isCellMastered, getNodeCloseness };
+  const isChainReady = buildChainReadinessCheck(masteryRecords);
+  return { isCellMastered, getNodeCloseness, isChainReady };
+}
+
+/**
+ * A compound problem's full solution chain (getProblemChain -- every
+ * ds/technique it actually exercises, not just the cell's primary pair) is
+ * "ready" once every node in it has at least one real attempt somewhere.
+ * Not a mastery bar -- just rules out serving a problem whose optimal
+ * solution leans on a node the learner has never touched at all (e.g.
+ * Permutations II, array::sorting, chains [array, hash table]::[sorting,
+ * backtracking] -- shouldn't be someone's first-ever exposure to
+ * backtracking). A problem with no real chain data (getProblemChain returns
+ * null, or its chain is empty) is always ready -- nothing extra to be
+ * unready about.
+ * @param {Object[]} masteryRecords - getAllTagMastery() output
+ * @returns {(problem:Object) => boolean}
+ */
+function buildChainReadinessCheck(masteryRecords) {
+  const attemptedNodeIds = new Set(
+    masteryRecords.filter((m) => (m.total_attempts ?? 0) > 0).map((m) => m.tag)
+  );
+  return (problem) => {
+    const chain = getProblemChain(problem);
+    if (!chain) return true;
+    return [...chain.ds, ...chain.techniques].every((id) => attemptedNodeIds.has(id));
+  };
 }
 
 /**
@@ -88,9 +117,9 @@ async function buildCellRankingHelpers() {
  * reaches outside the cell graph.
  */
 async function selectProblemsForCellWithFallback(cellId, count, usedIds, selectionContext) {
-  const { availableProblems, settingsMaxDifficulty, newProblemDifficultyCap, isCellMastered, getNodeCloseness } = selectionContext;
+  const { availableProblems, settingsMaxDifficulty, newProblemDifficultyCap, isCellMastered, getNodeCloseness, isChainReady } = selectionContext;
   const difficultyCeilings = { settingsMaxDifficulty, newProblemDifficultyCap };
-  const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings);
+  const picks = await selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings, isChainReady);
   if (picks.length >= count) return picks;
 
   const localUsedIds = new Set([...usedIds, ...picks.map((p) => p.id)]);
@@ -99,7 +128,7 @@ async function selectProblemsForCellWithFallback(cellId, count, usedIds, selecti
   for (const candidate of candidates) {
     if (picks.length >= count) break;
     const morePicks = await selectProblemsForCell(
-      candidate.cell, count - picks.length, availableProblems, localUsedIds, difficultyCeilings
+      candidate.cell, count - picks.length, availableProblems, localUsedIds, difficultyCeilings, isChainReady
     );
     morePicks.forEach((p) => localUsedIds.add(p.id));
     picks.push(...morePicks);
@@ -121,11 +150,21 @@ function splitCountAcrossCells(count, numActiveCells) {
  * the more restrictive of settings.maxDifficulty and the adaptive
  * new-problem circuit breaker cap. Returns [] if the cell's real pool has
  * nothing left at any allowed difficulty.
+ *
+ * Within each difficulty tier, chain-ready problems (isChainReady -- every
+ * ds/technique the problem's real solution touches has at least one real
+ * attempt somewhere) are preferred over chain-cold ones -- a SOFT
+ * preference, not a hard filter: a chain-cold compound problem can still
+ * surface if it's genuinely the only thing left at that difficulty, same
+ * "never a hard block with no escape hatch" house style as
+ * rankAdjacentCells' own tiebreak chain.
  */
-async function selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings) {
+async function selectProblemsForCell(cellId, count, availableProblems, usedIds, difficultyCeilings, isChainReady = () => true) {
   if (count <= 0) return [];
 
-  const cellPool = availableProblems.filter((p) => p.cell === cellId && !usedIds.has(p.id));
+  const cellPool = availableProblems
+    .filter((p) => p.cell === cellId && !usedIds.has(p.id))
+    .sort((a, b) => Number(isChainReady(b)) - Number(isChainReady(a)));
   if (cellPool.length === 0) return [];
 
   const { settingsMaxDifficulty, newProblemDifficultyCap } = difficultyCeilings;
@@ -175,14 +214,14 @@ async function selectProblemsForCell(cellId, count, availableProblems, usedIds, 
 export async function selectReplacementProblemsForCells(cellIds, count, difficulty, availableProblems, excludeIds) {
   if (count <= 0 || !cellIds || cellIds.length === 0) return [];
 
-  const { isCellMastered, getNodeCloseness } = await buildCellRankingHelpers();
+  const { isCellMastered, getNodeCloseness, isChainReady } = await buildCellRankingHelpers();
   const usedIds = new Set(excludeIds);
   const picks = [];
   const uniqueCellIds = [...new Set(cellIds)];
 
   for (const cellId of uniqueCellIds) {
     if (picks.length >= count) break;
-    const cellPicks = pickFromCellAtDifficulty(cellId, count - picks.length, availableProblems, usedIds, difficulty);
+    const cellPicks = pickFromCellAtDifficulty(cellId, count - picks.length, availableProblems, usedIds, difficulty, isChainReady);
     cellPicks.forEach((p) => usedIds.add(p.id));
     picks.push(...cellPicks);
   }
@@ -192,7 +231,7 @@ export async function selectReplacementProblemsForCells(cellIds, count, difficul
     const candidates = rankAdjacentCells(cellId, isCellMastered, getNodeCloseness);
     for (const candidate of candidates) {
       if (picks.length >= count) break;
-      const morePicks = pickFromCellAtDifficulty(candidate.cell, count - picks.length, availableProblems, usedIds, difficulty);
+      const morePicks = pickFromCellAtDifficulty(candidate.cell, count - picks.length, availableProblems, usedIds, difficulty, isChainReady);
       morePicks.forEach((p) => usedIds.add(p.id));
       picks.push(...morePicks);
     }
@@ -201,11 +240,16 @@ export async function selectReplacementProblemsForCells(cellIds, count, difficul
   return picks;
 }
 
-function pickFromCellAtDifficulty(cellId, count, availableProblems, usedIds, difficulty) {
+// Same soft chain-readiness preference as selectProblemsForCell above, applied
+// to guardrail-rebalance replacements too -- a rebalance swap shouldn't
+// reintroduce a chain-cold compound problem the primary selection path would
+// have deprioritized.
+function pickFromCellAtDifficulty(cellId, count, availableProblems, usedIds, difficulty, isChainReady = () => true) {
   if (count <= 0) return [];
   const targetDifficulty = (difficulty || "Medium").toLowerCase();
   return availableProblems
     .filter((p) => p.cell === cellId && !usedIds.has(p.id) && (p.difficulty || "Medium").toLowerCase() === targetDifficulty)
+    .sort((a, b) => Number(isChainReady(b)) - Number(isChainReady(a)))
     .slice(0, count);
 }
 

@@ -18,8 +18,18 @@ jest.mock('../tag_mastery.js', () => ({
   getAllTagMastery: jest.fn().mockResolvedValue([]),
 }));
 
+// getProblemChain resolves against real bundled standard_problems data by
+// id/slug -- mocked so chain-readiness tests can control a fake problem's
+// chain directly instead of depending on real bundled ids/chains.
+jest.mock('../../../constants/masteryNodes.js', () => ({
+  ...jest.requireActual('../../../constants/masteryNodes.js'),
+  getProblemChain: jest.fn(),
+}));
+
 import { getActiveCells } from '../cellSelection.js';
 import { getCellProgress } from '../cell_progress.js';
+import { getAllTagMastery } from '../tag_mastery.js';
+import { getProblemChain } from '../../../constants/masteryNodes.js';
 import { selectProblemsFromActiveCells, selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from '../cellProblemSelection.js';
 
 function problem(id, cell, difficulty) {
@@ -28,6 +38,11 @@ function problem(id, cell, difficulty) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getAllTagMastery.mockResolvedValue([]);
+  // Default: no chain data -- every problem is "chain-ready" (nothing extra
+  // to be unready about), matching every existing test's fixtures, which
+  // never set up real solution-chain data.
+  getProblemChain.mockReturnValue(null);
 });
 
 describe('selectProblemsFromActiveCells', () => {
@@ -366,5 +381,92 @@ describe('rankReviewsByActiveCellAffinity', () => {
 
     expect(ranked[0].id).toBe(2);
     expect(ranked[1].id).toBe(1);
+  });
+});
+
+describe('chain readiness (soft preference against compound problems with untouched chain nodes)', () => {
+  // Permutations II-shaped chain: array::sorting cell, but the real optimal
+  // solution also touches hash table and backtracking -- cold unless the
+  // learner has attempted them somewhere.
+  const coldCompoundChain = { ds: ['array', 'hash table'], techniques: ['sorting', 'backtracking'] };
+  const readyPairChain = { ds: ['array'], techniques: ['sorting'] };
+
+  it('selectProblemsFromActiveCells prefers a chain-ready problem over a chain-cold compound one at the same difficulty', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::sorting', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', total_attempts: 10 },
+      { tag: 'sorting', total_attempts: 10 },
+      // hash table and backtracking never attempted
+    ]);
+    getProblemChain.mockImplementation((p) => (p.id === 1 ? coldCompoundChain : readyPairChain));
+
+    const available = [
+      problem(1, 'array::sorting', 'Medium'), // compound, chain-cold (hash table + backtracking untouched)
+      problem(2, 'array::sorting', 'Medium'), // simple pair, chain-ready
+    ];
+
+    const selected = await selectProblemsFromActiveCells(1, available, 'all');
+
+    expect(selected).toHaveLength(1);
+    expect(selected[0].id).toBe(2);
+  });
+
+  it('a single real attempt is enough to count a chain node as "touched" -- not a higher mastery bar', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::sorting', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', total_attempts: 1 },
+      { tag: 'hash table', total_attempts: 1 },
+      { tag: 'sorting', total_attempts: 1 },
+      { tag: 'backtracking', total_attempts: 1 },
+    ]);
+    getProblemChain.mockImplementation((p) => (p.id === 1 ? coldCompoundChain : readyPairChain));
+
+    const available = [
+      problem(1, 'array::sorting', 'Medium'),
+      problem(2, 'array::sorting', 'Medium'),
+    ];
+
+    const selected = await selectProblemsFromActiveCells(1, available, 'all');
+
+    // Both are now chain-ready (every node has >=1 attempt) -- either is a
+    // legal pick, so this just asserts the compound one is no longer
+    // penalized once its chain is genuinely touched.
+    expect(selected).toHaveLength(1);
+  });
+
+  it('still serves a chain-cold compound problem when nothing else fits -- soft preference, not a hard exclude', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::sorting', role: 'primary', activated_at: 't0' }]);
+    getCellProgress.mockResolvedValue({ current_difficulty: 'medium' });
+    getAllTagMastery.mockResolvedValue([]); // nothing touched at all
+    getProblemChain.mockReturnValue(coldCompoundChain);
+
+    const available = [problem(1, 'array::sorting', 'Medium')];
+
+    const selected = await selectProblemsFromActiveCells(1, available, 'all');
+
+    expect(selected).toHaveLength(1);
+    expect(selected[0].id).toBe(1);
+  });
+
+  it('selectReplacementProblemsForCells applies the same chain-readiness preference to rebalance replacements', async () => {
+    getAllTagMastery.mockResolvedValue([
+      { tag: 'array', total_attempts: 5 },
+      { tag: 'sorting', total_attempts: 5 },
+    ]);
+    getProblemChain.mockImplementation((p) => (p.id === 1 ? coldCompoundChain : readyPairChain));
+
+    const available = [
+      problem(1, 'array::sorting', 'Medium'),
+      problem(2, 'array::sorting', 'Medium'),
+    ];
+
+    const replacements = await selectReplacementProblemsForCells(
+      ['array::sorting'], 1, 'Medium', available, new Set()
+    );
+
+    expect(replacements).toHaveLength(1);
+    expect(replacements[0].id).toBe(2);
   });
 });
