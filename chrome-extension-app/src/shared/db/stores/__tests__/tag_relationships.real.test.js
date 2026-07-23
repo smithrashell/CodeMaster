@@ -69,8 +69,6 @@ function makeTagRelEntry(id, overrides = {}) {
     classification: 'Core Concept',
     related_tags: [],
     difficulty_distribution: { easy: 10, medium: 10, hard: 5 },
-    learning_order: 1,
-    prerequisite_tags: [],
     mastery_threshold: 0.75,
     min_attempts_required: 8,
     ...overrides,

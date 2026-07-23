@@ -46,8 +46,6 @@ export const TAG_RELATIONSHIPS_SCHEMA = {
       },
       additionalProperties: false,
     },
-    learning_order: { type: "integer", minimum: 1 },
-    prerequisite_tags: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true },
     mastery_threshold: { type: "number", minimum: 0, maximum: 1 },
   },
   additionalProperties: false,

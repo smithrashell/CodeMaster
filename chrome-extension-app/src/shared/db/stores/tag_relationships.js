@@ -400,8 +400,6 @@ async function storeTagGraph(tagGraph, tagProblemCounts) {
       classification: classification,
       related_tags: related_tags,
       difficulty_distribution: problemCounts || { easy: 0, medium: 0, hard: 0 },
-      learning_order: 1, // Default, can be updated later
-      prerequisite_tags: [], // Keep empty - using tier-based progression instead
       mastery_threshold: masteryThreshold,
       min_attempts_required: minAttemptsRequired
     });
