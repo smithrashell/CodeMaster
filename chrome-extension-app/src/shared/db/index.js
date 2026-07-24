@@ -202,9 +202,10 @@ const dbHelper = {
     const requiredStores = [
       'attempts', 'problems', 'sessions', 'settings', 'tag_mastery',
       'standard_problems', 'strategy_data', 'tag_relationships',
-      'problem_relationships', 'session_analytics',
+      'node_relationships', 'session_analytics',
       'hint_interactions', 'user_actions', 'error_reports',
-      'limits', 'session_state', 'backup_storage', 'excluded_problems'
+      'limits', 'session_state', 'backup_storage', 'excluded_problems',
+      'cell_progress'
     ];
 
     const existingStores = Array.from(db.objectStoreNames);

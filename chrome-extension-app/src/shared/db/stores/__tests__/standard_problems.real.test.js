@@ -236,7 +236,7 @@ describe('insertStandardProblems', () => {
 
   it('skips seeding when the store already has classified data', async () => {
     await seedStore(testDb.db, 'standard_problems', [
-      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed' },
+      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed', solutions: [{ rank: 1, ds: ['graph'], techniques: ['depth-first search'] }] },
     ]);
 
     await insertStandardProblems(testDb.db);
@@ -284,7 +284,7 @@ describe('insertStandardProblems', () => {
 
   it('does not reseed when an existing record\'s id is absent from the current bundle (nothing to compare against)', async () => {
     await seedStore(testDb.db, 'standard_problems', [
-      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed' },
+      { id: 100, title: 'Existing Problem', slug: 'existing', difficulty: 'Easy', tags: ['graph'], primary_ds: 'graph', primary_technique: 'depth-first search', cell: 'graph::depth-first search', cell_status: 'confirmed', solutions: [{ rank: 1, ds: ['graph'], techniques: ['depth-first search'] }] },
     ]);
 
     await insertStandardProblems(testDb.db);

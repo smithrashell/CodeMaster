@@ -241,6 +241,14 @@ export function needsStandardProblemsRefresh(existingRecords) {
   const bundledById = new Map(loadStandardProblems().map((p) => [p.id, p]));
   return existingRecords.some((p) => {
     if (p.primary_ds === undefined) return true;
+    // Records seeded before the ground-truth reclassification landed carry
+    // primary_ds/cell but never got a solutions[] array -- their cell can
+    // still match the current bundled data, so the cell-diff check alone
+    // would never catch them. getProblemChain/getProblemClassification
+    // (masteryNodes.js) fall back to the single primary_ds/primary_technique
+    // pair when solutions is absent, silently degrading every compound
+    // problem to look like a single-pair one for chain-readiness/relatedness.
+    if (!Array.isArray(p.solutions) || p.solutions.length === 0) return true;
     const bundled = bundledById.get(p.id);
     return !!bundled && bundled.cell !== p.cell;
   });
