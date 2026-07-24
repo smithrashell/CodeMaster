@@ -3,7 +3,6 @@ import { insertStandardProblems, needsStandardProblemsRefresh } from "../../db/s
 import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
 import { calculateTagMastery } from "../../db/stores/tag_mastery.js";
 import { insertStrategyData } from "../../db/stores/strategy_data.js";
-import { buildProblemRelationships } from "./relationshipService.js";
 import { StorageService } from "../storage/storageService.js";
 import {
   getAllFromStore,
@@ -34,7 +33,6 @@ export async function onboardUserIfNeeded() {
 
   try {
     // Check data stores sequentially to avoid IndexedDB connection conflicts
-    const problemRelationships = await getAllFromStore("problem_relationships");
     const standardProblems = await getAllFromStore("standard_problems");
     const userProblems = await getAllFromStore("problems");
     const tagMastery = await getAllFromStore("tag_mastery");
@@ -45,7 +43,6 @@ export async function onboardUserIfNeeded() {
     const isMissingStandardData =
       standardProblems.length === 0 ||
       tagRelationships.length === 0 ||
-      problemRelationships.length === 0 ||
       strategyData.length === 0;
     const isMissingUserData =
       userProblems.length === 0 || tagMastery.length === 0;
@@ -53,8 +50,8 @@ export async function onboardUserIfNeeded() {
     // primary_ds on standard_problems, OR (see needsStandardProblemsRefresh)
     // carry a cell that no longer matches the bundled ground truth after a
     // reclassification. Kept narrow (reseed + exclusions only) — widening
-    // isMissingStandardData would re-run the expensive tag/problem-relationship
-    // builds for every migrating user.
+    // isMissingStandardData would re-run the expensive tag-relationship build
+    // for every migrating user.
     const needsClassificationRefresh = needsStandardProblemsRefresh(standardProblems);
     // Existing tag_mastery records from before the node-mastery migration lack
     // node_type entirely. Vacuously false on an empty store, so fresh installs
@@ -134,8 +131,7 @@ async function seedStandardData() {
   const results = {
     standardProblems: false,
     strategyData: false,
-    tagRelationships: false,
-    problemRelationships: false
+    tagRelationships: false
   };
   
   try {
@@ -161,18 +157,10 @@ async function seedStandardData() {
   } catch (error) {
     logger.error("❌ Failed to seed tag relationships:", error);
   }
-  
-  try {
-    await seedProblemRelationships();
-    results.problemRelationships = true;
-    logger.info("✅ Problem relationships seeded successfully");
-  } catch (error) {
-    logger.error("❌ Failed to seed problem relationships:", error);
-  }
-  
+
   // Log summary of what was seeded successfully
   const successCount = Object.values(results).filter(Boolean).length;
-  logger.info(`📦 Seeding summary: ${successCount}/4 data types seeded successfully`);
+  logger.info(`📦 Seeding summary: ${successCount}/3 data types seeded successfully`);
   
   // Always try to seed standard problems if it failed - this is critical
   if (!results.standardProblems) {
@@ -280,11 +268,6 @@ async function seedStrategyData() {
 async function seedTagRelationships() {
   logger.info("🔗 Building tag relationships...");
   await buildTagRelationships();
-}
-
-async function seedProblemRelationships() {
-  logger.info("🔁 Building problem relationships...");
-  await buildProblemRelationships();
 }
 
 // UX Onboarding Functions

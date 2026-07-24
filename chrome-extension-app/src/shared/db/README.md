@@ -140,14 +140,19 @@ dbHelper.ensureIndex(store, indexName, keyPath);
 - `updateStandardProblem(slug, updates)` - Updates canonical problem data
 - `importStandardProblems(problemSet)` - Bulk imports problem data
 
-### 🔗 **problem_relationships.js**
+### 🔗 **node_relationships.js**
 
-**Purpose**: Problem similarity and relationship graph
+**Purpose**: Per-user, decaying pairwise strength between DS/technique nodes — the
+personalization layer that used to live in problem_relationships.js, re-scoped from
+problems to the 40 real DS/technique nodes. See `constants/problemRelatedness.js`
+for the STRUCTURAL half (which problems/nodes are related — a pure, bundled
+ground-truth chain graph, no DB) and `relatedProblemSelection.js` for the
+orchestration layer that combines both.
 
-- `updateProblemRelationships(session)` - Updates relationship strengths based on session
-- `getProblemRelationships(problemId)` - Gets related problems
-- `calculateRelationshipStrength(problem1, problem2)` - Computes similarity score
-- `maintainRelationshipGraph()` - Periodic relationship graph maintenance
+- `updateNodeRelationships(session)` - Reweights node pairs based on a session's attempts
+- `getNodeRelationshipsForNode(nodeId)` - Gets every recorded relationship touching a node
+- `weakenNodeRelationshipsForSkip(problemId)` / `weakenNodeRelationshipsForNotRelevant(problemId)` - Skip penalties
+- `hasAttemptedChainNodes(problemId)` - Whether the learner has touched any node in a problem's real chain
 
 ### 🏗️ **tag_relationships.js**
 

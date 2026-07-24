@@ -13,10 +13,6 @@ jest.mock('../standard_problems.js', () => ({
   insertStandardProblems: jest.fn(),
 }));
 
-jest.mock('../../../services/focus/relationshipService.js', () => ({
-  buildProblemRelationships: jest.fn(),
-}));
-
 // -- Imports -----------------------------------------------------------------
 
 import { insertStandardProblems } from '../standard_problems.js';
@@ -156,10 +152,8 @@ describe('seedExperiencedScenario', () => {
 // -- seedProductionLikeData --------------------------------------------------
 
 describe('seedProductionLikeData', () => {
-  it('seeds all 5 components and returns results object', async () => {
+  it('seeds all 4 components and returns results object', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
 
@@ -174,8 +168,6 @@ describe('seedProductionLikeData', () => {
 
   it('sets global test context for standard problems insertion and restores it', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
     const originalActive = globalThis._testDatabaseActive;
@@ -190,8 +182,6 @@ describe('seedProductionLikeData', () => {
 
   it('seeds strategy_data store', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
 
@@ -204,8 +194,6 @@ describe('seedProductionLikeData', () => {
 
   it('seeds tag_relationships store', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
 
@@ -217,8 +205,6 @@ describe('seedProductionLikeData', () => {
 
   it('seeds tag_mastery and settings stores', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
 
@@ -234,8 +220,6 @@ describe('seedProductionLikeData', () => {
 
   it('handles insertStandardProblems failure gracefully', async () => {
     insertStandardProblems.mockRejectedValue(new Error('insert failed'));
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
 
@@ -247,23 +231,8 @@ describe('seedProductionLikeData', () => {
     expect(results.strategyData).toBe(true);
   });
 
-  it('handles buildProblemRelationships failure gracefully', async () => {
-    insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockRejectedValue(new Error('build failed'));
-
-    const testDb = createFakeTestDb();
-
-    const results = await seedProductionLikeData(testDb);
-
-    expect(results.problemRelationships).toBe(false);
-    expect(results.standardProblems).toBe(true);
-  });
-
   it('logs progress when enableLogging is true', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     const testDb = createFakeTestDb(true);
@@ -329,8 +298,6 @@ describe('createScenarioSeedFunction', () => {
 
   it('seeds production-like scenario', async () => {
     insertStandardProblems.mockResolvedValue();
-    const { buildProblemRelationships } = require('../../../services/focus/relationshipService.js');
-    buildProblemRelationships.mockResolvedValue();
 
     const testDb = createFakeTestDb();
     const seedFn = createScenarioSeedFunction(testDb);

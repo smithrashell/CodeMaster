@@ -200,24 +200,27 @@ await updateStandardProblem("two-sum", {
 });
 ```
 
-### 🔗 **problem_relationships.js** - Problem Similarity Graph
+### 🔗 **node_relationships.js** - Per-User Node Relationship Strength
 
-**Purpose**: Maintains relationships between similar problems
+**Purpose**: Decaying pairwise strength between DS/technique nodes, reflecting how
+well this learner does on related concepts. Replaces the old
+`problem_relationships.js`, which guessed problem-to-problem similarity from tag
+co-occurrence — structural relatedness now comes from real verified solution
+chains instead (`constants/problemRelatedness.js`, pure/no DB), with this store
+holding only the per-user weight layered on top. See `db/stores/relatedProblemSelection.js`
+for the orchestration layer both feed into.
 
 ```javascript
-// Update relationships based on session data
-await updateProblemRelationships({
-  sessionId: "session-123",
-  problems: ["two-sum", "three-sum", "four-sum"]
-});
+// Reweight node pairs based on a session's real attempts
+await updateNodeRelationships(session);
 
-// Get related problems
-const related = await getProblemRelationships("two-sum");
-// Returns: [{ problemId: "three-sum", strength: 0.85 }, ...]
+// Get every recorded relationship touching a node
+const related = await getNodeRelationshipsForNode("two pointers");
+// Returns: { "sliding window": 3.2, "array": 2.7, ... }
 
-// Calculate similarity score between problems
-const similarity = await calculateRelationshipStrength("two-sum", "three-sum");
-// Returns: 0.75 (75% similar)
+// Similar-problems display, session triggered reviews, and skip/prerequisite
+// handling all go through relatedProblemSelection.js, e.g.:
+const similar = await getRelatedProblems(problemId, { limit: 10 });
 ```
 
 ### 🏗️ **tag_relationships.js** - Algorithm Tag Classification
@@ -432,7 +435,7 @@ All database utilities are located in `chrome-extension-app/src/shared/db/`:
 **Supporting Stores:**
 - `standard_problems.js` - Canonical LeetCode problem database
 - `session_analytics.js` - Detailed performance analysis
-- `problem_relationships.js` - Problem similarity graph
+- `node_relationships.js` - Per-user node relationship strength
 - `tag_relationships.js` - Algorithm tag classifications
 
 **Infrastructure:**

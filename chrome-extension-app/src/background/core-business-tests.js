@@ -17,13 +17,13 @@ import { createDbHelper } from '../shared/db/core/dbHelperFactory.js';
 import { fetchProblemById, insertStandardProblems } from '../shared/db/stores/standard_problems.js';
 import { insertStrategyData } from '../shared/db/stores/strategy_data.js';
 import { buildTagRelationships } from '../shared/db/stores/tag_relationships.js';
-import { buildProblemRelationships } from '../shared/services/focus/relationshipService.js';
 
 // Create dbHelper instance for test file usage
 const dbHelper = createDbHelper();
 import { getAllFromStore } from '../shared/db/core/common.js';
 import { getSessionById, getLatestSessionByType, evaluateDifficultyProgression, buildAdaptiveSessionSettings } from '../shared/db/stores/sessions.js';
-import { buildRelationshipMap } from '../shared/db/stores/problem_relationships.js';
+import { getRelatedProblems } from '../shared/db/stores/relatedProblemSelection.js';
+import { getAllNodeRelationshipStrengths } from '../shared/db/stores/node_relationships.js';
 import { addAttempt as addAttemptToDB, getMostRecentAttempt } from '../shared/db/stores/attempts.js';
 import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt } from '../shared/db/stores/tag_mastery.js';
 
@@ -260,7 +260,7 @@ export function initializeCoreBusinessTests() {
       const storeChecks = {
         standard_problems: await getAllFromStore('standard_problems'),
         tag_relationships: await getAllFromStore('tag_relationships'),
-        problem_relationships: await getAllFromStore('problem_relationships'),
+        node_relationships: await getAllFromStore('node_relationships'),
         tag_mastery: await getAllFromStore('tag_mastery')
       };
 
@@ -525,14 +525,12 @@ export function initializeCoreBusinessTests() {
 
       const hasTagRelationships = tagRelationships.length > 10; // Should have many relationships
 
-      // ENHANCED: Use production helper for problem relationships
+      // ENHANCED: Use production helper for the ground-truth chain/cell relatedness graph
       // Already imported statically
-      const relationshipMap = await buildRelationshipMap();
-
-      // Count total relationships from the map
       let problemRelationshipCount = 0;
-      for (const [, relatedProblems] of relationshipMap) {
-        problemRelationshipCount += Object.keys(relatedProblems).length;
+      for (const p of problems.slice(0, 5)) {
+        const related = await getRelatedProblems(p.leetcode_id || p.id, { limit: 10 });
+        problemRelationshipCount += related.length;
       }
 
       const hasProblemRelationships = problemRelationshipCount > 0;
@@ -1056,19 +1054,7 @@ export function initializeCoreBusinessTests() {
   async function testProblemRelationships(_verbose) {
     const start = Date.now();
     try {
-      // Test that problem relationships guide next problem selection
-
-      // Use production helper to get relationship map
-      // Already imported statically
-      const relationshipMap = await buildRelationshipMap();
-
-      const hasRelationships = relationshipMap.size > 0;
-
-      // Count total relationships
-      let totalRelationships = 0;
-      for (const [, relatedProblems] of relationshipMap) {
-        totalRelationships += Object.keys(relatedProblems).length;
-      }
+      // Test that the ground-truth chain/cell relatedness graph guides next problem selection
 
       // Session 1: Get problems
       const session1 = await ProblemService.createSession();
@@ -1086,10 +1072,13 @@ export function initializeCoreBusinessTests() {
       // Session problems have 'id' field which is the LeetCode ID
       const testProblem = await createTestProblem(problem1.id);
 
-      // Find relationships for this problem using production Map
-      const relatedProblems = relationshipMap.get(testProblem.leetcode_id);
-      const hasRelatedProblems = relatedProblems && Object.keys(relatedProblems).length > 0;
-      const relatedProblemIds = hasRelatedProblems ? Object.keys(relatedProblems).map(Number) : [];
+      // Find problems related to this one via the production structural graph
+      // Already imported statically
+      const relatedProblems = await getRelatedProblems(testProblem.leetcode_id, { limit: 10 });
+      const hasRelationships = relatedProblems.length > 0;
+      const hasRelatedProblems = hasRelationships;
+      const relatedProblemIds = relatedProblems.map((p) => p.id);
+      const totalRelationships = relatedProblemIds.length;
 
       // Record successful attempt on problem1
       await AttemptsService.addAttempt({
@@ -1501,17 +1490,17 @@ export function initializeCoreBusinessTests() {
   async function testRelationshipMapUpdates(_verbose) {
     const start = Date.now();
     try {
-      // Test that solving problems updates the relationship map
-      // This validates dynamic problem recommendations
+      // Test that (1) the ground-truth structural graph is available before any
+      // attempts (bundled, never needs seeding) and (2) solving a problem writes
+      // real per-user node-relationship data (the personalization layer).
 
       // Already imported statically
-      // Already imported statically
 
-      // Get initial relationship map
-      const initialMap = await buildRelationshipMap();
-      const mapExists = initialMap && initialMap.size > 0;
+      // Structural relatedness is bundled -- should already work pre-attempt.
+      const initialRelated = await getRelatedProblems(1, { limit: 10 });
+      const mapExists = initialRelated.length > 0;
 
-      // Create and solve a test problem (LeetCode 1: Two Sum, has many relationships)
+      // Create and solve a test problem (LeetCode 1: Two Sum)
       const testProblem = await createTestProblem(1);
 
       await addAttemptToDB({
@@ -1522,24 +1511,25 @@ export function initializeCoreBusinessTests() {
         attempt_date: new Date()
       });
 
-      // addAttemptToDB completes transaction synchronously before returning
-      // Verify relationship map still works after update
-      const updatedMap = await buildRelationshipMap();
-      const mapStillValid = updatedMap && updatedMap.size > 0;
+      // Structural relatedness is unaffected by attempts (static graph) -- should
+      // still work identically.
+      const updatedRelated = await getRelatedProblems(1, { limit: 10 });
+      const mapStillValid = updatedRelated.length > 0;
 
-      // Check if test problem has relationships
-      const problemRelationships = updatedMap.get(testProblem.leetcode_id);
-      const hasRelationships = problemRelationships && Object.keys(problemRelationships).length > 0;
+      // The per-user node_relationships store should now have real entries --
+      // this is the part attempts actually write to.
+      const nodeStrengths = await getAllNodeRelationshipStrengths();
+      const hasRelationships = nodeStrengths.size > 0;
 
       const success = mapExists && mapStillValid && hasRelationships;
 
       return {
         success,
-        details: `Relationship map: exists=${mapExists ? '✅' : '❌'}, valid=${mapStillValid ? '✅' : '❌'}, hasRelations=${hasRelationships ? '✅' : '❌'}`,
+        details: `Structural graph: exists=${mapExists ? '✅' : '❌'}, valid=${mapStillValid ? '✅' : '❌'}, personalization written=${hasRelationships ? '✅' : '❌'}`,
         analysis: {
-          initialMapSize: initialMap?.size || 0,
-          updatedMapSize: updatedMap?.size || 0,
-          testProblemRelationships: problemRelationships ? Object.keys(problemRelationships).length : 0,
+          initialRelatedCount: initialRelated.length,
+          updatedRelatedCount: updatedRelated.length,
+          nodeRelationshipCount: nodeStrengths.size,
           mapExists,
           mapStillValid,
           hasRelationships
@@ -2163,7 +2153,7 @@ export function initializeCoreBusinessTests() {
       let seedResults = {};
       if (count > 1000 && !force) {
         if (verbose) console.log(`♻️ Test database already seeded: ${count} problems - SKIPPING`);
-        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, problemRelationships: true, sessionState: true };
+        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, sessionState: true };
       } else {
         if (verbose) console.log(`🌱 Seeding test database...`);
 
@@ -2175,7 +2165,6 @@ export function initializeCoreBusinessTests() {
         await insertStandardProblems(db);
         await insertStrategyData(db);
         await buildTagRelationships();
-        await buildProblemRelationships();
 
         // Initialize session state
         const stateTx = db.transaction(['session_state'], 'readwrite');
@@ -2192,7 +2181,7 @@ export function initializeCoreBusinessTests() {
           req.onerror = () => reject(req.error);
         });
 
-        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, problemRelationships: true, sessionState: true };
+        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, sessionState: true };
         if (verbose) console.log('✅ Test database seeded successfully');
       }
 

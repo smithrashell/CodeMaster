@@ -62,7 +62,6 @@ export async function seedProductionLikeData(testDb) {
     standardProblems: false,
     strategyData: false,
     tagRelationships: false,
-    problemRelationships: false,
     userSetup: false
   };
 
@@ -73,12 +72,11 @@ export async function seedProductionLikeData(testDb) {
     // Seed basic data
     await seedStrategyData(testDb, results);
     await seedTagRelationships(testDb, results);
-    await buildProblemRelationships(testDb, results);
     await setupUserData(testDb, results);
 
     const successCount = Object.values(results).filter(Boolean).length;
     if (testDb.enableLogging) {
-      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/5 components seeded`);
+      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/4 components seeded`);
     }
 
     return results;
@@ -163,30 +161,6 @@ async function seedTagRelationships(testDb, results) {
     if (testDb.enableLogging) {
       console.warn('⚠️ TEST DB: Basic tag relationships failed:', error.message);
     }
-  }
-}
-
-/**
- * Build problem relationships using production algorithm
- */
-async function buildProblemRelationships(testDb, results) {
-  try {
-    if (testDb.enableLogging) {
-      console.log('🔁 TEST DB: Building problem relationships using production algorithm...');
-    }
-
-    const { buildProblemRelationships: buildRelationships } = require('../../services/focus/relationshipService.js');
-    await buildRelationships();
-
-    results.problemRelationships = true;
-    if (testDb.enableLogging) {
-      console.log('✅ TEST DB: Problem relationships built successfully using production algorithm');
-    }
-  } catch (error) {
-    if (testDb.enableLogging) {
-      console.warn('⚠️ TEST DB: Problem relationships building failed:', error.message);
-    }
-    results.problemRelationships = false;
   }
 }
 

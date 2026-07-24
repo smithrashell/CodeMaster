@@ -29,10 +29,13 @@ jest.mock('../../../shared/db/stores/problems.js', () => ({
   getProblemWithOfficialDifficulty: jest.fn(),
 }));
 
-jest.mock('../../../shared/db/stores/problem_relationships.js', () => ({
-  weakenRelationshipsForSkip: jest.fn(),
-  weakenRelationshipsForNotRelevant: jest.fn(),
-  hasRelationshipsToAttempted: jest.fn(),
+jest.mock('../../../shared/db/stores/node_relationships.js', () => ({
+  weakenNodeRelationshipsForSkip: jest.fn(),
+  weakenNodeRelationshipsForNotRelevant: jest.fn(),
+  hasAttemptedChainNodes: jest.fn(),
+}));
+
+jest.mock('../../../shared/db/stores/relatedProblemSelection.js', () => ({
   findPrerequisiteProblem: jest.fn(),
 }));
 
@@ -74,11 +77,11 @@ import { ProblemService } from '../../../shared/services/problem/problemService.
 import { AttemptsService } from '../../../shared/services/attempts/attemptsService.js';
 import { getProblemWithOfficialDifficulty } from '../../../shared/db/stores/problems.js';
 import {
-  weakenRelationshipsForSkip,
-  weakenRelationshipsForNotRelevant,
-  hasRelationshipsToAttempted,
-  findPrerequisiteProblem,
-} from '../../../shared/db/stores/problem_relationships.js';
+  weakenNodeRelationshipsForSkip,
+  weakenNodeRelationshipsForNotRelevant,
+  hasAttemptedChainNodes,
+} from '../../../shared/db/stores/node_relationships.js';
+import { findPrerequisiteProblem } from '../../../shared/db/stores/relatedProblemSelection.js';
 import { getLatestSessionByType, saveSessionToStorage } from '../../../shared/db/stores/sessions.js';
 
 // ---------------------------------------------------------------------------
@@ -315,7 +318,7 @@ describe('problemHandlers', () => {
     });
 
     it('extracts leetcodeId from request.leetcodeId', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(false);
+      hasAttemptedChainNodes.mockResolvedValue(false);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 1 }, { leetcode_id: 2 }] });
 
       const sendResponse = makeSendResponse();
@@ -328,7 +331,7 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(hasRelationshipsToAttempted).toHaveBeenCalledWith(42);
+      expect(hasAttemptedChainNodes).toHaveBeenCalledWith(42);
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, freeSkip: true, skipReason: 'not_relevant' })
       );
@@ -336,7 +339,7 @@ describe('problemHandlers', () => {
     });
 
     it('defaults to "other" for invalid skip reason', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(false);
+      hasAttemptedChainNodes.mockResolvedValue(false);
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });
 
       const sendResponse = makeSendResponse();
@@ -355,8 +358,8 @@ describe('problemHandlers', () => {
     });
 
     it('handles too_difficult with relationships - weakens graph and searches prerequisite', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
-      weakenRelationshipsForSkip.mockResolvedValue({ updated: 3 });
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      weakenNodeRelationshipsForSkip.mockResolvedValue({ updated: 3 });
       findPrerequisiteProblem.mockResolvedValue(null);
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });
 
@@ -370,7 +373,7 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(weakenRelationshipsForSkip).toHaveBeenCalledWith(5);
+      expect(weakenNodeRelationshipsForSkip).toHaveBeenCalledWith(5);
       expect(findPrerequisiteProblem).toHaveBeenCalled();
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
@@ -379,7 +382,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles too_difficult - always removes even last problem', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(false);
+      hasAttemptedChainNodes.mockResolvedValue(false);
       findPrerequisiteProblem.mockResolvedValue(null);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }] });
 
@@ -397,8 +400,8 @@ describe('problemHandlers', () => {
     });
 
     it('handles too_difficult with prerequisite found', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
-      weakenRelationshipsForSkip.mockResolvedValue({ updated: 2 });
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      weakenNodeRelationshipsForSkip.mockResolvedValue({ updated: 2 });
       const prereq = { title: 'Easier Problem', leetcode_id: 50 };
       findPrerequisiteProblem.mockResolvedValue(prereq);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, { leetcode_id: 6 }] });
@@ -413,7 +416,7 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(weakenRelationshipsForSkip).toHaveBeenCalledWith(5);
+      expect(weakenNodeRelationshipsForSkip).toHaveBeenCalledWith(5);
       expect(findPrerequisiteProblem).toHaveBeenCalledWith(5, [5, 6]);
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
@@ -422,7 +425,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles dont_understand with prerequisite found', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
+      hasAttemptedChainNodes.mockResolvedValue(true);
       const prereq = { title: 'Prerequisite Problem', leetcode_id: 100 };
       findPrerequisiteProblem.mockResolvedValue(prereq);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, { leetcode_id: 6 }] });
@@ -445,7 +448,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles dont_understand - no prerequisite, always removes even last problem', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
+      hasAttemptedChainNodes.mockResolvedValue(true);
       findPrerequisiteProblem.mockResolvedValue(null);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }] });
 
@@ -463,7 +466,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles dont_understand - no prerequisite, not last problem', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
+      hasAttemptedChainNodes.mockResolvedValue(true);
       findPrerequisiteProblem.mockResolvedValue(null);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, { leetcode_id: 6 }] });
 
@@ -481,8 +484,8 @@ describe('problemHandlers', () => {
     });
 
     it('handles not_relevant - always removes and weakens graph', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(true);
-      weakenRelationshipsForNotRelevant.mockResolvedValue({ updated: 5 });
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      weakenNodeRelationshipsForNotRelevant.mockResolvedValue({ updated: 5 });
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });
 
       const sendResponse = makeSendResponse();
@@ -495,7 +498,7 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(weakenRelationshipsForNotRelevant).toHaveBeenCalledWith(10);
+      expect(weakenNodeRelationshipsForNotRelevant).toHaveBeenCalledWith(10);
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, graphUpdated: true })
@@ -503,7 +506,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles not_relevant - always removes even last problem', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(false);
+      hasAttemptedChainNodes.mockResolvedValue(false);
       getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 10 }] });
 
       const sendResponse = makeSendResponse();
@@ -520,7 +523,7 @@ describe('problemHandlers', () => {
     });
 
     it('handles not_relevant - no graph weakening when no relationships', async () => {
-      hasRelationshipsToAttempted.mockResolvedValue(false);
+      hasAttemptedChainNodes.mockResolvedValue(false);
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });
 
       const sendResponse = makeSendResponse();
@@ -533,7 +536,7 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(weakenRelationshipsForNotRelevant).not.toHaveBeenCalled();
+      expect(weakenNodeRelationshipsForNotRelevant).not.toHaveBeenCalled();
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, graphUpdated: false })
@@ -541,7 +544,7 @@ describe('problemHandlers', () => {
     });
 
     it('sends error response when async logic throws', async () => {
-      hasRelationshipsToAttempted.mockRejectedValue(new Error('db down'));
+      hasAttemptedChainNodes.mockRejectedValue(new Error('db down'));
 
       const sendResponse = makeSendResponse();
       const finishRequest = makeFinishRequest();

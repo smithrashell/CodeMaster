@@ -61,7 +61,7 @@ review (Database v25)
 ├── session_analytics    # Detailed session performance analysis  
 ├── strategy_data        # Algorithm hints and educational content
 ├── tag_relationships    # Tag classification and connections
-├── problem_relationships # Problem similarity graph
+├── node_relationships    # Per-user node relationship strength
 ├── limits               # Time and attempt constraints
 ├── settings             # User preferences and configuration
 └── backup_storage       # Database backup and recovery

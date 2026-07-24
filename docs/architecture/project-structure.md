@@ -231,8 +231,7 @@ src/shared/
 ├── services/                    # Business logic layer (domain-organized)
 │   ├── problem/                 # Problem management
 │   │   ├── problemService.js
-│   │   ├── problemNormalizer.js
-│   │   └── problemRelationshipService.js
+│   │   └── problemNormalizer.js
 │   ├── schedule/                # Scheduling & spaced repetition
 │   │   ├── scheduleService.js
 │   │   └── recalibrationService.js
@@ -396,7 +395,7 @@ src/popup/
 6. `settings` - User preferences
 7. `focus_tags` - Focus area management
 8. `review` - Review schedule (FSRS)
-9. `problem_relationships` - Similar problems
+9. `node_relationships` - Per-user node relationship strength
 10. `hint_interactions` - Hint usage analytics
 11. `strategy_data` - Strategy content data
 12. `session_problems` - Session-problem relationships

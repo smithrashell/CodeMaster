@@ -39,8 +39,8 @@ jest.mock('../../../db/stores/tag_mastery.js', () => ({
   getTagMastery: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock('../../../db/stores/problem_relationships.js', () => ({
-  selectOptimalProblems: jest.fn((probs) => probs),
+jest.mock('../../../db/stores/relatedProblemSelection.js', () => ({
+  scoreNewProblemCandidates: jest.fn((probs) => probs),
   getRecentAttempts: jest.fn().mockResolvedValue([]),
   getFailureTriggeredReviews: jest.fn().mockResolvedValue([]),
 }));
@@ -86,7 +86,7 @@ import {
   getExistingProblemsAndExcludeIds,
 } from '../problemServiceSession.js';
 
-import { getRecentAttempts, getFailureTriggeredReviews, selectOptimalProblems } from '../../../db/stores/problem_relationships.js';
+import { getRecentAttempts, getFailureTriggeredReviews, scoreNewProblemCandidates } from '../../../db/stores/relatedProblemSelection.js';
 import { ScheduleService, isRecentlyAttempted } from '../../schedule/scheduleService.js';
 import { StorageService } from '../../storage/storageService.js';
 import { fetchAdditionalProblems, fetchAllProblems } from '../../../db/stores/problems.js';
@@ -283,7 +283,7 @@ describe('problemServiceSession', () => {
       fetchAdditionalProblems.mockResolvedValue([
         { id: 10, leetcode_id: 10, title: 'Valid Parentheses', difficulty: 'Easy', tags: ['stack'] },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = [];
       await addNewProblemsToSession({
@@ -302,7 +302,7 @@ describe('problemServiceSession', () => {
       fetchAdditionalProblems.mockResolvedValue([
         { id: 10, leetcode_id: 10, title: 'Valid Parentheses', difficulty: 'Easy', tags: ['stack'] },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = [];
       await addNewProblemsToSession({
@@ -329,7 +329,7 @@ describe('problemServiceSession', () => {
         { id: 13, leetcode_id: 13, title: 'Problem D', difficulty: 'Easy', tags: ['string'], slug: 'problem-d' },
         { id: 14, leetcode_id: 14, title: 'Problem E', difficulty: 'Medium', tags: ['hash table'], slug: 'problem-e' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = []; // No reviews present
       await addNewProblemsToSession({
@@ -354,7 +354,7 @@ describe('problemServiceSession', () => {
         { id: 13, leetcode_id: 13, title: 'Problem D', difficulty: 'Easy', tags: ['string'], slug: 'problem-d' },
         { id: 14, leetcode_id: 14, title: 'Problem E', difficulty: 'Medium', tags: ['hash table'], slug: 'problem-e' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = []; // No reviews present
       await addNewProblemsToSession({
@@ -377,7 +377,7 @@ describe('problemServiceSession', () => {
         { id: 11, leetcode_id: 11, title: 'New Problem 2', difficulty: 'Easy', tags: ['array'], slug: 'new-problem-2' },
         { id: 12, leetcode_id: 12, title: 'New Problem 3', difficulty: 'Easy', tags: ['array'], slug: 'new-problem-3' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = [
         { id: 1, leetcode_id: 1, title: 'Review 1', difficulty: 'Easy', tags: ['array'] },
@@ -437,11 +437,11 @@ describe('problemServiceSession', () => {
       getTagMastery.mockResolvedValue([
         { tag: 'array', mastered: false, totalAttempts: 5, successfulAttempts: 3 },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
       const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
       const result = await selectNewProblems(candidates, 2, false);
       expect(result).toHaveLength(2);
-      expect(selectOptimalProblems).toHaveBeenCalled();
+      expect(scoreNewProblemCandidates).toHaveBeenCalled();
     });
 
     it('falls back on scoring error', async () => {

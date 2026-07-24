@@ -97,8 +97,8 @@ describe('smartTeardown', () => {
 
     const result = await smartTeardown(helper);
 
-    // 4 TEST_SESSION stores cleared
-    expect(clearStoreWithLogging).toHaveBeenCalledTimes(4);
+    // 5 TEST_SESSION stores cleared
+    expect(clearStoreWithLogging).toHaveBeenCalledTimes(5);
     // clearUserData = true by default
     expect(clearConfigStores).toHaveBeenCalledTimes(1);
     expect(result.preserved).toEqual(expect.any(Array));
@@ -123,7 +123,7 @@ describe('smartTeardown', () => {
     clearConfigStores.mockResolvedValue();
 
     const result = await smartTeardown(helper, { preserveSeededData: false });
-    // 4 session + 3 static + 1 expensive = 8
+    // 5 session + 3 static + 0 expensive = 8
     expect(clearStoreWithLogging).toHaveBeenCalledTimes(8);
     expect(result.preserved).toEqual([]);
   });
@@ -173,54 +173,19 @@ describe('createBaseline', () => {
     await expect(createBaseline({ isTestMode: false })).rejects.toThrow('SAFETY');
   });
 
-  it('creates a baseline snapshot from expensive derived stores', async () => {
+  it('creates an empty baseline snapshot -- no store currently needs expensive-derived baselining', async () => {
     const helper = makeHelper();
-    const records = [{ id: 1 }, { id: 2 }];
-
-    const mockDb = {
-      transaction: jest.fn(() => ({
-        objectStore: jest.fn(() => ({
-          getAll: jest.fn(() => {
-            const req = {};
-            Promise.resolve().then(() => {
-              req.result = records;
-              if (req.onsuccess) req.onsuccess();
-            });
-            return req;
-          }),
-        })),
-      })),
-    };
+    const mockDb = { transaction: jest.fn() };
 
     openDB.mockResolvedValue(mockDb);
 
     const baseline = await createBaseline(helper);
 
     expect(baseline.id).toMatch(/^baseline_/);
-    expect(baseline.stores).toEqual(['problem_relationships']);
-    expect(baseline.data.problem_relationships.count).toBe(2);
+    expect(baseline.stores).toEqual([]);
+    expect(baseline.data).toEqual({});
+    expect(mockDb.transaction).not.toHaveBeenCalled();
     expect(globalThis._testBaseline).toBe(baseline);
-  });
-
-  it('throws when store getAll fails', async () => {
-    const helper = makeHelper();
-    const mockDb = {
-      transaction: jest.fn(() => ({
-        objectStore: jest.fn(() => ({
-          getAll: jest.fn(() => {
-            const req = {};
-            Promise.resolve().then(() => {
-              req.error = new Error('read fail');
-              if (req.onerror) req.onerror();
-            });
-            return req;
-          }),
-        })),
-      })),
-    };
-
-    openDB.mockResolvedValue(mockDb);
-    await expect(createBaseline(helper)).rejects.toThrow('read fail');
   });
 });
 
@@ -329,8 +294,8 @@ describe('smartTestIsolation', () => {
     clear.mockResolvedValue();
 
     const _result = await smartTestIsolation(helper, { useSnapshots: false, fullReset: true });
-    // 4 session + 3 config + 3 static + 1 expensive = 11
-    expect(clear).toHaveBeenCalledTimes(11);
+    // 4 session + 3 config + 3 static + 0 expensive = 10
+    expect(clear).toHaveBeenCalledTimes(10);
   });
 
   it('restores from baseline when useSnapshots and baseline exists', async () => {

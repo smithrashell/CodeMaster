@@ -21,20 +21,8 @@ jest.mock('../../../shared/db/core/common.js', () => ({
   deleteRecord: jest.fn(),
 }));
 
-jest.mock('../../../shared/db/stores/problem_relationships.js', () => ({
-  buildRelationshipMap: jest.fn(),
-}));
-
-jest.mock('../../../shared/db/stores/problems.js', () => ({
-  fetchAllProblems: jest.fn(),
-}));
-
-jest.mock('../../../shared/db/stores/standard_problems.js', () => ({
-  getAllStandardProblems: jest.fn(),
-}));
-
-jest.mock('../../../shared/services/focus/relationshipService.js', () => ({
-  buildProblemRelationships: jest.fn(),
+jest.mock('../../../shared/db/stores/relatedProblemSelection.js', () => ({
+  getRelatedProblems: jest.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -44,10 +32,7 @@ import { strategyHandlers } from '../strategyHandlers.js';
 
 import { getStrategyForTag, isStrategyDataLoaded } from '../../../shared/db/stores/strategy_data.js';
 import { getAllFromStore, getRecord, addRecord, updateRecord, deleteRecord } from '../../../shared/db/core/common.js';
-import { buildRelationshipMap } from '../../../shared/db/stores/problem_relationships.js';
-import { fetchAllProblems } from '../../../shared/db/stores/problems.js';
-import { getAllStandardProblems } from '../../../shared/db/stores/standard_problems.js';
-import { buildProblemRelationships } from '../../../shared/services/focus/relationshipService.js';
+import { getRelatedProblems } from '../../../shared/db/stores/relatedProblemSelection.js';
 
 // ---------------------------------------------------------------------------
 // 3. Helpers
@@ -211,15 +196,12 @@ describe('strategyHandlers', () => {
   // getSimilarProblems
   // -----------------------------------------------------------------------
   describe('getSimilarProblems', () => {
-    it('returns similar problems based on relationship map', async () => {
-      const relMap = new Map();
-      relMap.set(1, { 2: 0.8, 3: 0.5, 1: 1.0 }); // includes self-reference
-      buildRelationshipMap.mockResolvedValue(relMap);
-      fetchAllProblems.mockResolvedValue([]);
-      getAllStandardProblems.mockResolvedValue([
-        { id: 2, title: 'Problem 2', difficulty: 'Easy', slug: 'prob-2' },
-        { id: 3, title: 'Problem 3', difficulty: 'Medium', slug: 'prob-3' },
-      ]);
+    it('returns related problems from getRelatedProblems', async () => {
+      const related = [
+        { id: 2, title: 'Problem 2', difficulty: 'Easy', slug: 'prob-2', sharedNodes: 2 },
+        { id: 3, title: 'Problem 3', difficulty: 'Medium', slug: 'prob-3', sharedNodes: 1 },
+      ];
+      getRelatedProblems.mockResolvedValue(related);
 
       const sendResponse = sr();
       const finishRequest = fr();
@@ -228,19 +210,13 @@ describe('strategyHandlers', () => {
       );
       await flush();
 
-      expect(sendResponse).toHaveBeenCalledWith({
-        similarProblems: [
-          { id: 2, title: 'Problem 2', difficulty: 'Easy', slug: 'prob-2', strength: 0.8 },
-          { id: 3, title: 'Problem 3', difficulty: 'Medium', slug: 'prob-3', strength: 0.5 },
-        ],
-      });
+      expect(getRelatedProblems).toHaveBeenCalledWith(1, { limit: 5 });
+      expect(sendResponse).toHaveBeenCalledWith({ similarProblems: related });
       expect(finishRequest).toHaveBeenCalled();
     });
 
-    it('returns empty when relationship map is empty', async () => {
-      buildRelationshipMap.mockResolvedValue(new Map());
-      fetchAllProblems.mockResolvedValue([]);
-      getAllStandardProblems.mockResolvedValue([]);
+    it('defaults to limit 5 when not specified', async () => {
+      getRelatedProblems.mockResolvedValue([]);
 
       const sendResponse = sr();
       const finishRequest = fr();
@@ -249,55 +225,12 @@ describe('strategyHandlers', () => {
       );
       await flush();
 
-      expect(sendResponse).toHaveBeenCalledWith({
-        similarProblems: [],
-        debug: { message: 'Problem relationships not initialized', mapSize: 0 },
-      });
-    });
-
-    it('returns empty when no relationships exist for the problem', async () => {
-      const relMap = new Map();
-      relMap.set(999, { 2: 0.5 });
-      buildRelationshipMap.mockResolvedValue(relMap);
-      fetchAllProblems.mockResolvedValue([]);
-      getAllStandardProblems.mockResolvedValue([]);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getSimilarProblems(
-        { problemId: 1 }, noDeps, sendResponse, finishRequest
-      );
-      await flush();
-
+      expect(getRelatedProblems).toHaveBeenCalledWith(1, { limit: 5 });
       expect(sendResponse).toHaveBeenCalledWith({ similarProblems: [] });
-    });
-
-    it('respects limit parameter', async () => {
-      const rels = {};
-      for (let i = 2; i <= 10; i++) rels[i] = 1 / i;
-      const relMap = new Map();
-      relMap.set(1, rels);
-      buildRelationshipMap.mockResolvedValue(relMap);
-      fetchAllProblems.mockResolvedValue([]);
-      const stdProblems = [];
-      for (let i = 2; i <= 10; i++) {
-        stdProblems.push({ id: i, title: `P${i}`, difficulty: 'Easy', slug: `p${i}` });
-      }
-      getAllStandardProblems.mockResolvedValue(stdProblems);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getSimilarProblems(
-        { problemId: 1, limit: 3 }, noDeps, sendResponse, finishRequest
-      );
-      await flush();
-
-      const result = sendResponse.mock.calls[0][0];
-      expect(result.similarProblems.length).toBeLessThanOrEqual(3);
     });
 
     it('handles errors gracefully', async () => {
-      buildRelationshipMap.mockRejectedValue(new Error('db err'));
+      getRelatedProblems.mockRejectedValue(new Error('db err'));
 
       const sendResponse = sr();
       const finishRequest = fr();
@@ -308,41 +241,6 @@ describe('strategyHandlers', () => {
 
       expect(sendResponse).toHaveBeenCalledWith({ similarProblems: [] });
       expect(finishRequest).toHaveBeenCalled();
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // rebuildProblemRelationships
-  // -----------------------------------------------------------------------
-  describe('rebuildProblemRelationships', () => {
-    it('rebuilds successfully', async () => {
-      buildProblemRelationships.mockResolvedValue();
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.rebuildProblemRelationships({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(buildProblemRelationships).toHaveBeenCalled();
-      expect(sendResponse).toHaveBeenCalledWith({
-        success: true,
-        message: 'Problem relationships rebuilt successfully',
-      });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('returns error on failure', async () => {
-      buildProblemRelationships.mockRejectedValue(new Error('rebuild fail'));
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.rebuildProblemRelationships({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        success: false,
-        error: 'rebuild fail',
-      });
     });
   });
 

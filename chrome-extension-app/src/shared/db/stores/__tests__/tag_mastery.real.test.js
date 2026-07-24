@@ -56,7 +56,6 @@ import {
   updateTagMasteryForAttempt,
   calculateTagMastery,
   getTagMastery,
-  calculateTagSimilarity,
   getAllTagMastery,
   upsertTagMastery,
 } from '../tag_mastery.js';
@@ -1114,100 +1113,3 @@ describe('upsertTagMastery', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// calculateTagSimilarity (pure function, a few tests for coverage)
-// ---------------------------------------------------------------------------
-describe('calculateTagSimilarity', () => {
-  it('returns positive similarity for direct tag match with same difficulty', () => {
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['array'],
-      tagGraph: {},
-      tagMastery: {},
-      difficulty1: 'Medium',
-      difficulty2: 'Medium',
-    });
-    // direct match: 2, same difficulty: *1.2 = 2.4
-    expect(result).toBeCloseTo(2.4, 5);
-  });
-
-  it('applies 1.0x multiplier when difficulty gap is 1 (Medium vs Hard)', () => {
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['array'],
-      tagGraph: {},
-      tagMastery: {},
-      difficulty1: 'Medium',
-      difficulty2: 'Hard',
-    });
-    expect(result).toBeCloseTo(2 * 1.0, 5);
-  });
-
-  it('applies 0.7x penalty for large difficulty gap (Easy vs Hard)', () => {
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['array'],
-      tagGraph: {},
-      tagMastery: {},
-      difficulty1: 'Easy',
-      difficulty2: 'Hard',
-    });
-    expect(result).toBeCloseTo(2 * 0.7, 5);
-  });
-
-  it('boosts similarity for unmastered tags', () => {
-    const tagMastery = {
-      array: { mastered: false, decayScore: 2.0 },
-    };
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['array'],
-      tagGraph: {},
-      tagMastery,
-      difficulty1: 'Medium',
-      difficulty2: 'Medium',
-    });
-    // direct: 2, concat: ['array','array'], each adds 2.0*0.5=1.0 -> +2.0
-    // base = 2 + 2 = 4, * 1.2 = 4.8
-    expect(result).toBeCloseTo(4.8, 5);
-  });
-
-  it('uses indirect tag graph relationships with log scaling', () => {
-    const tagGraph = { array: { tree: 99 } };
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['tree'],
-      tagGraph,
-      tagMastery: {},
-      difficulty1: 'Hard',
-      difficulty2: 'Hard',
-    });
-    // indirect: log10(100)*0.5 = 1.0, same difficulty: *1.2 = 1.2
-    expect(result).toBeCloseTo(1.2, 5);
-  });
-
-  it('returns 0 for no matches and no mastery data', () => {
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['graph'],
-      tagGraph: {},
-      tagMastery: {},
-      difficulty1: 'Easy',
-      difficulty2: 'Easy',
-    });
-    expect(result).toBe(0);
-  });
-
-  it('falls back to Medium difficulty for unknown values', () => {
-    const result = calculateTagSimilarity({
-      tags1: ['array'],
-      tags2: ['array'],
-      tagGraph: {},
-      tagMastery: {},
-      difficulty1: 'Unknown',
-      difficulty2: 'Unknown',
-    });
-    // Both unknown -> Medium (2), gap=0 -> 1.2
-    expect(result).toBeCloseTo(2 * 1.2, 5);
-  });
-});

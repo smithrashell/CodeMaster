@@ -67,14 +67,6 @@ The services layer provides business logic abstraction between UI components and
 - `analyzeSelectionContext()` - Provides context for problem recommendations
 - **Integration**: ProblemService (session creation), UI (ProblemInfoIcon)
 
-### 🔗 **ProblemRelationshipService** (`problemRelationshipService.js`)
-
-**Purpose**: Problem similarity and relationship analysis
-
-- `updateRelationships()` - Maintains problem relationship graph
-- `findSimilarProblems()` - Identifies related problems for recommendations
-- **Integration**: SessionService (relationship updates), problem_relationships store
-
 ### 🗂️ **StorageService** (`storageService.js`)
 
 **Purpose**: Chrome storage API wrapper
@@ -115,13 +107,13 @@ The services layer provides business logic abstraction between UI components and
 - `calibrateRatings()` - Adjusts ratings based on user performance
 - **Integration**: ProblemService, problems store
 
-### 🗄️ **RelationshipService** (`relationshipService.js`)
-
-**Purpose**: Tag and problem relationship management
-
-- `calculateTagRelationships()` - Maintains tag relationship strengths
-- `updateRelationshipScores()` - Adjusts relationship weights
-- **Integration**: tag_relationships store, TagService
+Problem/node relationship management (formerly `relationshipService.js` +
+`problemRelationshipService.js`, both tag-cooccurrence-based) now lives in
+`shared/db/stores/`: `constants/problemRelatedness.js` (pure ground-truth chain/cell
+graph), `db/stores/node_relationships.js` (per-user node strength), and
+`db/stores/relatedProblemSelection.js` (orchestration — similar-problems display,
+triggered reviews, skip/prerequisite handling, new-problem re-ranking). See
+`shared/db/README.md`.
 
 ### 📏 **LimitService** (`limitService.js`)
 

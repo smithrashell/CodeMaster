@@ -2,11 +2,11 @@ import { ProblemService } from "../../shared/services/problem/problemService.js"
 import { AttemptsService } from "../../shared/services/attempts/attemptsService.js";
 import { getProblemWithOfficialDifficulty } from "../../shared/db/stores/problems.js";
 import {
-  weakenRelationshipsForSkip,
-  weakenRelationshipsForNotRelevant,
-  hasRelationshipsToAttempted,
-  findPrerequisiteProblem
-} from "../../shared/db/stores/problem_relationships.js";
+  weakenNodeRelationshipsForSkip,
+  weakenNodeRelationshipsForNotRelevant,
+  hasAttemptedChainNodes,
+} from "../../shared/db/stores/node_relationships.js";
+import { findPrerequisiteProblem } from "../../shared/db/stores/relatedProblemSelection.js";
 import { SessionService } from "../../shared/services/session/sessionService.js";
 import { getLatestSessionByType, saveSessionToStorage } from "../../shared/db/stores/sessions.js";
 import { excludeProblem } from "../../shared/db/stores/excludedProblems.js";
@@ -138,9 +138,9 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
   switch (skipReason) {
     case 'too_difficult':
       if (hasRelationships) {
-        const weakenResult = await weakenRelationshipsForSkip(leetcodeId);
+        const weakenResult = await weakenNodeRelationshipsForSkip(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
-        console.log(`📉 Graph updated: ${weakenResult.updated} relationships weakened`);
+        console.log(`📉 Graph updated: ${weakenResult.updated} node relationships weakened`);
       }
       await findAndReplaceWithPrerequisite(leetcodeId, session, result);
       break;
@@ -151,9 +151,9 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
 
     case 'not_relevant':
       if (hasRelationships) {
-        const weakenResult = await weakenRelationshipsForNotRelevant(leetcodeId);
+        const weakenResult = await weakenNodeRelationshipsForNotRelevant(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
-        console.log(`🚫 Graph updated: ${weakenResult.updated} relationships weakened for not-relevant`);
+        console.log(`🚫 Graph updated: ${weakenResult.updated} node relationships weakened for not-relevant`);
       }
       await excludeProblem(leetcodeId, 'not_relevant');
       await removeFromSession(session, leetcodeId);
@@ -174,7 +174,7 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
  * - not_relevant:    weaken ALL graph connections permanently + write to excluded_problems store + remove
  * - other:           remove only
  *
- * Free skip: problems with no relationships to attempted problems skip graph effects entirely.
+ * Free skip: problems whose chain nodes have no attempt history skip graph effects entirely.
  */
 export function handleSkipProblem(request, _dependencies, sendResponse, finishRequest) {
   const leetcodeId = request.leetcodeId;
@@ -201,7 +201,7 @@ export function handleSkipProblem(request, _dependencies, sendResponse, finishRe
         freeSkip: false
       };
 
-      const hasRelationships = await hasRelationshipsToAttempted(leetcodeId);
+      const hasRelationships = await hasAttemptedChainNodes(leetcodeId);
       result.freeSkip = !hasRelationships;
 
       const session = await getLatestSessionByType(null, 'in_progress');

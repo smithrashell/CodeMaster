@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 51, // 🆙 Removed dead pattern_ladders store (fully replaced by DS×Technique cell model)
+  version: 52, // 🆙 Replaced problem_relationships (tag-cooccurrence guessing) with node_relationships + the ground-truth chain/cell graph
   db: null,
   pendingConnection: null, // Track pending database connection promises
 

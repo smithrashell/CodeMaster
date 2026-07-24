@@ -2,7 +2,7 @@ import {
   createAttemptsStore,
   createLimitsStore,
   createSessionStateStore,
-  createProblemRelationshipsStore,
+  createNodeRelationshipsStore,
   createProblemsStore,
   createSessionsStore,
   createStandardProblemsStore,
@@ -71,6 +71,19 @@ function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion
   if (oldVersion < 51 && newVersion >= 51 && db.objectStoreNames.contains("pattern_ladders")) {
     db.deleteObjectStore("pattern_ladders");
     console.log("🗑️ Migration v51: Deleted dead pattern_ladders store");
+  }
+
+  // Migration to version 52: problem_relationships was built on tag-cooccurrence
+  // guessing (calculateTagSimilarity) at the PROBLEM level. Replaced by
+  // constants/problemRelatedness.js (a pure ground-truth chain/cell graph) +
+  // db/stores/node_relationships.js (the per-user personalization layer,
+  // re-scoped to NODES). Old problem-keyed rows don't map onto the new
+  // node-keyed schema, so this is a drop, not a data migration --
+  // node_relationships starts empty and grows from live attempts, same as
+  // problem_relationships originally did.
+  if (oldVersion < 52 && newVersion >= 52 && db.objectStoreNames.contains("problem_relationships")) {
+    db.deleteObjectStore("problem_relationships");
+    console.log("🗑️ Migration v52: Deleted problem_relationships store (replaced by node_relationships)");
   }
 
   // Migration to version 45: Fix attempts store autoIncrement issue
@@ -197,7 +210,7 @@ function createCoreDataStores(db, transaction) {
   createAttemptsStore(db);
   createLimitsStore(db);
   createSessionStateStore(db);
-  createProblemRelationshipsStore(db, transaction);
+  createNodeRelationshipsStore(db);
   createProblemsStore(db);
   createSessionsStore(db, transaction);
   createStandardProblemsStore(db, transaction);

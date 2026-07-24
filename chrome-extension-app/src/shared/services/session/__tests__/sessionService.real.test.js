@@ -75,7 +75,7 @@ jest.mock('../sessionSummaryHelpers.js', () => ({
   createEmptySessionSummary: jest.fn((id) => ({ session_id: id, performance: { accuracy: 0 } })),
   createAdHocSessionSummary: jest.fn((s) => ({ session_id: s.id, performance: { accuracy: 0 } })),
   getMasteryDeltas: jest.fn().mockResolvedValue({ preSessionMasteryMap: new Map() }),
-  updateRelationshipsAndGetPostMastery: jest.fn().mockResolvedValue({
+  getPostSessionMastery: jest.fn().mockResolvedValue({
     postSessionTagMastery: [],
     postSessionMasteryMap: new Map(),
   }),

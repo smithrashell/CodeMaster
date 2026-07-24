@@ -74,22 +74,24 @@
 
 ---
 
-### 4. `problem_relationships` Store
+### 4. `node_relationships` Store
 
-**Purpose**: Store relationships between problems for recommendation engine  
-**Key**: Auto-generated  
-**Indexes**: `by_problemId1`, `by_problemId2`
+**Purpose**: Per-user, decaying pairwise strength between DS/technique nodes — the
+personalization layer for the recommendation engine. Structural relatedness
+(which problems/nodes are related) is no longer stored in IndexedDB at all — it's
+a pure, bundled ground-truth graph derived from each problem's verified solution
+chain (`constants/problemRelatedness.js`), not a learned/seeded store.
+**Key**: Auto-generated
+**Indexes**: `by_node_id1`, `by_node_id2`
 
 **Object Structure**:
 
 ```javascript
 {
-  problemId1: "problem-123",
-  problemId2: "problem-456",
-  relationshipStrength: 0.75,
-  sharedTags: ["array", "hash-table"],
-  difficulty: "similar",
-  lastUpdated: "2024-01-15"
+  node_id1: "array",
+  node_id2: "two pointers",
+  strength: 2.75,
+  updated_at: "2024-01-15T10:30:00Z"
 }
 ```
 

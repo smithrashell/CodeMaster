@@ -114,7 +114,7 @@ import {
   createEmptySessionSummary,
   createAdHocSessionSummary,
   getMasteryDeltas,
-  updateRelationshipsAndGetPostMastery,
+  getPostSessionMastery,
   getPerformanceMetrics,
   storeSessionSummary
 } from "./sessionSummaryHelpers.js";
@@ -263,7 +263,7 @@ export const SessionService = {
     try {
       // Get mastery state before and after
       const { preSessionMasteryMap } = await getMasteryDeltas();
-      const { postSessionTagMastery, postSessionMasteryMap } = await updateRelationshipsAndGetPostMastery(session);
+      const { postSessionTagMastery, postSessionMasteryMap } = await getPostSessionMastery();
 
       // Get performance metrics
       const performanceMetrics = await getPerformanceMetrics(session, postSessionTagMastery);

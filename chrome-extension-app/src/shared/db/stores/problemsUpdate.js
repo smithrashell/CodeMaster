@@ -4,77 +4,10 @@
  */
 
 import { dbHelper } from "../index.js";
-import { getAllStandardProblems, fetchProblemById } from "./standard_problems.js";
+import { getAllStandardProblems } from "./standard_problems.js";
 import logger from "../../utils/logging/logger.js";
 
 const openDB = () => dbHelper.openDB();
-
-/**
- * Calculate problem sequence score based on relationships
- * @private
- */
-export async function getProblemSequenceScore(
-  problemId,
-  unmasteredTagSet,
-  tierTagSet
-) {
-  const db = await openDB();
-  const tx = db.transaction("problem_relationships", "readonly");
-  const store = tx.objectStore("problem_relationships");
-
-  return new Promise((resolve, reject) => {
-    let index;
-    try {
-      index = store.index("by_problem_id1");
-    } catch (error) {
-      console.error(`PROBLEMS INDEX ERROR: by_problem_id1 index not found in problem_relationships`, {
-        error: error.message,
-        availableIndexes: Array.from(store.indexNames),
-        storeName: "problem_relationships"
-      });
-      reject(error);
-      return;
-    }
-    const request = index.getAll(problemId);
-    request.onsuccess = async () => {
-      const relationships = request.result;
-
-      if (relationships.length > 0) {
-        let totalStrength = 0;
-        let count = 0;
-        for (const rel of relationships) {
-          const linkedProblem = await fetchProblemById(rel.problemId2);
-          if (!linkedProblem) continue;
-
-          const tags = linkedProblem.tags || [];
-          const relevantTags = tags.filter(
-            (tag) => unmasteredTagSet.has(tag) || tierTagSet.has(tag)
-          );
-          let tagBonus = relevantTags.length;
-
-          const unrelatedTags = tags.filter(
-            (tag) => !unmasteredTagSet.has(tag) && !tierTagSet.has(tag)
-          );
-          let tagPenalty = unrelatedTags.length;
-
-          totalStrength += rel.strength * (tagBonus - 0.5 * tagPenalty);
-          count++;
-        }
-
-        let weightedAvgStrength = count > 0 ? totalStrength / count : 0;
-        logger.info(
-          `Final sequenceScore for Problem ${problemId}:`,
-          weightedAvgStrength
-        );
-        resolve(weightedAvgStrength);
-      } else {
-        logger.warn(`No relationships found for problem ${problemId}`);
-        resolve(0);
-      }
-    };
-    request.onerror = () => reject(request.error);
-  });
-}
 
 /**
  * Add stability scores to all problems based on attempt history

@@ -651,52 +651,6 @@ export async function getTagMastery() {
   }
 }
 
-export function calculateTagSimilarity({ tags1, tags2, tagGraph, tagMastery, difficulty1, difficulty2 }) {
-  let similarity = 0;
-
-  tags1.forEach((tag1) => {
-    tags2.forEach((tag2) => {
-      if (tag1 === tag2) {
-        // Direct match gets highest weight
-        similarity += 2;
-      } else if (tagGraph[tag1] && tagGraph[tag1][tag2]) {
-        // ✅ Fix: Use object property access instead of `.has()`
-        let associationScore = tagGraph[tag1][tag2];
-
-        // Normalize the score to prevent large values from dominating
-        let normalizedScore = Math.log10(associationScore + 1); // Log scaling to dampen large values
-
-        similarity += normalizedScore * 0.5; // Scale indirect relationships
-      }
-    });
-  });
-
-  // Apply tag mastery effect (weaker tags increase similarity)
-  tags1.concat(tags2).forEach((tag) => {
-    if (tagMastery[tag] && !tagMastery[tag].mastered) {
-      similarity += tagMastery[tag].decayScore * 0.5;
-    }
-  });
-
-  // Adjust similarity based on difficulty transitions
-  const difficultyFactor = getDifficultyWeight(difficulty1, difficulty2);
-  similarity *= difficultyFactor;
-
-  return similarity;
-}
-
-function getDifficultyWeight(diff1, diff2) {
-  const difficultyMap = { Easy: 1, Medium: 2, Hard: 3 };
-  const d1 = difficultyMap[diff1] || 2;
-  const d2 = difficultyMap[diff2] || 2;
-
-  const diffGap = Math.abs(d1 - d2);
-
-  if (diffGap === 0) return 1.2; // Prefer problems of the same difficulty
-  if (diffGap === 1) return 1; // Allow slight jumps
-  return 0.7; // Discourage large jumps (e.g., Easy → Hard)
-}
-
 export async function getAllTagMastery() {
   const db = await openDB();
   return new Promise((resolve, reject) => {

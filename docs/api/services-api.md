@@ -69,10 +69,6 @@ The services layer provides business logic abstraction between UI components and
 - `generateReasoning()` - Creates "Why This Problem?" explanations
 - `analyzeSelectionContext()` - Provides context for problem recommendations
 
-### 🔗 **ProblemRelationshipService** (`problemRelationshipService.js`)
-- `updateRelationships()` - Maintains problem relationship graph
-- `findSimilarProblems()` - Identifies related problems for recommendations
-
 ### 🗂️ **StorageService** (`storageService.js`)
 - `getSettings()` - Retrieves user preferences
 - `saveSettings()` - Persists configuration changes
@@ -239,6 +235,6 @@ All services are located in `chrome-extension-app/src/shared/services/`:
 - `strategyService.js` - Algorithm hints and educational content
 - `dashboardService.js` - Analytics data aggregation
 - `problemReasoningService.js` - Problem selection explanations
-- `problemRelationshipService.js` - Problem similarity analysis
+- `db/stores/relatedProblemSelection.js` - Problem similarity, triggered reviews, skip/prerequisite handling (formerly `problemRelationshipService.js`)
 
 For detailed implementation examples and integration patterns, see the service source files and their corresponding test suites.

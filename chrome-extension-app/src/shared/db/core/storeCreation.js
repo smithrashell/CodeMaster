@@ -93,30 +93,23 @@ export function createSessionStateStore(db) {
 }
 
 /**
- * Creates the problem_relationships store with indexes
+ * Creates the node_relationships store with indexes -- per-user, decaying
+ * pairwise strength between DS/technique NODES (see db/stores/node_relationships.js).
+ * A genuinely new store, so unlike problem_relationships before it, this
+ * never needs the "verify indexes on an existing store" branch.
  * @param {IDBDatabase} db - Database instance
  */
-export function createProblemRelationshipsStore(db, transaction) {
-  // Create the store if it doesn't exist
-  if (!db.objectStoreNames.contains("problem_relationships")) {
-    console.log("🔧 Creating new problem_relationships store with indexes");
-
-    let relationshipsStore = db.createObjectStore("problem_relationships", {
+export function createNodeRelationshipsStore(db) {
+  if (!db.objectStoreNames.contains("node_relationships")) {
+    let nodeRelationshipsStore = db.createObjectStore("node_relationships", {
       keyPath: "id",
       autoIncrement: true,
     });
 
-    // Create required indexes
-    ensureIndex(relationshipsStore, "by_problem_id1", "problem_id1");
-    ensureIndex(relationshipsStore, "by_problem_id2", "problem_id2");
+    ensureIndex(nodeRelationshipsStore, "by_node_id1", "node_id1");
+    ensureIndex(nodeRelationshipsStore, "by_node_id2", "node_id2");
 
-    console.log("✅ problem_relationships store created with indexes:", Array.from(relationshipsStore.indexNames));
-  } else {
-    // Ensure required indexes exist on existing store (handles older DB schemas)
-    const relationshipsStore = transaction.objectStore("problem_relationships");
-    ensureIndex(relationshipsStore, "by_problem_id1", "problem_id1");
-    ensureIndex(relationshipsStore, "by_problem_id2", "problem_id2");
-    console.log("📋 problem_relationships store indexes verified");
+    console.log("✅ node_relationships store created with indexes:", Array.from(nodeRelationshipsStore.indexNames));
   }
 }
 
@@ -493,11 +486,11 @@ export const STORES = [
     indexes: [['by_classification', 'classification']],
   },
   {
-    name: 'problem_relationships',
+    name: 'node_relationships',
     options: { keyPath: 'id', autoIncrement: true },
     indexes: [
-      ['by_problem_id1', 'problem_id1'],
-      ['by_problem_id2', 'problem_id2'],
+      ['by_node_id1', 'node_id1'],
+      ['by_node_id2', 'node_id2'],
     ],
   },
   {

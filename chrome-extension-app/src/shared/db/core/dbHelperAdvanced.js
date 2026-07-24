@@ -35,14 +35,13 @@ export async function smartTeardown(helper, options = {}) {
       'strategy_data',        // Static algorithm data
       'tag_relationships'     // Static tag graph data
     ],
-    EXPENSIVE_DERIVED: [
-      'problem_relationships' // Modified by tests but very expensive to rebuild
-    ],
+    EXPENSIVE_DERIVED: [],
     TEST_SESSION: [
       'sessions',             // Test session data - clear between tests
       'attempts',             // Test attempt data - clear between tests
       'tag_mastery',          // Test progress data - clear between tests
-      'problems'              // Test custom problems - clear between tests
+      'problems',             // Test custom problems - clear between tests
+      'node_relationships'    // Per-user node strength data - clear between tests, cheap to regrow
     ],
     CONFIG: [
       'settings',             // User settings - preserve or reset to defaults
@@ -102,8 +101,12 @@ export async function createBaseline(helper) {
     throw new Error('🚨 SAFETY: Baseline snapshots only available in test mode');
   }
 
+  // No stores are currently categorized as expensive-derived -- problem_relationships
+  // (the only one) was replaced by node_relationships, which is cheap/empty by
+  // default and doesn't need baseline snapshotting. Left generic for any future
+  // expensive-to-rebuild store.
   const DATA_CATEGORIES = {
-    EXPENSIVE_DERIVED: ['problem_relationships']
+    EXPENSIVE_DERIVED: []
   };
 
   if (helper.enableLogging) {
@@ -281,7 +284,7 @@ export async function smartTestIsolation(helper, options = {}) {
       // Slow: clear everything (will need re-seeding)
       const DATA_CATEGORIES_ALL = {
         STATIC: ['standard_problems', 'strategy_data', 'tag_relationships'],
-        EXPENSIVE_DERIVED: ['problem_relationships']
+        EXPENSIVE_DERIVED: []
       };
 
       for (const storeName of [...DATA_CATEGORIES_ALL.STATIC, ...DATA_CATEGORIES_ALL.EXPENSIVE_DERIVED]) {

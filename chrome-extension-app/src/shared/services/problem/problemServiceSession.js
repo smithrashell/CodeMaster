@@ -11,10 +11,10 @@ import { calculateDecayScore } from "../../utils/leitner/Utils.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
 import logger from "../../utils/logging/logger.js";
 import {
-  selectOptimalProblems,
+  scoreNewProblemCandidates,
   getRecentAttempts,
   getFailureTriggeredReviews
-} from "../../db/stores/problem_relationships.js";
+} from "../../db/stores/relatedProblemSelection.js";
 import { filterProblemsByDifficultyCap, loadAvailableProblemsForSelection } from "../../db/stores/problemSelectionHelpers.js";
 import { selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from "../../db/stores/cellProblemSelection.js";
 import { applySafetyGuardRails } from "../../utils/session/sessionBalancing.js";
@@ -347,7 +347,7 @@ export async function selectNewProblems(candidateProblems, newProblemsNeeded, is
         }, {})
       };
 
-      const scoredProblems = await selectOptimalProblems(candidateProblems, userState);
+      const scoredProblems = await scoreNewProblemCandidates(candidateProblems, userState);
       const selected = scoredProblems.slice(0, newProblemsNeeded);
       logger.info(`Selected ${selected.length} optimal problems`);
       return selected;

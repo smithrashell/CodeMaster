@@ -11,7 +11,7 @@ import { debug, success, system } from "../../utils/logging/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { updateTagMasteryForAttempt } from "../../db/stores/tag_mastery.js";
 import { advanceActiveCellsAfterAttempt } from "../../db/stores/cellSelection.js";
-import { updateProblemRelationships } from "../../db/stores/problem_relationships.js";
+import { updateNodeRelationships } from "../../db/stores/node_relationships.js";
 
 const openDB = dbHelper.openDB;
 
@@ -435,10 +435,10 @@ class SessionAttributionEngine {
     }
 
     try {
-      await updateProblemRelationships(session);
-      console.log("✅ Problem relationships updated for attempt");
+      await updateNodeRelationships(session);
+      console.log("✅ Node relationships updated for attempt");
     } catch (error) {
-      console.error("❌ Error updating problem relationships for attempt:", error);
+      console.error("❌ Error updating node relationships for attempt:", error);
     }
 
     // Check if guided session is complete (tracking sessions don't auto-complete)

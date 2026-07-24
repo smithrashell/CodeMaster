@@ -45,10 +45,6 @@ jest.mock('../../../db/stores/strategy_data.js', () => ({
   insertStrategyData: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../relationshipService.js', () => ({
-  buildProblemRelationships: jest.fn().mockResolvedValue(undefined),
-}));
-
 jest.mock('../../storage/storageService.js', () => ({
   StorageService: {
     getSettings: jest.fn().mockResolvedValue({}),
@@ -156,7 +152,6 @@ import { insertStandardProblems } from '../../../db/stores/standard_problems.js'
 import { calculateTagMastery } from '../../../db/stores/tag_mastery.js';
 import { insertStrategyData } from '../../../db/stores/strategy_data.js';
 import { buildTagRelationships } from '../../../db/stores/tag_relationships.js';
-import { buildProblemRelationships } from '../relationshipService.js';
 
 // ---------------------------------------------------------------------------
 // 3. Tests
@@ -179,10 +174,9 @@ describe('onboardingService', () => {
     });
 
     it('should seed standard data when standard data is missing', async () => {
-      // First 6 calls: problem_relationships, standard_problems, problems, tag_mastery, tag_relationships, strategy_data
+      // First 5 calls: standard_problems, problems, tag_mastery, tag_relationships, strategy_data
       // standard_problems empty triggers seedStandardData
       getAllFromStore
-        .mockResolvedValueOnce([])  // problem_relationships - empty
         .mockResolvedValueOnce([])  // standard_problems - empty
         .mockResolvedValueOnce([{ id: 1 }])  // problems - present
         .mockResolvedValueOnce([{ id: 1 }])  // tag_mastery - present
@@ -198,12 +192,10 @@ describe('onboardingService', () => {
       expect(insertStandardProblems).toHaveBeenCalled();
       expect(insertStrategyData).toHaveBeenCalled();
       expect(buildTagRelationships).toHaveBeenCalled();
-      expect(buildProblemRelationships).toHaveBeenCalled();
     });
 
     it('should seed user data when user data is missing', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems - empty
         .mockResolvedValueOnce([])            // tag_mastery - empty
@@ -219,7 +211,6 @@ describe('onboardingService', () => {
 
     it('should seed both standard and user data when both are missing', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([])  // problem_relationships
         .mockResolvedValueOnce([])  // standard_problems
         .mockResolvedValueOnce([])  // problems
         .mockResolvedValueOnce([])  // tag_mastery
@@ -249,7 +240,6 @@ describe('onboardingService', () => {
     it('should log critical error when standard problems are still empty after seeding', async () => {
       const logger = (await import('../../../utils/logging/logger.js')).default;
       getAllFromStore
-        .mockResolvedValueOnce([])  // problem_relationships
         .mockResolvedValueOnce([])  // standard_problems
         .mockResolvedValueOnce([{ id: 1 }])  // problems
         .mockResolvedValueOnce([{ id: 1 }])  // tag_mastery
@@ -268,7 +258,6 @@ describe('onboardingService', () => {
 
     it('should retry standard problems seeding if first attempt fails', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([])  // problem_relationships
         .mockResolvedValueOnce([])  // standard_problems
         .mockResolvedValueOnce([{ id: 1 }])  // problems
         .mockResolvedValueOnce([{ id: 1 }])  // tag_mastery
@@ -292,7 +281,6 @@ describe('onboardingService', () => {
 
     it('should initialize user settings when user data is missing', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
@@ -313,7 +301,6 @@ describe('onboardingService', () => {
       });
 
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
@@ -332,7 +319,6 @@ describe('onboardingService', () => {
       StorageService.getSettings.mockRejectedValue(new Error('Storage error'));
 
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([])            // problems
         .mockResolvedValueOnce([])            // tag_mastery
@@ -348,7 +334,6 @@ describe('onboardingService', () => {
     it('refreshes classification when standard problems lack primary_ds', async () => {
       const { seedUnclassifiedExclusions } = await import('../../../db/stores/excludedProblems.js');
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])              // problem_relationships
         .mockResolvedValueOnce([{ id: 1 }])              // standard_problems - legacy, no primary_ds
         .mockResolvedValueOnce([{ id: 1 }])              // problems
         .mockResolvedValueOnce([{ id: 1 }])              // tag_mastery
@@ -364,13 +349,11 @@ describe('onboardingService', () => {
       expect(seedUnclassifiedExclusions).toHaveBeenCalled();
       // Must NOT re-run the expensive relationship/strategy builds
       expect(buildTagRelationships).not.toHaveBeenCalled();
-      expect(buildProblemRelationships).not.toHaveBeenCalled();
       expect(insertStrategyData).not.toHaveBeenCalled();
     });
 
     it('backfills node mastery when existing tag_mastery records predate the migration', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])                          // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])     // standard_problems - already classified
         .mockResolvedValueOnce([{ id: 1 }])                          // problems
         .mockResolvedValueOnce([{ tag: 'array' }])                   // tag_mastery - no node_type
@@ -400,7 +383,6 @@ describe('onboardingService', () => {
       // that happened, so it's still empty. needsCellProgressBackfill must
       // catch this on its own.
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])                                      // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])                 // standard_problems
         .mockResolvedValueOnce([{ id: 1 }])                                      // problems
         .mockResolvedValueOnce([{ tag: 'array', node_type: 'ds' }])              // tag_mastery - already migrated
@@ -416,7 +398,6 @@ describe('onboardingService', () => {
 
     it('does not trigger cell_progress backfill for a genuinely fresh user (no tag_mastery history either)', async () => {
       getAllFromStore
-        .mockResolvedValueOnce([{ id: 1 }])  // problem_relationships
         .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
         .mockResolvedValueOnce([{ id: 1 }])  // problems
         .mockResolvedValueOnce([])            // tag_mastery - empty, fresh user

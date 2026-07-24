@@ -5,7 +5,6 @@
  * cursors, and index lookups execute against an in-memory database.
  *
  * Covers:
- *   - getProblemSequenceScore (relationship-based scoring with tag filtering)
  *   - addStabilityToProblems (batch stability calculation from attempts)
  *   - updateStabilityFSRS (pure function: correct/incorrect + time decay)
  *   - updateProblemsWithRating (difficulty from standard_problems)
@@ -33,17 +32,15 @@ jest.mock('../../index.js', () => ({
 
 jest.mock('../standard_problems.js', () => ({
   getAllStandardProblems: jest.fn().mockResolvedValue([]),
-  fetchProblemById: jest.fn().mockResolvedValue(null),
 }));
 
 // ---- imports ----
 
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
 import { dbHelper } from '../../index.js';
-import { getAllStandardProblems, fetchProblemById } from '../standard_problems.js';
+import { getAllStandardProblems } from '../standard_problems.js';
 
 import {
-  getProblemSequenceScore,
   addStabilityToProblems,
   updateStabilityFSRS,
   updateProblemsWithRating,
@@ -408,132 +405,6 @@ describe('fixCorruptedDifficultyFields', () => {
     getAllStandardProblems.mockRejectedValueOnce(new Error('fetch failed'));
 
     await expect(fixCorruptedDifficultyFields()).rejects.toThrow('fetch failed');
-  });
-});
-
-// =========================================================================
-// getProblemSequenceScore
-// =========================================================================
-
-describe('getProblemSequenceScore', () => {
-  it('returns 0 when no relationships exist for the problem', async () => {
-    const score = await getProblemSequenceScore(
-      'no-rel',
-      new Set(['array']),
-      new Set(['dp'])
-    );
-    expect(score).toBe(0);
-  });
-
-  it('calculates weighted score from linked problems with matching tags', async () => {
-    // Seed a relationship: problem 'p1' -> 'p2' with strength 2.0
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p1', problemId2: 'linked-1', strength: 2.0 },
-    ]);
-
-    // Seed the linked standard problem with tags
-    fetchProblemById.mockResolvedValueOnce({
-      id: 'linked-1',
-      tags: ['array', 'hash-table'],
-    });
-
-    const unmasteredTags = new Set(['array']);
-    const tierTags = new Set(['hash-table']);
-
-    const score = await getProblemSequenceScore('p1', unmasteredTags, tierTags);
-    // tagBonus = 2 (array + hash-table), tagPenalty = 0
-    // totalStrength = 2.0 * (2 - 0.5 * 0) = 4.0, count = 1
-    // weightedAvg = 4.0 / 1 = 4.0
-    expect(score).toBe(4.0);
-  });
-
-  it('applies tag penalty for unrelated tags on linked problems', async () => {
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p2', problemId2: 'linked-2', strength: 1.0 },
-    ]);
-
-    fetchProblemById.mockResolvedValueOnce({
-      id: 'linked-2',
-      tags: ['array', 'tree', 'graph'],
-    });
-
-    const unmasteredTags = new Set(['array']);
-    const tierTags = new Set([]);
-
-    const score = await getProblemSequenceScore('p2', unmasteredTags, tierTags);
-    // tagBonus = 1 (array), tagPenalty = 2 (tree, graph)
-    // totalStrength = 1.0 * (1 - 0.5 * 2) = 1.0 * 0 = 0.0
-    expect(score).toBe(0);
-  });
-
-  it('skips linked problems that are not found by fetchProblemById', async () => {
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p3', problemId2: 'missing-1', strength: 5.0 },
-      { problem_id1: 'p3', problemId2: 'found-1', strength: 1.0 },
-    ]);
-
-    fetchProblemById
-      .mockResolvedValueOnce(null) // missing-1 not found
-      .mockResolvedValueOnce({ id: 'found-1', tags: ['dp'] });
-
-    const unmasteredTags = new Set(['dp']);
-    const tierTags = new Set([]);
-
-    const score = await getProblemSequenceScore('p3', unmasteredTags, tierTags);
-    // Only found-1 counted: strength=1.0 * (1 - 0) = 1.0, count=1
-    expect(score).toBe(1.0);
-  });
-
-  it('averages scores across multiple relationships', async () => {
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p4', problemId2: 'l1', strength: 2.0 },
-      { problem_id1: 'p4', problemId2: 'l2', strength: 4.0 },
-    ]);
-
-    fetchProblemById
-      .mockResolvedValueOnce({ id: 'l1', tags: ['dp'] })
-      .mockResolvedValueOnce({ id: 'l2', tags: ['dp'] });
-
-    const unmasteredTags = new Set(['dp']);
-    const tierTags = new Set([]);
-
-    const score = await getProblemSequenceScore('p4', unmasteredTags, tierTags);
-    // l1: 2.0 * (1 - 0) = 2.0
-    // l2: 4.0 * (1 - 0) = 4.0
-    // avg = (2.0 + 4.0) / 2 = 3.0
-    expect(score).toBe(3.0);
-  });
-
-  it('handles linked problems with empty tags array', async () => {
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p5', problemId2: 'empty-tags', strength: 3.0 },
-    ]);
-
-    fetchProblemById.mockResolvedValueOnce({
-      id: 'empty-tags',
-      tags: [],
-    });
-
-    const score = await getProblemSequenceScore('p5', new Set(['dp']), new Set(['greedy']));
-    // tagBonus = 0, tagPenalty = 0
-    // totalStrength = 3.0 * (0 - 0) = 0
-    expect(score).toBe(0);
-  });
-
-  it('handles linked problems with no tags property', async () => {
-    await seedStore(testDb.db, 'problem_relationships', [
-      { problem_id1: 'p6', problemId2: 'no-tags', strength: 2.0 },
-    ]);
-
-    fetchProblemById.mockResolvedValueOnce({
-      id: 'no-tags',
-      // no tags property
-    });
-
-    const score = await getProblemSequenceScore('p6', new Set(['dp']), new Set([]));
-    // tags fallback to [] -> tagBonus = 0, tagPenalty = 0
-    // totalStrength = 2.0 * (0 - 0) = 0
-    expect(score).toBe(0);
   });
 });
 

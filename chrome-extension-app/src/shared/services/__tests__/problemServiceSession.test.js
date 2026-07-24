@@ -20,8 +20,8 @@ jest.mock('../../db/stores/standard_problems.js', () => ({
 jest.mock('../../db/stores/tag_mastery.js', () => ({
   getTagMastery: jest.fn()
 }));
-jest.mock('../../db/stores/problem_relationships.js', () => ({
-  selectOptimalProblems: jest.fn(),
+jest.mock('../../db/stores/relatedProblemSelection.js', () => ({
+  scoreNewProblemCandidates: jest.fn(),
   getRecentAttempts: jest.fn(),
   getFailureTriggeredReviews: jest.fn()
 }));
@@ -93,7 +93,7 @@ import {
   problemSortingCriteria
 } from '../problem/problemServiceSession.js';
 
-import { getRecentAttempts, getFailureTriggeredReviews, selectOptimalProblems } from '../../db/stores/problem_relationships.js';
+import { getRecentAttempts, getFailureTriggeredReviews, scoreNewProblemCandidates } from '../../db/stores/relatedProblemSelection.js';
 import { fetchAdditionalProblems } from '../../db/stores/problems.js';
 import { ScheduleService } from '../schedule/scheduleService.js';
 import { getTagMastery } from '../../db/stores/tag_mastery.js';
@@ -298,7 +298,7 @@ describe('addNewProblemsToSession', () => {
     fetchAdditionalProblems.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], slug: 's1' }
     ]);
-    selectOptimalProblems.mockResolvedValue([
+    scoreNewProblemCandidates.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], slug: 's1' }
     ]);
     getTagMastery.mockResolvedValue([]);
@@ -324,7 +324,7 @@ describe('addNewProblemsToSession', () => {
       userFocusAreas: [], currentAllowedTags: ['array'], currentDifficultyCap: 'Easy', isOnboarding: true
     });
     expect(sessionProblems).toHaveLength(3);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
   });
 
   it('should normalize slug and attempts for added problems', async () => {
@@ -371,9 +371,9 @@ describe('selectNewProblems', () => {
   it('should apply optimal path scoring for non-onboarding', async () => {
     const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
     getTagMastery.mockResolvedValue([]);
-    selectOptimalProblems.mockResolvedValue([{ id: 2 }, { id: 1 }, { id: 3 }]);
+    scoreNewProblemCandidates.mockResolvedValue([{ id: 2 }, { id: 1 }, { id: 3 }]);
     const result = await selectNewProblems(candidates, 2, false);
-    expect(selectOptimalProblems).toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).toHaveBeenCalled();
     expect(result).toHaveLength(2);
   });
 
@@ -389,14 +389,14 @@ describe('selectNewProblems', () => {
     const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
     const result = await selectNewProblems(candidates, 2, true);
     expect(result).toHaveLength(2);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
   });
 
   it('should use simple slice when not enough candidates', async () => {
     const candidates = [{ id: 1 }];
     const result = await selectNewProblems(candidates, 5, false);
     expect(result).toHaveLength(1);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
   });
 });
 

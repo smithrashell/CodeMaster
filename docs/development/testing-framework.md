@@ -48,15 +48,13 @@ const DATA_CATEGORIES = {
     'strategy_data',        // Algorithm strategy data
     'tag_relationships'     // Static tag graph
   ],
-  EXPENSIVE_DERIVED: [
-    'pattern_ladders',      // Expensive to rebuild
-    'problem_relationships' // Modified by tests but expensive
-  ],
+  EXPENSIVE_DERIVED: [], // No stores currently need baseline snapshotting
   TEST_SESSION: [
     'sessions',             // Cleared between tests
     'attempts',             // Cleared between tests
     'tag_mastery',          // Cleared between tests
-    'problems'              // Cleared between tests
+    'problems',             // Cleared between tests
+    'node_relationships'    // Cleared between tests, cheap to regrow
   ]
 };
 ```

@@ -20,7 +20,6 @@ import {
   deleteSessionFromDB,
   getOrCreateSessionAtomic,
 } from "../../db/stores/sessions";
-import { updateProblemRelationships } from "../../db/stores/problem_relationships";
 import { calculateTagMastery } from "../../db/stores/tag_mastery";
 import { ProblemService } from "../problem/problemService";
 import { StorageService } from "../storage/storageService";
@@ -28,7 +27,6 @@ import { StorageService } from "../storage/storageService";
 // Mock the database modules
 jest.mock("../../db/stores/sessions");
 jest.mock("../../db/stores/tag_mastery");
-jest.mock("../../db/stores/problem_relationships");
 jest.mock("../../db/stores/standard_problems");
 jest.mock("../../db/stores/sessionAnalytics");
 jest.mock("../problem/problemService");
@@ -79,7 +77,6 @@ const setupMocksForCompletedSession = (session) => {
   getSessionById.mockResolvedValue(session);
   updateSessionInDB.mockResolvedValue();
   calculateTagMastery.mockResolvedValue();
-  updateProblemRelationships.mockResolvedValue();
   StorageService.getSessionState = jest.fn().mockResolvedValue({ numSessionsCompleted: 5 });
   StorageService.setSessionState = jest.fn().mockResolvedValue();
 };

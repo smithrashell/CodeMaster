@@ -22,7 +22,7 @@ describe('testDbHelper smoke test', () => {
     expect(storeNames).toContain('attempts');
     expect(storeNames).toContain('tag_mastery');
     expect(storeNames).toContain('standard_problems');
-    expect(storeNames).toContain('problem_relationships');
+    expect(storeNames).toContain('node_relationships');
     expect(storeNames).toContain('settings');
     expect(storeNames).toContain('session_analytics');
     expect(storeNames).toContain('excluded_problems');

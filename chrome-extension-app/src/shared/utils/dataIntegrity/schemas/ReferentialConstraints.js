@@ -27,18 +27,6 @@ export const REFERENTIAL_CONSTRAINTS = {
       required: false,
     },
   ],
-  problem_relationships: [
-    {
-      field: "problem_id1",
-      references: { store: "problems", field: "leetcode_id" },
-      required: true,
-    },
-    {
-      field: "problem_id2",
-      references: { store: "problems", field: "leetcode_id" },
-      required: true,
-    },
-  ],
   session_analytics: [
     {
       field: "session_id",
