@@ -1,719 +1,225 @@
 /**
- * Tests for Problem Reasoning Strategies
+ * Tests for problemReasoningService.js
  *
- * These tests ensure that problem classification (new vs. review) works correctly
- * and prevents regression of issue #151 where attempted problems showed as "new"
+ * Regression coverage for the enrich-never-replace contract: the reasoning
+ * generator must never change selectionReason.type or drop the real
+ * type-specific fields problemServiceSession.js already set (this replaces
+ * issue #151's "attempted problems misclassified as new" concern -- that
+ * class of bug is now structurally impossible since type is never derived
+ * here, only enriched).
  */
+jest.mock('../../../shared/db/stores/cellSelection.js', () => ({
+  getActiveCells: jest.fn(),
+  buildCellDecisionHelpers: jest.fn(),
+}));
+jest.mock('../../../shared/db/stores/tag_mastery.js', () => ({
+  getAllTagMastery: jest.fn(),
+}));
+jest.mock('../../../shared/constants/cellStats.js', () => ({
+  getCellStats: jest.fn(),
+}));
+jest.mock('../../../shared/db/stores/cell_progress.js', () => ({
+  getCellProgress: jest.fn(),
+}));
+jest.mock('../../../shared/constants/masteryNodes.js', () => ({
+  getProblemClassification: jest.fn(),
+  getProblemChain: jest.fn(),
+}));
+jest.mock('../../../shared/db/stores/cellProblemSelection.js', () => ({
+  buildChainReadinessCheck: jest.fn(),
+}));
 
 import {
-  SpacedRepetitionStrategy,
-  PerformanceRecoveryStrategy,
-  NewProblemStrategy,
-  ReviewProblemStrategy,
-  ReasoningStrategyManager
-} from '../problemReasoningStrategies.js';
+  buildCellReasoningContext,
+  enrichSelectionReason,
+  generateSessionReasons,
+} from '../problemReasoningService.js';
+import { getActiveCells, buildCellDecisionHelpers } from '../../../shared/db/stores/cellSelection.js';
+import { getAllTagMastery } from '../../../shared/db/stores/tag_mastery.js';
+import { getCellStats } from '../../../shared/constants/cellStats.js';
+import { getCellProgress } from '../../../shared/db/stores/cell_progress.js';
+import { getProblemClassification, getProblemChain } from '../../../shared/constants/masteryNodes.js';
+import { buildChainReadinessCheck } from '../../../shared/db/stores/cellProblemSelection.js';
 
-describe('NewProblemStrategy', () => {
-  let strategy;
-
+describe('problemReasoningService', () => {
   beforeEach(() => {
-    strategy = new NewProblemStrategy();
+    jest.clearAllMocks();
+    getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary' }]);
+    getAllTagMastery.mockResolvedValue([]);
+    buildCellDecisionHelpers.mockReturnValue({ getNodeCloseness: () => 0 });
+    buildChainReadinessCheck.mockReturnValue(() => true);
+    getCellStats.mockReturnValue(null);
+    getCellProgress.mockResolvedValue(null);
+    getProblemClassification.mockReturnValue(null);
+    getProblemChain.mockReturnValue(null);
   });
 
-  describe('applies()', () => {
-    it('should identify problems with no attempt_stats as new', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        // No attempt_stats
-      };
+  describe('enrichSelectionReason', () => {
+    it('never changes selectionReason.type', async () => {
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'triggered_review', connectedProblems: 2 } };
 
-      expect(strategy.applies(problem, {}, {})).toBe(true);
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.type).toBe('triggered_review');
     });
 
-    it('should identify problems with null attempt_stats as new', () => {
+    it('preserves the real type-specific fields problemServiceSession.js already set', async () => {
+      const context = await buildCellReasoningContext();
       const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        attempt_stats: null
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-
-    it('should identify problems with zero attempts as new (edge case)', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        attempt_stats: {
-          total_attempts: 0,
-          successful_attempts: 0,
-          unsuccessful_attempts: 0
-        }
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-
-    it('should NOT identify problems with 1+ attempts as new', () => {
-      const problem = {
-        leetcode_id: 9,
-        title: "Palindrome Number",
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
+        id: 1,
+        selectionReason: {
+          type: 'triggered_review',
+          reason: 'prerequisite_reinforcement',
+          triggeredBy: [5, 6],
+          aggregateStrength: 3,
+          connectedProblems: 2,
         },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
       };
 
-      expect(strategy.applies(problem, {}, {})).toBe(false);
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.reason).toBe('prerequisite_reinforcement');
+      expect(result.triggeredBy).toEqual([5, 6]);
+      expect(result.aggregateStrength).toBe(3);
+      expect(result.connectedProblems).toBe(2);
     });
 
-    it('should NOT identify problems with unsuccessful attempts as new', () => {
+    it('adds shortText, fullText, and details', async () => {
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
+
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(typeof result.shortText).toBe('string');
+      expect(typeof result.fullText).toBe('string');
+      expect(result.details).toBeDefined();
+    });
+
+    it('frames a new_problem served from the active cell as active', async () => {
+      getProblemClassification.mockReturnValue({ cell: 'array::two pointers' });
+      getCellStats.mockReturnValue({ primary_ds: 'array', primary_technique: 'two pointers' });
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
+
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.details.isActiveCell).toBe(true);
+      expect(result.fullText).toContain('active');
+    });
+
+    it('frames a new_problem served from an adjacent cell as a fallback pick', async () => {
+      getProblemClassification.mockReturnValue({ cell: 'array::sliding window' });
+      getCellStats.mockReturnValue({ primary_ds: 'array', primary_technique: 'sliding window' });
+      const context = await buildCellReasoningContext(); // active cell is array::two pointers
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
+
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.details.isActiveCell).toBe(false);
+      expect(result.fullText).toContain('adjacent');
+    });
+
+    it('calls out mastery closeness above the threshold', async () => {
+      getProblemClassification.mockReturnValue({ cell: 'array::two pointers' });
+      getCellStats.mockReturnValue({ primary_ds: 'array', primary_technique: 'two pointers' });
+      buildCellDecisionHelpers.mockReturnValue({ getNodeCloseness: () => 0.8 });
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
+
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.fullText).toContain('close to mastering');
+    });
+
+    it('flags a compound, chain-cold problem as a stretch problem', async () => {
+      getProblemClassification.mockReturnValue({ cell: 'array::sorting' });
+      getProblemChain.mockReturnValue({ ds: ['array', 'hash table'], techniques: ['sorting', 'backtracking'] });
+      buildChainReadinessCheck.mockReturnValue(() => false);
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
+
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.details.isCompound).toBe(true);
+      expect(result.details.chainReady).toBe(false);
+      expect(result.fullText).toContain('stretch');
+    });
+
+    it('builds triggered_review text from the real reason/connectedProblems fields', async () => {
+      const context = await buildCellReasoningContext();
       const problem = {
-        leetcode_id: 10,
-        title: "Regular Expression Matching",
-        attempt_stats: {
-          total_attempts: 3,
-          successful_attempts: 0,
-          unsuccessful_attempts: 3
+        id: 1,
+        selectionReason: {
+          type: 'triggered_review',
+          reason: 'prerequisite_reinforcement',
+          connectedProblems: 2,
+          triggeredBy: [5, 6],
         },
-        last_attempt_date: "2025-10-28T11:43:11.035Z"
       };
 
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-  });
+      const result = await enrichSelectionReason(problem, context);
 
-  describe('generateReason()', () => {
-    it('should generate reason for new problem without crashing', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        tags: ["Array", "Hash Table"],
-        difficulty: "Easy"
-      };
-
-      const reason = strategy.generateReason(problem, {}, {});
-
-      expect(reason).toBeDefined();
-      expect(reason.type).toBe('new_problem');
-      expect(reason.shortText).toContain('New');
-      expect(reason.fullText).toBeDefined();
-    });
-  });
-});
-
-// eslint-disable-next-line max-lines-per-function -- Test coverage for review problem reasoning strategy
-describe('ReviewProblemStrategy', () => {
-  let strategy;
-
-  beforeEach(() => {
-    strategy = new ReviewProblemStrategy();
-  });
-
-  describe('applies()', () => {
-    it('should identify problems with 1+ attempts as review', () => {
-      const problem = {
-        leetcode_id: 9,
-        title: "Palindrome Number",
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
+      expect(result.fullText).toContain('2 problems');
+      expect(result.details.connectedProblems).toBe(2);
     });
 
-    it('should NOT identify problems with no attempt_stats as review', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No attempt_stats
-      };
+    it('builds learning_review text with recency framing', async () => {
+      const context = await buildCellReasoningContext();
+      const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+      const problem = { id: 1, last_attempt_date: threeDaysAgo, selectionReason: { type: 'learning_review' } };
 
-      expect(strategy.applies(problem, {}, {})).toBe(false);
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.fullText).toContain('3 days ago');
     });
 
-    it('should NOT identify problems with zero attempts as review', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        attempt_stats: {
-          total_attempts: 0,
-          successful_attempts: 0,
-          unsuccessful_attempts: 0
-        }
-      };
+    it('defaults to a general reason when no selectionReason exists', async () => {
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1 };
 
-      expect(strategy.applies(problem, {}, {})).toBe(false);
+      const result = await enrichSelectionReason(problem, context);
+
+      expect(result.type).toBe('general');
+      expect(typeof result.fullText).toBe('string');
     });
 
-    it('should identify problems with only unsuccessful attempts as review', () => {
-      const problem = {
-        leetcode_id: 10,
-        title: "Regular Expression Matching",
-        attempt_stats: {
-          total_attempts: 3,
-          successful_attempts: 0,
-          unsuccessful_attempts: 3
-        },
-        last_attempt_date: "2025-10-28T11:43:11.035Z"
-      };
+    it('falls back gracefully when a context lookup throws, without touching type', async () => {
+      getProblemClassification.mockReturnValue({ cell: 'array::two pointers' });
+      getCellProgress.mockRejectedValue(new Error('db down'));
+      const context = await buildCellReasoningContext();
+      const problem = { id: 1, selectionReason: { type: 'new_problem' } };
 
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-  });
+      const result = await enrichSelectionReason(problem, context);
 
-  describe('generateReason()', () => {
-    it('should generate reason with correct attempt count', () => {
-      const problem = {
-        leetcode_id: 9,
-        title: "Palindrome Number",
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      const reason = strategy.generateReason(problem, {}, {});
-
-      expect(reason).toBeDefined();
-      expect(reason.type).toBe('review_problem');
-      expect(reason.details.totalAttempts).toBe(2);
-      expect(reason.shortText).toContain('2 attempts');
-    });
-
-    it('should handle singular "attempt" for 1 attempt', () => {
-      const problem = {
-        leetcode_id: 5,
-        title: "Longest Palindromic Substring",
-        attempt_stats: {
-          total_attempts: 1,
-          successful_attempts: 1,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      const reason = strategy.generateReason(problem, {}, {});
-
-      expect(reason.shortText).toContain('1 attempt');
-      expect(reason.shortText).not.toContain('1 attempts');
-    });
-
-    it('should not crash when attempt_stats is missing (defensive)', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No attempt_stats
-      };
-
-      expect(() => strategy.generateReason(problem, {}, {})).not.toThrow();
-
-      const reason = strategy.generateReason(problem, {}, {});
-      expect(reason.details.totalAttempts).toBe(0);
+      expect(result.type).toBe('new_problem');
+      expect(typeof result.fullText).toBe('string');
     });
   });
 
-  describe('calculateDaysSinceLastAttempt()', () => {
-    it('should calculate days correctly for recent attempt', () => {
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-
-      const problem = {
-        leetcode_id: 9,
-        last_attempt_date: yesterday.toISOString()
-      };
-
-      const days = strategy.calculateDaysSinceLastAttempt(problem);
-
-      expect(days).toBe(1);
-    });
-
-    it('should calculate days correctly for old attempt', () => {
-      const tenDaysAgo = new Date();
-      tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-
-      const problem = {
-        leetcode_id: 9,
-        last_attempt_date: tenDaysAgo.toISOString()
-      };
-
-      const days = strategy.calculateDaysSinceLastAttempt(problem);
-
-      expect(days).toBe(10);
-    });
-
-    it('should return 0 when last_attempt_date is missing', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No last_attempt_date
-      };
-
-      const days = strategy.calculateDaysSinceLastAttempt(problem);
-
-      expect(days).toBe(0);
-    });
-
-    it('should return 0 for invalid date string', () => {
-      const problem = {
-        leetcode_id: 9,
-        last_attempt_date: "invalid-date-string"
-      };
-
-      const days = strategy.calculateDaysSinceLastAttempt(problem);
-
-      expect(days).toBe(0);
-    });
-
-    it('should never return negative days', () => {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-
-      const problem = {
-        leetcode_id: 9,
-        last_attempt_date: tomorrow.toISOString()
-      };
-
-      const days = strategy.calculateDaysSinceLastAttempt(problem);
-
-      expect(days).toBeGreaterThanOrEqual(0);
-    });
-  });
-});
-
-describe('SpacedRepetitionStrategy', () => {
-  let strategy;
-
-  beforeEach(() => {
-    strategy = new SpacedRepetitionStrategy();
-  });
-
-  describe('applies()', () => {
-    it('should apply for problems attempted 7+ days ago', () => {
-      const eightDaysAgo = new Date();
-      eightDaysAgo.setDate(eightDaysAgo.getDate() - 8);
-
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: eightDaysAgo.toISOString()
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-
-    it('should NOT apply for problems attempted less than 7 days ago', () => {
-      const fiveDaysAgo = new Date();
-      fiveDaysAgo.setDate(fiveDaysAgo.getDate() - 5);
-
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: fiveDaysAgo.toISOString()
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-
-    it('should NOT apply for new problems (no attempts)', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No attempt_stats
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-  });
-
-  describe('generateReason()', () => {
-    it('should not crash with valid attempt_stats', () => {
-      const eightDaysAgo = new Date();
-      eightDaysAgo.setDate(eightDaysAgo.getDate() - 8);
-
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: eightDaysAgo.toISOString()
-      };
-
-      expect(() => strategy.generateReason(problem, {}, {})).not.toThrow();
-
-      const reason = strategy.generateReason(problem, {}, {});
-      expect(reason.type).toBe('spaced_repetition');
-      expect(reason.details.previousAttempts).toBe(2);
-      expect(reason.details.daysSinceLastAttempt).toBe(8);
-    });
-
-    it('should not crash when attempt_stats is missing (defensive)', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No attempt_stats
-      };
-
-      expect(() => strategy.generateReason(problem, {}, {})).not.toThrow();
-
-      const reason = strategy.generateReason(problem, {}, {});
-      expect(reason.details.previousAttempts).toBe(0);
-    });
-  });
-});
-
-// eslint-disable-next-line max-lines-per-function -- Test coverage for performance recovery reasoning strategy
-describe('PerformanceRecoveryStrategy', () => {
-  let strategy;
-
-  beforeEach(() => {
-    strategy = new PerformanceRecoveryStrategy();
-  });
-
-  describe('applies()', () => {
-    it('should apply when 50%+ attempts are failures', () => {
-      const problem = {
-        leetcode_id: 10,
-        attempt_stats: {
-          total_attempts: 4,
-          successful_attempts: 1,
-          unsuccessful_attempts: 3  // 75% failure rate
-        },
-        last_attempt_date: "2025-10-28T11:43:11.035Z"
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-
-    it('should apply when exactly 50% attempts are failures', () => {
-      const problem = {
-        leetcode_id: 10,
-        attempt_stats: {
-          total_attempts: 4,
-          successful_attempts: 2,
-          unsuccessful_attempts: 2  // 50% failure rate
-        },
-        last_attempt_date: "2025-10-28T11:43:11.035Z"
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(true);
-    });
-
-    it('should NOT apply when less than 50% attempts are failures', () => {
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 4,
-          successful_attempts: 3,
-          unsuccessful_attempts: 1  // 25% failure rate
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-
-    it('should NOT apply for new problems', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-        // No attempt_stats
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-
-    it('should require at least 2 attempts', () => {
-      const problem = {
-        leetcode_id: 5,
-        attempt_stats: {
-          total_attempts: 1,
-          successful_attempts: 0,
-          unsuccessful_attempts: 1  // 100% failure but only 1 attempt
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      expect(strategy.applies(problem, {}, {})).toBe(false);
-    });
-  });
-
-  describe('countRecentFailures()', () => {
-    it('should return unsuccessful_attempts count', () => {
-      const problem = {
-        leetcode_id: 10,
-        attempt_stats: {
-          total_attempts: 5,
-          successful_attempts: 2,
-          unsuccessful_attempts: 3
-        }
-      };
-
-      const failures = strategy.countRecentFailures(problem);
-
-      expect(failures).toBe(3);
-    });
-
-    it('should return 0 when no attempt_stats', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-      };
-
-      const failures = strategy.countRecentFailures(problem);
-
-      expect(failures).toBe(0);
-    });
-
-    it('should return 0 when unsuccessful_attempts is missing', () => {
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2
-          // No unsuccessful_attempts field
-        }
-      };
-
-      const failures = strategy.countRecentFailures(problem);
-
-      expect(failures).toBe(0);
-    });
-  });
-
-  describe('getLastSuccessDate()', () => {
-    it('should return last_attempt_date when there are successful attempts', () => {
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 1,
-          unsuccessful_attempts: 1
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      const date = strategy.getLastSuccessDate(problem);
-
-      expect(date).toBe("2025-10-29T11:43:11.035Z");
-    });
-
-    it('should return null when no successful attempts', () => {
-      const problem = {
-        leetcode_id: 10,
-        attempt_stats: {
-          total_attempts: 3,
-          successful_attempts: 0,
-          unsuccessful_attempts: 3
-        },
-        last_attempt_date: "2025-10-28T11:43:11.035Z"
-      };
-
-      const date = strategy.getLastSuccessDate(problem);
-
-      expect(date).toBe(null);
-    });
-
-    it('should return null when no attempt_stats', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum"
-      };
-
-      const date = strategy.getLastSuccessDate(problem);
-
-      expect(date).toBe(null);
-    });
-  });
-});
-
-// eslint-disable-next-line max-lines-per-function -- Test coverage for reasoning strategy manager
-describe('ReasoningStrategyManager', () => {
-  let manager;
-
-  beforeEach(() => {
-    manager = new ReasoningStrategyManager();
-  });
-
-  describe('Strategy Priority and Selection', () => {
-    it('should select NewProblemStrategy for problems with no attempts', () => {
-      const problem = {
-        leetcode_id: 1,
-        title: "Two Sum",
-        tags: ["Array", "Hash Table"],
-        difficulty: "Easy"
-      };
-
-      const reason = manager.generateReason(problem, {}, {});
-
-      expect(reason.type).toBe('new_problem');
-    });
-
-    it('should select ReviewProblemStrategy for problems with attempts', () => {
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: "2025-10-29T11:43:11.035Z"
-      };
-
-      const reason = manager.generateReason(problem, {}, {});
-
-      // Should be review_problem or higher priority strategy
-      expect(['spaced_repetition', 'performance_recovery', 'review_problem']).toContain(reason.type);
-    });
-
-    it('should prefer SpacedRepetitionStrategy over ReviewProblemStrategy', () => {
-      const tenDaysAgo = new Date();
-      tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-
-      const problem = {
-        leetcode_id: 9,
-        attempt_stats: {
-          total_attempts: 2,
-          successful_attempts: 2,
-          unsuccessful_attempts: 0
-        },
-        last_attempt_date: tenDaysAgo.toISOString()
-      };
-
-      const reason = manager.generateReason(problem, {}, {});
-
-      expect(reason.type).toBe('spaced_repetition');
-    });
-
-    it('should not crash for edge case problems', () => {
-      const edgeCases = [
-        { leetcode_id: 1 }, // No fields
-        { leetcode_id: 2, attempt_stats: null }, // Null attempt_stats
-        { leetcode_id: 3, attempt_stats: {} }, // Empty attempt_stats
-        { leetcode_id: 4, last_attempt_date: "invalid" }, // Invalid date
+  describe('generateSessionReasons', () => {
+    it('enriches every problem in the batch, fetching cell context once', async () => {
+      const problems = [
+        { id: 1, selectionReason: { type: 'new_problem' } },
+        { id: 2, selectionReason: { type: 'learning_review' } },
       ];
 
-      edgeCases.forEach(problem => {
-        expect(() => manager.generateReason(problem, {}, {})).not.toThrow();
-      });
-    });
-  });
+      const result = await generateSessionReasons(problems);
 
-  describe('Regression Test for Issue #151', () => {
-    it('should NEVER classify attempted problems as new', () => {
-      const attemptedProblems = [
-        {
-          leetcode_id: 9,
-          title: "Palindrome Number",
-          attempt_stats: {
-            total_attempts: 2,
-            successful_attempts: 2,
-            unsuccessful_attempts: 0
-          },
-          last_attempt_date: "2025-10-29T11:43:11.035Z"
-        },
-        {
-          leetcode_id: 10,
-          title: "Regular Expression Matching",
-          attempt_stats: {
-            total_attempts: 1,
-            successful_attempts: 0,
-            unsuccessful_attempts: 1
-          },
-          last_attempt_date: "2025-10-28T11:43:11.035Z"
-        },
-        {
-          leetcode_id: 15,
-          title: "3Sum",
-          attempt_stats: {
-            total_attempts: 5,
-            successful_attempts: 3,
-            unsuccessful_attempts: 2
-          },
-          last_attempt_date: "2025-10-20T11:43:11.035Z"
-        }
-      ];
-
-      attemptedProblems.forEach(problem => {
-        const reason = manager.generateReason(problem, {}, {});
-
-        // These should NEVER be classified as new_problem
-        expect(reason.type).not.toBe('new_problem');
-
-        // They should be one of the review-related types
-        expect([
-          'spaced_repetition',
-          'performance_recovery',
-          'review_problem',
-          'tag_weakness',
-          'difficulty_progression',
-          'pattern_reinforcement',
-          'general'
-        ]).toContain(reason.type);
-      });
+      expect(result).toHaveLength(2);
+      expect(getActiveCells).toHaveBeenCalledTimes(1);
+      result.forEach((p) => expect(typeof p.selectionReason.fullText).toBe('string'));
     });
 
-    it('should ONLY classify problems with no attempt_stats as new', () => {
-      const newProblems = [
-        {
-          leetcode_id: 1,
-          title: "Two Sum",
-          tags: ["Array"],
-          difficulty: "Easy"
-        },
-        {
-          leetcode_id: 2,
-          title: "Add Two Numbers",
-          tags: ["Linked List"],
-          difficulty: "Medium",
-          attempt_stats: null
-        },
-        {
-          leetcode_id: 3,
-          title: "Longest Substring Without Repeating Characters",
-          tags: ["Hash Table"],
-          difficulty: "Medium",
-          attempt_stats: {
-            total_attempts: 0,
-            successful_attempts: 0,
-            unsuccessful_attempts: 0
-          }
-        }
+    it('never reclassifies an already-typed problem as new_problem', async () => {
+      const problems = [
+        { id: 9, attempt_stats: { total_attempts: 2 }, selectionReason: { type: 'learning_review' } },
       ];
 
-      newProblems.forEach(problem => {
-        const reason = manager.generateReason(problem, {}, {});
+      const result = await generateSessionReasons(problems);
 
-        // These should eventually resolve to new_problem
-        // (unless caught by higher priority strategies like tag_weakness)
-        expect([
-          'new_problem',
-          'tag_weakness',
-          'new_tag_introduction',
-          'difficulty_progression',
-          'pattern_reinforcement',
-          'general'
-        ]).toContain(reason.type);
-      });
+      expect(result[0].selectionReason.type).not.toBe('new_problem');
+      expect(result[0].selectionReason.type).toBe('learning_review');
     });
   });
 });

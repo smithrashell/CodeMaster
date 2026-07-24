@@ -16,9 +16,7 @@ jest.mock("../storage/storageService", () => ({
   },
 }));
 jest.mock("../../../content/services/problemReasoningService", () => ({
-  ProblemReasoningService: {
-    generateSessionReasons: jest.fn(),
-  },
+  generateSessionReasons: jest.fn(),
 }));
 jest.mock("../session/interviewService", () => ({
   InterviewService: {
@@ -388,24 +386,6 @@ describe("ProblemService - Critical User Retention Paths", () => {
       expect(result.length).toBeLessThanOrEqual(5); // Respects session length
     });
 
-    it("should handle tag mastery calculation with many tags", () => {
-      // Create scenario with many tags that could slow down performance analysis
-      const manyTagsData = Array.from({ length: 1000 }, (_, i) => ({
-        tag: `tag-${i}`,
-        successRate: Math.random(),
-        totalAttempts: Math.floor(Math.random() * 50)
-      }));
-
-      const start = Date.now();
-      const result = ProblemService.buildUserPerformanceContext(manyTagsData);
-      const elapsed = Date.now() - start;
-
-      // CRITICAL: Performance analysis should be fast
-      expect(elapsed).toBeLessThan(1000); // Within 1 second
-      expect(result).toBeDefined();
-      expect(Array.isArray(result.weakTags)).toBe(true);
-      expect(Array.isArray(result.newTags)).toBe(true);
-    });
   });
 
   describe("🔧 CRITICAL: Error recovery and resilience", () => {

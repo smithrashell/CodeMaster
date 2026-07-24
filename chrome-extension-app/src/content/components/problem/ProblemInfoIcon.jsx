@@ -52,24 +52,16 @@ const ProblemInfoIcon = ({ className = "" }) => {
 export const ReasonTypeIcon = ({ reasonType, size = 14 }) => {
   const getIconAndColor = (type) => {
     switch (type) {
-      case "tag_weakness":
-        return { icon: "⚠", color: "#f59e0b" }; // Yellow for weakness
-      case "spaced_repetition":
+      case "triggered_review":
+        return { icon: "🌉", color: "#06b6d4" }; // Cyan for bridge/reinforcement
+      case "learning_review":
         return { icon: "🔄", color: "#3b82f6" }; // Blue for review
-      case "new_tag_introduction":
-        return { icon: "✨", color: "#10b981" }; // Green for new
-      case "difficulty_progression":
-        return { icon: "📈", color: "#8b5cf6" }; // Purple for progression
-      case "performance_recovery":
-        return { icon: "💪", color: "#ef4444" }; // Red for recovery
-      case "pattern_reinforcement":
-        return { icon: "🎯", color: "#06b6d4" }; // Cyan for reinforcement
-      case "review_problem":
-        return { icon: "📚", color: "#6b7280" }; // Gray for general review
+      case "passive_mastered_review":
+        return { icon: "📚", color: "#6b7280" }; // Gray for scheduled review
       case "new_problem":
         return { icon: "🆕", color: "#10b981" }; // Green for new
       default:
-        return { icon: "i", color: "var(--cm-link, #cbd5e1)" }; // Default info
+        return { icon: "i", color: "var(--cm-link, #cbd5e1)" }; // Default info -- covers historical old-vocabulary types too
     }
   };
 

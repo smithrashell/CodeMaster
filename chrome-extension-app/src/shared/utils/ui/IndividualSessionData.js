@@ -128,10 +128,12 @@ export function getNewVsReviewProblemsPerSession(sessions) {
       session.problems.forEach(problem => {
         if (!problem) return;
         const selectionType = problem?.selectionReason?.type;
-        if (selectionType === "review_problem") {
-          reviewProblems++;
-        } else if (selectionType === "new_problem") {
+        if (selectionType === "new_problem") {
           newProblems++;
+        } else if (selectionType) {
+          // Any other real type (triggered_review/learning_review/passive_mastered_review),
+          // or a historical old-vocabulary type, counts as a review.
+          reviewProblems++;
         }
       });
 

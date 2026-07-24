@@ -65,9 +65,8 @@ The services layer provides business logic abstraction between UI components and
 - `getTagStrategy()` - Provides contextual hints for algorithm patterns
 - `generatePrimers()` - Creates educational content for algorithm concepts
 
-### 🧠 **ProblemReasoningService** (`problemReasoningService.js`)
-- `generateReasoning()` - Creates "Why This Problem?" explanations
-- `analyzeSelectionContext()` - Provides context for problem recommendations
+### 🧠 **problemReasoningService.js** (`content/services/`)
+- `generateSessionReasons(problems)` - Cell-aware "Why This Problem?" explanations, enriched onto the real selectionReason.type already set by session assembly
 
 ### 🗂️ **StorageService** (`storageService.js`)
 - `getSettings()` - Retrieves user preferences

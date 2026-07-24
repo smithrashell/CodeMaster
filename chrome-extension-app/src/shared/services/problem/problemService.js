@@ -25,13 +25,11 @@ import { AttemptsService } from "../attempts/attemptsService.js";
 import { v4 as uuidv4 } from "uuid";
 import { fetchAllProblems, updateProblemsWithRatings as updateProblemsWithRatingsInDB } from "../../db/stores/problems.js";
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions.js";
-import { ProblemReasoningService } from "../../../content/services/problemReasoningService.js";
-import { getTagMastery } from "../../db/stores/tag_mastery.js";
+import { generateSessionReasons } from "../../../content/services/problemReasoningService.js";
 import { attachInterviewCellClassification } from "../session/interviewCellHelpers.js";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import logger from "../../utils/logging/logger.js";
 import { normalizeProblems } from "./problemNormalizer.js";
-import SessionLimits from "../../utils/session/sessionLimits.js";
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -430,57 +428,18 @@ export const ProblemService = {
 
   shuffleArray,
 
-  async addProblemReasoningToSession(problems, sessionContext) {
+  async addProblemReasoningToSession(problems, _sessionContext) {
     try {
       logger.info(`Adding reasoning to ${problems.length} problems in session`);
 
-      const tagMasteryData = await getTagMastery();
-      const userPerformance = this.buildUserPerformanceContext(tagMasteryData);
+      const problemsWithReasons = await generateSessionReasons(problems);
 
-      const problemsWithReasons = problems.map(problem => {
-        const reason = ProblemReasoningService.generateSelectionReason(problem, sessionContext, userPerformance);
-        return { ...problem, selectionReason: reason };
-      });
-
-      logger.info(`Added reasoning to ${problemsWithReasons.filter((p) => p.selectionReason).length} problems`);
+      logger.info(`Added reasoning to ${problemsWithReasons.filter((p) => p.selectionReason?.fullText).length} problems`);
       return problemsWithReasons;
     } catch (error) {
       logger.error("Error adding problem reasoning to session:", error);
       return problems;
     }
-  },
-
-  buildUserPerformanceContext(tagMasteryData) {
-    if (!tagMasteryData || tagMasteryData.length === 0) {
-      return { weakTags: [], newTags: [], tagAccuracy: {}, tagAttempts: {} };
-    }
-
-    const minAttempts = SessionLimits.getMinAttemptsForExperienced();
-
-    const weakTags = tagMasteryData
-      .filter((tm) => tm.successRate < 0.7 && tm.totalAttempts >= minAttempts)
-      .map((tm) => tm.tag.toLowerCase());
-
-    const newTags = tagMasteryData
-      .filter((tm) => tm.totalAttempts < minAttempts)
-      .map((tm) => tm.tag.toLowerCase());
-
-    const tagAccuracy = {};
-    const tagAttempts = {};
-
-    tagMasteryData.forEach((tm) => {
-      const tagKey = tm.tag.toLowerCase();
-      let successRate = tm.successRate || 0;
-      if (!Number.isFinite(successRate) || successRate < 0) {
-        successRate = 0;
-      } else if (successRate > 1) {
-        successRate = 1;
-      }
-      tagAccuracy[tagKey] = successRate;
-      tagAttempts[tagKey] = Math.max(0, tm.totalAttempts || 0);
-    });
-
-    return { weakTags, newTags, tagAccuracy, tagAttempts };
   },
 
   async updateProblemsWithRatings() {

@@ -98,7 +98,7 @@ async function buildCellRankingHelpers() {
  * @param {Object[]} masteryRecords - getAllTagMastery() output
  * @returns {(problem:Object) => boolean}
  */
-function buildChainReadinessCheck(masteryRecords) {
+export function buildChainReadinessCheck(masteryRecords) {
   const attemptedNodeIds = new Set(
     masteryRecords.filter((m) => (m.total_attempts ?? 0) > 0).map((m) => m.tag)
   );

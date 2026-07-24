@@ -59,13 +59,18 @@ The services layer provides business logic abstraction between UI components and
 - `generatePrimers()` - Creates educational content for algorithm concepts
 - **Integration**: useStrategy hook, strategy_data store
 
-### 🧠 **ProblemReasoningService** (`problemReasoningService.js`)
+### 🧠 **problemReasoningService.js** (`content/services/`)
 
-**Purpose**: Transparent problem selection reasoning
+**Purpose**: Cell-aware "Why This Problem?" explanations. Enriches (never
+replaces) the real `selectionReason.type` problemServiceSession.js already
+sets -- adds shortText/fullText/details describing the cell, active-cell vs.
+adjacent-cell-fallback framing, mastery-closeness, chain-readiness, and
+current difficulty tier.
 
-- `generateReasoning()` - Creates "Why This Problem?" explanations
-- `analyzeSelectionContext()` - Provides context for problem recommendations
-- **Integration**: ProblemService (session creation), UI (ProblemInfoIcon)
+- `generateSessionReasons(problems)` - Enriches every problem in a session batch
+- `enrichSelectionReason(problem, context)` - Enriches a single problem
+- `buildCellReasoningContext()` - Fetches active cells + mastery closeness once per batch
+- **Integration**: `problemService.js`'s `addProblemReasoningToSession`, UI (`WhyThisProblem.jsx`, `ProblemInfoIcon.jsx`)
 
 ### 🗂️ **StorageService** (`storageService.js`)
 
