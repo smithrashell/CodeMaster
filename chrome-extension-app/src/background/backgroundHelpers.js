@@ -5,6 +5,7 @@ import { TagService } from "../shared/services/attempts/tagServices.js";
 import { StorageService } from "../shared/services/storage/storageService.js";
 import { onboardUserIfNeeded } from "../shared/services/focus/onboardingService.js";
 import { updateProblemsWithAttemptStats } from "../shared/utils/leitner/leitnerSystem.js";
+import { getAllNodeIds, getNodeConfig } from "../shared/constants/masteryNodes.js";
 
 // Timeout wrapper utility
 export const withTimeout = (promise, timeoutMs, operationName = 'Operation') => {
@@ -26,18 +27,8 @@ export const cleanupStalledSessions = () => {
 export const getStrategyMapData = async () => {
   try {
     const currentTierData = await TagService.getCurrentTier();
-    const _learningState = await TagService.getCurrentLearningState();
 
     const db = await dbHelper.openDB();
-
-    const tagRelationships = await new Promise((resolve, reject) => {
-      const tx = db.transaction("tag_relationships", "readonly");
-      const store = tx.objectStore("tag_relationships");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-
     const tagMastery = await new Promise((resolve, reject) => {
       const tx = db.transaction("tag_mastery", "readonly");
       const store = tx.objectStore("tag_mastery");
@@ -46,33 +37,35 @@ export const getStrategyMapData = async () => {
       req.onerror = () => reject(req.error);
     });
 
+    // Grouped by classification (bundled node_mastery.json data, not a DB
+    // read) purely for display -- the DS×Technique cell model owns
+    // progression now, this is no longer a gating tier.
     const tierData = {};
-    const tiers = ["Core Concept", "Fundamental Technique", "Advanced Technique"];
+    const classifications = ["Core Concept", "Fundamental Technique", "Advanced Technique"];
 
-    tiers.forEach((tier) => {
-      const tierTags = tagRelationships
-        .filter((tag) => tag.classification === tier)
-        .map((tag) => {
-          const masteryInfo = tagMastery.find((m) => m.tag === tag.id) || {};
+    classifications.forEach((classification) => {
+      const nodeTags = getAllNodeIds()
+        .filter((id) => getNodeConfig(id)?.classification === classification)
+        .map((id) => {
+          const masteryInfo = tagMastery.find((m) => m.tag === id) || {};
           const successRate =
-            masteryInfo.totalAttempts > 0
-              ? masteryInfo.successfulAttempts / masteryInfo.totalAttempts
+            masteryInfo.total_attempts > 0
+              ? masteryInfo.successful_attempts / masteryInfo.total_attempts
               : 0;
 
           return {
-            tag: tag.id,
+            tag: id,
             mastery: successRate,
-            unlocked: successRate > 0 || tier === "Core Concept",
-            attempts: masteryInfo.totalAttempts || 0,
-            successful: masteryInfo.successfulAttempts || 0,
+            unlocked: successRate > 0 || classification === "Core Concept",
+            attempts: masteryInfo.total_attempts || 0,
+            successful: masteryInfo.successful_attempts || 0,
           };
         });
 
-      tierData[tier] = tierTags;
+      tierData[classification] = nodeTags;
     });
 
     return {
-      currentTier: currentTierData.classification || "Core Concept",
       focusTags: currentTierData.focusTags || [],
       tierData,
       masteryData: tagMastery,

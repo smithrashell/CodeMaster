@@ -211,27 +211,6 @@ export function createBackupStorageStore(db) {
 }
 
 /**
- * Creates or updates the tag_relationships store with indexes
- * @param {IDBDatabase} db - Database instance
- * @param {IDBTransaction} transaction - The upgrade transaction
- */
-export function createTagRelationshipsStore(db, transaction) {
-  let tagRelationshipsStore;
-  if (!db.objectStoreNames.contains("tag_relationships")) {
-    tagRelationshipsStore = db.createObjectStore("tag_relationships", {
-      keyPath: "id",
-    });
-  } else {
-    tagRelationshipsStore = transaction.objectStore("tag_relationships");
-  }
-
-  // Ensure index on 'classification' is created
-  if (!tagRelationshipsStore.indexNames.contains("by_classification")) {
-    tagRelationshipsStore.createIndex("by_classification", "classification");
-  }
-}
-
-/**
  * Creates the tag_mastery store with indexes
  * @param {IDBDatabase} db - Database instance
  */
@@ -479,11 +458,6 @@ export const STORES = [
       ['by_patterns', 'patterns', { multiEntry: true }],
       ['by_related', 'related', { multiEntry: true }],
     ],
-  },
-  {
-    name: 'tag_relationships',
-    options: { keyPath: 'id' },
-    indexes: [['by_classification', 'classification']],
   },
   {
     name: 'node_relationships',

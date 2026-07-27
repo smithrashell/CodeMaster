@@ -32,8 +32,7 @@ export async function smartTeardown(helper, options = {}) {
   const DATA_CATEGORIES = {
     STATIC: [
       'standard_problems',    // Never changes, expensive to seed (~3000+ problems)
-      'strategy_data',        // Static algorithm data
-      'tag_relationships'     // Static tag graph data
+      'strategy_data'         // Static algorithm data
     ],
     EXPENSIVE_DERIVED: [],
     TEST_SESSION: [
@@ -283,7 +282,7 @@ export async function smartTestIsolation(helper, options = {}) {
     } else if (fullReset) {
       // Slow: clear everything (will need re-seeding)
       const DATA_CATEGORIES_ALL = {
-        STATIC: ['standard_problems', 'strategy_data', 'tag_relationships'],
+        STATIC: ['standard_problems', 'strategy_data'],
         EXPENSIVE_DERIVED: []
       };
 
@@ -339,30 +338,13 @@ export async function resetToCleanState(helper) {
       last_updated: new Date().toISOString()
     });
 
-    // Rebuild problem relationships using production algorithm
-    try {
-      if (helper.enableLogging) {
-        console.log('🔁 TEST DB: Rebuilding problem relationships...');
-      }
-      const { buildProblemRelationships } = require('../../services/focus/relationshipService.js');
-      await buildProblemRelationships();
-      if (helper.enableLogging) {
-        console.log('✅ TEST DB: Problem relationships rebuilt successfully');
-      }
-    } catch (error) {
-      if (helper.enableLogging) {
-        console.warn('⚠️ TEST DB: Problem relationships rebuild failed:', error.message);
-      }
-    }
-
     if (helper.enableLogging) {
-      console.log('✅ TEST DB: Reset to clean state with baseline data and fresh relationships');
+      console.log('✅ TEST DB: Reset to clean state with baseline data');
     }
 
     return {
       ...teardownResults,
-      baselineDataAdded: true,
-      relationshipsRebuilt: true
+      baselineDataAdded: true
     };
 
   } catch (error) {

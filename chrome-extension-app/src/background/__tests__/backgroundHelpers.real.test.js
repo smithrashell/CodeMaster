@@ -31,6 +31,11 @@ jest.mock('../../shared/services/focus/onboardingService.js', () => ({
   onboardUserIfNeeded: jest.fn(),
 }));
 
+jest.mock('../../shared/constants/masteryNodes.js', () => ({
+  getAllNodeIds: jest.fn(),
+  getNodeConfig: jest.fn(),
+}));
+
 // ---------------------------------------------------------------------------
 // 2. Imports
 // ---------------------------------------------------------------------------
@@ -48,6 +53,7 @@ import {
 import { dbHelper } from '../../shared/db/index.js';
 import { TagService } from '../../shared/services/attempts/tagServices.js';
 import { StorageService } from '../../shared/services/storage/storageService.js';
+import { getAllNodeIds, getNodeConfig } from '../../shared/constants/masteryNodes.js';
 import { onboardUserIfNeeded } from '../../shared/services/focus/onboardingService.js';
 
 // ---------------------------------------------------------------------------
@@ -112,62 +118,31 @@ describe('backgroundHelpers', () => {
   // getStrategyMapData
   // -----------------------------------------------------------------------
   describe('getStrategyMapData', () => {
-    it('aggregates tier, learning state, and mastery data', async () => {
+    it('aggregates focus tags and mastery data grouped by bundled classification', async () => {
       TagService.getCurrentTier.mockResolvedValue({
-        classification: 'Fundamental Technique',
         focusTags: ['BFS', 'DFS'],
       });
-      TagService.getCurrentLearningState.mockResolvedValue({
-        masteryData: [],
-      });
 
-      // Mock IndexedDB transaction
-      const mockTagRelationships = [
-        { id: 'BFS', classification: 'Core Concept' },
-        { id: 'DFS', classification: 'Core Concept' },
-        { id: 'Topo Sort', classification: 'Fundamental Technique' },
-      ];
+      getAllNodeIds.mockReturnValue(['BFS', 'DFS', 'Topo Sort']);
+      getNodeConfig.mockImplementation((id) => ({
+        classification: id === 'Topo Sort' ? 'Fundamental Technique' : 'Core Concept',
+      }));
+
       const mockTagMastery = [
-        { tag: 'BFS', totalAttempts: 10, successfulAttempts: 8 },
-        { tag: 'DFS', totalAttempts: 5, successfulAttempts: 2 },
+        { tag: 'BFS', total_attempts: 10, successful_attempts: 8 },
+        { tag: 'DFS', total_attempts: 5, successful_attempts: 2 },
       ];
 
-      const _mockStore = (data) => ({
-        getAll: jest.fn().mockReturnValue({
-          result: data,
-          onerror: null,
-          set onsuccess(fn) { this._onsuccess = fn; },
-          get onsuccess() { return this._onsuccess; },
-        }),
-      });
-
-      const tagRelStore = {
-        getAll: jest.fn(),
-      };
-      const tagMasteryStore = {
-        getAll: jest.fn(),
-      };
-
+      const tagMasteryStore = { getAll: jest.fn() };
       const mockDB = {
-        transaction: jest.fn((storeName) => ({
-          objectStore: jest.fn(() => {
-            if (storeName === 'tag_relationships') {
-              return tagRelStore;
-            }
-            return tagMasteryStore;
-          }),
+        transaction: jest.fn(() => ({
+          objectStore: jest.fn(() => tagMasteryStore),
         })),
       };
 
       dbHelper.openDB.mockResolvedValue(mockDB);
 
       // Simulate IDB request pattern via mock implementation
-      tagRelStore.getAll.mockReturnValue({
-        set onsuccess(fn) { setTimeout(() => { fn(); }, 0); },
-        set onerror(_fn) { /* no-op */ },
-        get result() { return mockTagRelationships; },
-      });
-
       tagMasteryStore.getAll.mockReturnValue({
         set onsuccess(fn) { setTimeout(() => { fn(); }, 0); },
         set onerror(_fn) { /* no-op */ },
@@ -176,17 +151,19 @@ describe('backgroundHelpers', () => {
 
       const data = await getStrategyMapData();
 
-      expect(data.currentTier).toBe('Fundamental Technique');
       expect(data.focusTags).toEqual(['BFS', 'DFS']);
       expect(data.masteryData).toEqual(mockTagMastery);
       expect(data.tierData).toHaveProperty('Core Concept');
       expect(data.tierData).toHaveProperty('Fundamental Technique');
       expect(data.tierData).toHaveProperty('Advanced Technique');
+      expect(data.tierData['Core Concept'].find(t => t.tag === 'BFS').mastery).toBeCloseTo(0.8);
     });
 
-    it('uses default tier when classification missing', async () => {
+    it('defaults to empty focus tags when TagService returns nothing useful', async () => {
       TagService.getCurrentTier.mockResolvedValue({});
-      TagService.getCurrentLearningState.mockResolvedValue({});
+
+      getAllNodeIds.mockReturnValue([]);
+      getNodeConfig.mockReturnValue(null);
 
       const emptyReq = {
         result: [],
@@ -205,7 +182,6 @@ describe('backgroundHelpers', () => {
       dbHelper.openDB.mockResolvedValue(mockDB);
 
       const data = await getStrategyMapData();
-      expect(data.currentTier).toBe('Core Concept');
       expect(data.focusTags).toEqual([]);
     });
 

@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 52, // 🆙 Replaced problem_relationships (tag-cooccurrence guessing) with node_relationships + the ground-truth chain/cell graph
+  version: 54, // 🆙 Deleted dead tag_taxonomy store (superseded by node_mastery.json + node_relationships + cell mastery-closeness ranking)
   db: null,
   pendingConnection: null, // Track pending database connection promises
 
@@ -201,7 +201,7 @@ const dbHelper = {
   validateDatabaseIntegrity(db) {
     const requiredStores = [
       'attempts', 'problems', 'sessions', 'settings', 'tag_mastery',
-      'standard_problems', 'strategy_data', 'tag_relationships',
+      'standard_problems', 'strategy_data',
       'node_relationships', 'session_analytics',
       'hint_interactions', 'user_actions', 'error_reports',
       'limits', 'session_state', 'backup_storage', 'excluded_problems',

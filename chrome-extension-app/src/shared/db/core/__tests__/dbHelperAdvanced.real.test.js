@@ -123,8 +123,8 @@ describe('smartTeardown', () => {
     clearConfigStores.mockResolvedValue();
 
     const result = await smartTeardown(helper, { preserveSeededData: false });
-    // 5 session + 3 static + 0 expensive = 8
-    expect(clearStoreWithLogging).toHaveBeenCalledTimes(8);
+    // 5 session + 2 static + 0 expensive = 7
+    expect(clearStoreWithLogging).toHaveBeenCalledTimes(7);
     expect(result.preserved).toEqual([]);
   });
 
@@ -140,7 +140,6 @@ describe('smartTeardown', () => {
     expect(result.preserved).toEqual([
       'standard_problems',
       'strategy_data',
-      'tag_relationships',
     ]);
   });
 
@@ -294,8 +293,8 @@ describe('smartTestIsolation', () => {
     clear.mockResolvedValue();
 
     const _result = await smartTestIsolation(helper, { useSnapshots: false, fullReset: true });
-    // 4 session + 3 config + 3 static + 0 expensive = 10
-    expect(clear).toHaveBeenCalledTimes(10);
+    // 4 session + 3 config + 2 static + 0 expensive = 9
+    expect(clear).toHaveBeenCalledTimes(9);
   });
 
   it('restores from baseline when useSnapshots and baseline exists', async () => {

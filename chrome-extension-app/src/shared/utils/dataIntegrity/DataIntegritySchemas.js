@@ -22,7 +22,6 @@ import {
 } from "./schemas/SystemStoreSchemas.js";
 import {
   NODE_RELATIONSHIPS_SCHEMA,
-  TAG_RELATIONSHIPS_SCHEMA,
 } from "./schemas/RelationshipSchemas.js";
 import {
   SESSION_ANALYTICS_SCHEMA,
@@ -41,7 +40,6 @@ export class DataIntegritySchemas {
   static SETTINGS_SCHEMA = SETTINGS_SCHEMA;
   static SESSION_STATE_SCHEMA = SESSION_STATE_SCHEMA;
   static NODE_RELATIONSHIPS_SCHEMA = NODE_RELATIONSHIPS_SCHEMA;
-  static TAG_RELATIONSHIPS_SCHEMA = TAG_RELATIONSHIPS_SCHEMA;
   static SESSION_ANALYTICS_SCHEMA = SESSION_ANALYTICS_SCHEMA;
   static STRATEGY_DATA_SCHEMA = STRATEGY_DATA_SCHEMA;
   static LIMITS_SCHEMA = LIMITS_SCHEMA;
@@ -57,7 +55,6 @@ export class DataIntegritySchemas {
     settings: SETTINGS_SCHEMA,
     session_state: SESSION_STATE_SCHEMA,
     node_relationships: NODE_RELATIONSHIPS_SCHEMA,
-    tag_relationships: TAG_RELATIONSHIPS_SCHEMA,
     session_analytics: SESSION_ANALYTICS_SCHEMA,
     strategy_data: STRATEGY_DATA_SCHEMA,
     limits: LIMITS_SCHEMA,

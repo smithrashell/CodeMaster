@@ -273,7 +273,7 @@ export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts, s
 /**
  * How many total/unique attempts within ONE cell count as "genuinely
  * sampled" for that cell's own pool size — the same sublinear scaling shape
- * tag_relationships.js's (legacy, module-private) calculateMinimumAttempts
+ * tag_taxonomy.js's (legacy, module-private) calculateMinimumAttempts
  * already established for flat tags: a base of 2 attempts per populated
  * difficulty tier, plus sqrt(total/10) scaling so large cells don't demand
  * excessive volume, clamped to [6, 30]. Reimplemented locally rather than

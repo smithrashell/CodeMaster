@@ -11,7 +11,6 @@ export function useProgressData(appState) {
   const [learningStatus, setLearningStatus] = useState(appState?.learningStatus);
   const [progressTrend, setProgressTrend] = useState(appState?.progressTrend);
   const [progressPercentage, setProgressPercentage] = useState(appState?.progressPercentage);
-  const [currentTier, setCurrentTier] = useState(appState?.learningState?.currentTier);
   const [nextReviewTime, setNextReviewTime] = useState(appState?.nextReviewTime);
   const [nextReviewCount, setNextReviewCount] = useState(appState?.nextReviewCount);
 
@@ -32,7 +31,6 @@ export function useProgressData(appState) {
     setLearningStatus(appState.learningStatus);
     setProgressTrend(appState.progressTrend);
     setProgressPercentage(appState.progressPercentage);
-    setCurrentTier(appState.learningState?.currentTier);
     setNextReviewTime(appState.nextReviewTime);
     setNextReviewCount(appState.nextReviewCount);
 
@@ -63,7 +61,6 @@ export function useProgressData(appState) {
     learningStatus,
     progressTrend,
     progressPercentage,
-    currentTier,
     nextReviewTime,
     nextReviewCount
   };

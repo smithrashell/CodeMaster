@@ -5,7 +5,7 @@
 
 import { StorageService } from "../../../shared/services/storage/storageService.js";
 import { calculateProgressPercentage, calculateSuccessRate, calculateWindowedProgressPercentage } from "../../../shared/utils/leitner/Utils.js";
-import { getTagRelationships } from "../../../shared/db/stores/tag_relationships.js";
+import { getAllNodeIds } from "../../../shared/constants/masteryNodes.js";
 import logger from "../../../shared/utils/logging/logger.js";
 
 /**
@@ -36,8 +36,7 @@ export async function generateMasteryData(learningState) {
       };
     });
 
-    const allTagRelationships = await getTagRelationships();
-    const allKnownTags = Object.keys(allTagRelationships);
+    const allKnownTags = getAllNodeIds();
     const masteryMap = new Map(enhancedMasteryData.map(m => [m.tag, m]));
 
     const allTagsWithData = allKnownTags.map(tagName => {
@@ -56,33 +55,12 @@ export async function generateMasteryData(learningState) {
       }
     });
 
-    const tierTags = (learningState.allTagsInCurrentTier || []);
-    const currentTierTagsWithData = tierTags.map(tagName => {
-      if (masteryMap.has(tagName)) {
-        return masteryMap.get(tagName);
-      } else {
-        return {
-          tag: tagName,
-          total_attempts: 0,
-          successful_attempts: 0,
-          mastered: false,
-          isFocus: focusTags.includes(tagName),
-          progress: 0,
-          hintHelpfulness: "low"
-        };
-      }
-    });
-
     return {
-      currentTier: learningState.currentTier || "Core Concept",
       masteredTags: learningState.masteredTags || [],
-      allTagsInCurrentTier: learningState.allTagsInCurrentTier || [],
       focusTags,
-      tagsinTier: learningState.tagsinTier || learningState.allTagsInCurrentTier || [],
       unmasteredTags: learningState.unmasteredTags || [],
       masteryData: enhancedMasteryData,
       allTagsData: allTagsWithData,
-      tierTagsData: currentTierTagsWithData,
       learningState: {
         ...learningState,
         focusTags,
@@ -93,15 +71,11 @@ export async function generateMasteryData(learningState) {
     logger.error("Error generating mastery data:", error.message || error.toString());
     console.error("Full error stack:", error);
     return {
-      currentTier: "Core Concept",
       masteredTags: [],
-      allTagsInCurrentTier: [],
       focusTags: [],
-      tagsinTier: [],
       unmasteredTags: [],
       masteryData: [],
       allTagsData: [],
-      tierTagsData: [],
       learningState: {}
     };
   }

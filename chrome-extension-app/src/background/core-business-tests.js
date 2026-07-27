@@ -16,7 +16,7 @@ import logger from '../shared/utils/logging/logger.js';
 import { createDbHelper } from '../shared/db/core/dbHelperFactory.js';
 import { fetchProblemById, insertStandardProblems } from '../shared/db/stores/standard_problems.js';
 import { insertStrategyData } from '../shared/db/stores/strategy_data.js';
-import { buildTagRelationships } from '../shared/db/stores/tag_relationships.js';
+import { getAllNodeIds, getNodeConfig } from '../shared/constants/masteryNodes.js';
 
 // Create dbHelper instance for test file usage
 const dbHelper = createDbHelper();
@@ -25,7 +25,7 @@ import { getSessionById, getLatestSessionByType, evaluateDifficultyProgression, 
 import { getRelatedProblems } from '../shared/db/stores/relatedProblemSelection.js';
 import { getAllNodeRelationshipStrengths } from '../shared/db/stores/node_relationships.js';
 import { addAttempt as addAttemptToDB, getMostRecentAttempt } from '../shared/db/stores/attempts.js';
-import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt } from '../shared/db/stores/tag_mastery.js';
+import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt, getMasteryRequirements } from '../shared/db/stores/tag_mastery.js';
 
 /**
  * Helper function to create test problems in the `problems` store
@@ -259,7 +259,6 @@ export function initializeCoreBusinessTests() {
     try {
       const storeChecks = {
         standard_problems: await getAllFromStore('standard_problems'),
-        tag_relationships: await getAllFromStore('tag_relationships'),
         node_relationships: await getAllFromStore('node_relationships'),
         tag_mastery: await getAllFromStore('tag_mastery')
       };
@@ -512,18 +511,11 @@ export function initializeCoreBusinessTests() {
         typeof p.relationshipScore === 'number'
       );
 
-      // ENHANCED: Verify tag relationships exist using production approach
-      // Note: Tag relationships might be accessed through TagService or directly
-      // Already imported statically
-      const db = await dbHelper.openDB();
-      const tx = db.transaction('tag_relationships', 'readonly');
-      const tagRelationships = await new Promise((resolve, reject) => {
-        const req = tx.objectStore('tag_relationships').getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-
-      const hasTagRelationships = tagRelationships.length > 10; // Should have many relationships
+      // ENHANCED: Verify DS/technique nodes exist (bundled node_mastery.json,
+      // not a DB read -- tag_taxonomy's co-occurrence graph was replaced by
+      // node_relationships)
+      const knownNodeCount = getAllNodeIds().length;
+      const hasTagRelationships = knownNodeCount > 10; // Should have many nodes
 
       // ENHANCED: Use production helper for the ground-truth chain/cell relatedness graph
       // Already imported statically
@@ -550,7 +542,7 @@ export function initializeCoreBusinessTests() {
 
       return {
         success,
-        details: `Selected ${problems.length} problems: ${difficultyDistribution.Easy}E/${difficultyDistribution.Medium}M/${difficultyDistribution.Hard}H, ${uniqueTags.length} tags, ${tagRelationships.length} tag rels, ${problemRelationshipCount} prob rels${isLikelyOnboarding ? ' (onboarding)' : ''}`,
+        details: `Selected ${problems.length} problems: ${difficultyDistribution.Easy}E/${difficultyDistribution.Medium}M/${difficultyDistribution.Hard}H, ${uniqueTags.length} tags, ${knownNodeCount} known nodes, ${problemRelationshipCount} prob rels${isLikelyOnboarding ? ' (onboarding)' : ''}`,
         analysis: {
           problemCount: problems.length,
           difficultyDistribution,
@@ -559,7 +551,7 @@ export function initializeCoreBusinessTests() {
           hasTags,
           allProblemsValid: allProblemsHaveId,
           problemsHaveScores,
-          tagRelationshipsCount: tagRelationships.length,
+          knownNodeCount,
           problemRelationshipsCount: problemRelationshipCount,
           relationshipsUsed: hasTagRelationships && hasProblemRelationships,
           isLikelyOnboarding
@@ -834,29 +826,22 @@ export function initializeCoreBusinessTests() {
         }
       }
 
-      // Test 2: Verify seeded data exists (tag relationships should be populated)
-      // (db already opened above)
-      const tx = db.transaction('tag_relationships', 'readonly');
-      const tagRelationships = await new Promise((resolve, reject) => {
-        const req = tx.objectStore('tag_relationships').getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-
-      const tagRelationshipsPersisted = tagRelationships.length >= 68;
+      // Test 2: Verify bundled DS/technique nodes are present (node_mastery.json
+      // via masteryNodes.js, not a DB read -- tag_taxonomy is gone)
+      const knownNodeCount = getAllNodeIds().length;
+      const tagRelationshipsPersisted = knownNodeCount >= 30;
 
       const success = attemptPersisted && tagRelationshipsPersisted;
 
       return {
         success,
-        details: `Attempt persisted: ${attemptPersisted}, Tag relationships: ${tagRelationships.length}/68 expected records`,
+        details: `Attempt persisted: ${attemptPersisted}, Known nodes: ${knownNodeCount}/30 expected`,
         analysis: {
           attemptPersisted,
           attemptId: testProblem.problem_id,
-          tagRelationshipsCount: tagRelationships.length,
-          tagRelationshipsExpected: 68,
+          knownNodeCount,
+          knownNodeCountExpected: 30,
           tagRelationshipsPersisted,
-          tagRelationshipsMissing: tagRelationshipsPersisted ? 0 : (68 - tagRelationships.length)
         },
         duration: Date.now() - start
       };
@@ -1339,18 +1324,12 @@ export function initializeCoreBusinessTests() {
         : dbHelper;
       const db = await helper.openDB();
 
-      // Get tag relationships to find min_attempts_required
-      const tagRelTx = db.transaction(['tag_relationships'], 'readonly');
-      const tagRelStore = tagRelTx.objectStore('tag_relationships');
-      const arrayTagRel = await new Promise((resolve, reject) => {
-        const req = tagRelStore.get('array');
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-
-      const minAttemptsRequired = arrayTagRel?.min_attempts_required || 6;
-      const masteryThreshold = arrayTagRel?.mastery_threshold || 0.75;
-      const minUniqueRequired = Math.ceil(minAttemptsRequired * 0.7);
+      // Get mastery requirements for the "array" node from bundled
+      // node_mastery.json (not a DB read -- tag_taxonomy is gone)
+      const arrayRequirements = getMasteryRequirements('array');
+      const minAttemptsRequired = arrayRequirements.minAttemptsRequired || 6;
+      const masteryThreshold = arrayRequirements.masteryThreshold || 0.75;
+      const minUniqueRequired = arrayRequirements.minUniqueRequired || Math.ceil(minAttemptsRequired * 0.7);
       const arrayProblemIds = [1, 26, 27, 35, 53, 66, 80, 118, 119, 121, 152, 153, 169, 189, 217, 238, 268, 283, 287, 414];
 
       // Clear previous test attempts
@@ -2011,31 +1990,23 @@ export function initializeCoreBusinessTests() {
   async function testFocusTagProgression(_verbose) {
     const start = Date.now();
     try {
-      // Test focus tag tier progression using real production functions
-      // Already imported statically
-      // Already imported statically
-
-      // Get initial learning state
+      // Test focus tag mastery-closeness progression using real production
+      // functions. There's no tier gate anymore -- the DS×Technique cell
+      // model owns progression -- so this just verifies focus tags stay
+      // populated as mastery changes, not that a "tier" advances.
       const initialState = await TagService.getCurrentLearningState();
-      const initialTier = initialState.currentTier;
       const initialFocusTags = initialState.focusTags || [];
 
       if (_verbose) {
-        console.log('Initial learning state:', {
-          tier: initialTier,
-          focusTags: initialFocusTags
-        });
+        console.log('Initial learning state:', { focusTags: initialFocusTags });
       }
 
-      // Get all tags in current tier
-      const tagRelationships = await getAllFromStore('tag_relationships');
-      const coreTags = tagRelationships
-        .filter(t => t.classification === 'Core Concept')
-        .map(t => t.id);
+      // Get Core Concept nodes from bundled node_mastery.json
+      const coreTags = getAllNodeIds().filter((id) => getNodeConfig(id)?.classification === 'Core Concept');
 
-      const hasValidInitialState = initialTier && initialFocusTags.length > 0;
+      const hasValidInitialState = initialFocusTags.length > 0;
 
-      // Master first 3 tags in current tier
+      // Master first 3 core nodes
       for (let i = 0; i < Math.min(3, coreTags.length); i++) {
         await upsertTagMastery({
           tag: coreTags[i],
@@ -2051,15 +2022,10 @@ export function initializeCoreBusinessTests() {
 
       // Get updated learning state
       const updatedState = await TagService.getCurrentLearningState();
-      const stillInSameTier = updatedState.currentTier === initialTier;
       const hasFocusTags = updatedState.focusTags && updatedState.focusTags.length > 0;
 
       if (_verbose) {
-        console.log('After mastering 3 tags:', {
-          tier: updatedState.currentTier,
-          focusTags: updatedState.focusTags,
-          stillSameTier: stillInSameTier
-        });
+        console.log('After mastering 3 nodes:', { focusTags: updatedState.focusTags });
       }
 
       // Verify focus tags are being tracked
@@ -2073,9 +2039,7 @@ export function initializeCoreBusinessTests() {
         details: `Progression: initial=${hasValidInitialState ? '✅' : '❌'} focus=${hasFocusTags ? '✅' : '❌'} valid=${focusTagsValid ? '✅' : '❌'}`,
         analysis: {
           hasValidInitialState,
-          initialTier,
           initialFocusCount: initialFocusTags.length,
-          updatedTier: updatedState.currentTier,
           updatedFocusCount: updatedState.focusTags?.length || 0,
           hasFocusTags,
           focusTagsValid,
@@ -2164,7 +2128,6 @@ export function initializeCoreBusinessTests() {
         // Seed data
         await insertStandardProblems(db);
         await insertStrategyData(db);
-        await buildTagRelationships();
 
         // Initialize session state
         const stateTx = db.transaction(['session_state'], 'readwrite');

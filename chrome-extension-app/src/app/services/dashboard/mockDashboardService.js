@@ -159,18 +159,8 @@ function createMasteryObject(mockData) {
   ];
 
   return {
-    currentTier: mockData.learningState.currentTier || "Core Concept",
     masteredTags: mockData.learningState.masteredTags || ["array", "hash-table"],
-    allTagsInCurrentTier: mockData.learningState.allTagsInCurrentTier || [
-      "array", "hash-table", "string", "two-pointers", 
-      "binary-search", "sliding-window", "dynamic-programming",
-      "greedy", "stack", "queue", "heap", "tree", "graph"
-    ],
     focusTags: mockData.learningState.focusTags || ["array", "string", "two-pointers"],
-    tagsinTier: mockData.learningState.tagsinTier || [
-      "array", "hash-table", "string", "two-pointers", 
-      "binary-search", "sliding-window"
-    ],
     unmasteredTags: mockData.learningState.unmasteredTags || [
       "string", "two-pointers", "binary-search", "sliding-window", 
       "dynamic-programming", "greedy", "stack", "queue", "heap", "tree", "graph"

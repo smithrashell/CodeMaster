@@ -154,15 +154,6 @@ orchestration layer that combines both.
 - `weakenNodeRelationshipsForSkip(problemId)` / `weakenNodeRelationshipsForNotRelevant(problemId)` - Skip penalties
 - `hasAttemptedChainNodes(problemId)` - Whether the learner has touched any node in a problem's real chain
 
-### 🏗️ **tag_relationships.js**
-
-**Purpose**: Algorithm tag classification and connections
-
-- `getTagRelationships(tag?)` - Retrieves tag relationship data
-- `updateTagRelationships(relationships)` - Updates tag connection strengths
-- `getTagsByClassification(classification)` - Gets tags by tier (Core, Fundamental, Advanced)
-- `calculateTagSimilarity(tag1, tag2)` - Computes tag relationship strength
-
 ### ⚙️ **limit.js**
 
 **Purpose**: Time and attempt limit management
@@ -217,7 +208,7 @@ request.onupgradeneeded = (event) => {
 ```
 Sessions ↔ Attempts: sessions.id = attempts.sessionId
 Problems ↔ Attempts: problems.leetCodeID = attempts.problemId
-Tags ↔ Mastery: tag_relationships.id = tag_mastery.tag
+Nodes ↔ Mastery: masteryNodes.js node id = tag_mastery.tag
 Sessions ↔ Analytics: sessions.id = session_analytics.sessionId
 ```
 

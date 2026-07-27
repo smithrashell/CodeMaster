@@ -64,7 +64,6 @@ function setupUserProgressMocks() {
   ]);
 
   TagService.getCurrentLearningState.mockResolvedValue({
-    currentTier: "Core Concepts",
     masteredTags: ["array"],
     unmasteredTags: ["hash-table"],
     masteryData: [

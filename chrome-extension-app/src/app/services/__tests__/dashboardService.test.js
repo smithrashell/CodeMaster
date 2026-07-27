@@ -14,7 +14,7 @@ jest.mock("../../../shared/db/stores/attempts");
 jest.mock("../../../shared/db/stores/sessions");
 jest.mock("../../../shared/db/stores/standard_problems");
 jest.mock("../../../shared/db/stores/sessionAnalytics");
-jest.mock("../../../shared/db/stores/tag_relationships");
+jest.mock("../../../shared/constants/masteryNodes.js");
 jest.mock("../../../shared/db/stores/tag_mastery");
 jest.mock("../../../shared/db/stores/hint_interactions");
 jest.mock("../../../shared/services/attempts/tagServices");
@@ -28,7 +28,7 @@ import { fetchAllProblems } from "../../../shared/db/stores/problems";
 import { getAllAttempts } from "../../../shared/db/stores/attempts";
 import { getAllSessions } from "../../../shared/db/stores/sessions";
 import { getAllStandardProblems } from "../../../shared/db/stores/standard_problems";
-import { getTagRelationships, getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships";
+import { getAllNodeIds } from "../../../shared/constants/masteryNodes.js";
 import { getInteractionsBySession } from "../../../shared/db/stores/hint_interactions";
 import { TagService } from "../../../shared/services/attempts/tagServices";
 import { ProblemService } from "../../../shared/services/problem/problemService";
@@ -73,9 +73,7 @@ function createMockData() {
       { id: "2", difficulty: "Medium", tags: ["Linked List", "Math"] }
     ],
     mockLearningState: {
-      currentTier: "Core Concept",
       masteredTags: ["Array"],
-      allTagsInCurrentTier: ["Array", "String"],
       unmasteredTags: ["Hash Table"]
     }
   };
@@ -90,7 +88,7 @@ function setupDashboardMocks(mockData) {
   TagService.getCurrentLearningState.mockResolvedValue(mockData.mockLearningState);
   ProblemService.countProblemsByBoxLevel.mockResolvedValue({});
   getInteractionsBySession.mockResolvedValue([]);
-  getAllTagRelationshipEntries.mockResolvedValue([]);
+  getAllNodeIds.mockReturnValue([]);
 }
 
 describe("getDashboardStatistics", () => {
@@ -182,17 +180,12 @@ describe("generateMasteryData", () => {
   });
   beforeEach(() => {
     StorageService.getSettings.mockResolvedValue({ focusAreas: ["Array"] });
-    getTagRelationships.mockResolvedValue({
-      "Array": { tag: "Array" },
-      "String": { tag: "String" },
-      "Hash Table": { tag: "Hash Table" }
-    });
+    getAllNodeIds.mockReturnValue(["Array", "String", "Hash Table"]);
   });
 
   it("should generate mastery data with focus areas", async () => {
       const result = await generateMasteryData(mockData.mockLearningState);
 
-      expect(result.currentTier).toBe("Core Concept");
       expect(result.masteredTags).toEqual(["Array"]);
       expect(result.focusTags).toBeDefined();
       expect(result.learningState).toBeDefined();
@@ -201,7 +194,6 @@ describe("generateMasteryData", () => {
   it("should handle missing learning state", async () => {
       const result = await generateMasteryData(null);
 
-      expect(result.currentTier).toBe("Core Concept");
       expect(result.masteredTags).toEqual([]);
   });
 });

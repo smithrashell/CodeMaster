@@ -61,7 +61,6 @@ export async function seedProductionLikeData(testDb) {
   const results = {
     standardProblems: false,
     strategyData: false,
-    tagRelationships: false,
     userSetup: false
   };
 
@@ -71,12 +70,11 @@ export async function seedProductionLikeData(testDb) {
 
     // Seed basic data
     await seedStrategyData(testDb, results);
-    await seedTagRelationships(testDb, results);
     await setupUserData(testDb, results);
 
     const successCount = Object.values(results).filter(Boolean).length;
     if (testDb.enableLogging) {
-      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/4 components seeded`);
+      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/3 components seeded`);
     }
 
     return results;
@@ -137,29 +135,6 @@ async function seedStrategyData(testDb, results) {
   } catch (error) {
     if (testDb.enableLogging) {
       console.warn('⚠️ TEST DB: Basic strategy data seeding failed:', error.message);
-    }
-  }
-}
-
-/**
- * Seed basic tag relationships
- */
-async function seedTagRelationships(testDb, results) {
-  try {
-    await testDb.put('tag_relationships', {
-      id: 'array-fundamentals',
-      related_tags: [
-        { tag: 'hash-table', strength: 0.8 },
-        { tag: 'two-pointer', strength: 0.7 }
-      ]
-    });
-    results.tagRelationships = true;
-    if (testDb.enableLogging) {
-      console.log('✅ TEST DB: Basic tag relationships built');
-    }
-  } catch (error) {
-    if (testDb.enableLogging) {
-      console.warn('⚠️ TEST DB: Basic tag relationships failed:', error.message);
     }
   }
 }

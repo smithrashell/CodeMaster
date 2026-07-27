@@ -7,7 +7,6 @@ import {
   createSessionsStore,
   createStandardProblemsStore,
   createBackupStorageStore,
-  createTagRelationshipsStore,
   createTagMasteryStore,
   createSettingsStore,
   createSessionAnalyticsStore,
@@ -84,6 +83,32 @@ function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion
   if (oldVersion < 52 && newVersion >= 52 && db.objectStoreNames.contains("problem_relationships")) {
     db.deleteObjectStore("problem_relationships");
     console.log("🗑️ Migration v52: Deleted problem_relationships store (replaced by node_relationships)");
+  }
+
+  // Migration to version 53: tag_relationships renamed to tag_taxonomy to
+  // match the current DS×Technique system's naming -- same keyPath/index
+  // shape, so this is a rename via drop-and-recreate (IndexedDB has no
+  // native rename), not a schema redesign. createTagTaxonomyStore (called
+  // below in executeStoreCreationOperations) creates the new store fresh;
+  // onboardingService.js's isMissingStandardData check treats the empty
+  // store as needing a seed, which also fixes the separate staleness bug
+  // where tag_relationships only ever checked "is the store non-empty",
+  // never whether its records were current.
+  if (oldVersion < 53 && newVersion >= 53 && db.objectStoreNames.contains("tag_relationships")) {
+    db.deleteObjectStore("tag_relationships");
+    console.log("🗑️ Migration v53: Deleted tag_relationships store (renamed to tag_taxonomy)");
+  }
+
+  // Migration to version 54: tag_taxonomy is fully dead. Its classification/
+  // mastery-threshold fields are already duplicated per-node in bundled
+  // node_mastery.json (masteryNodes.js), and its related_tags co-occurrence
+  // graph was replaced by node_relationships (the ground-truth chain graph,
+  // v52). Tier progression itself was retired in favor of the DS×Technique
+  // cell model's mastery-closeness ranking (tagServices.js/
+  // tagServicesHelpers.js), so nothing reads this store anymore. Drop it.
+  if (oldVersion < 54 && newVersion >= 54 && db.objectStoreNames.contains("tag_taxonomy")) {
+    db.deleteObjectStore("tag_taxonomy");
+    console.log("🗑️ Migration v54: Deleted dead tag_taxonomy store");
   }
 
   // Migration to version 45: Fix attempts store autoIncrement issue
@@ -214,7 +239,6 @@ function createCoreDataStores(db, transaction) {
   createProblemsStore(db);
   createSessionsStore(db, transaction);
   createStandardProblemsStore(db, transaction);
-  createTagRelationshipsStore(db, transaction);
   createTagMasteryStore(db);
   createExcludedProblemsStore(db);
   createCellProgressStore(db);

@@ -12,6 +12,7 @@ import { TagService } from '../attempts/tagServices.js';
 import { StorageService } from '../storage/storageService.js';
 import { detectApplicableEscapeHatches} from '../../utils/session/escapeHatchUtils.js';
 import { getAllFromStore } from '../../db/core/common.js';
+import { getAllNodeIds } from '../../constants/masteryNodes.js';
 
 /**
  * Configuration constants for focus coordination
@@ -54,7 +55,7 @@ export const FocusCoordinationService = {
       const escapeHatches = await detectApplicableEscapeHatches(
         inputs.sessionState,
         inputs.masteryData,
-        inputs.tierTags
+        inputs.availableTags
       );
 
       // STEP 3: Check tag graduation (weighted integration - no direct modification)
@@ -64,7 +65,7 @@ export const FocusCoordinationService = {
         inputs.userPreferences = this.applyWeightedGraduation(
           inputs.userPreferences,
           graduationStatus,
-          inputs.tierTags
+          inputs.availableTags
         );
       }
 
@@ -79,8 +80,7 @@ export const FocusCoordinationService = {
       const finalDecision = this.applyUserInfluence(
         algorithmDecision,
         inputs.userPreferences,
-        inputs.tierTags,
-        inputs.selectedTier  // Pass selected tier to bypass filtering
+        inputs.availableTags
       );
 
       // STEP 6: Return comprehensive decision with transparency
@@ -101,7 +101,7 @@ export const FocusCoordinationService = {
         graduation: graduationStatus,
 
         // Available tags for UI
-        availableTags: inputs.tierTags || []
+        availableTags: inputs.availableTags || []
       };
     } catch (error) {
       console.error('Focus Coordination Service error:', error);
@@ -132,37 +132,33 @@ export const FocusCoordinationService = {
       StorageService.getSettings()
     ]);
 
-    // If user has explicitly selected a tier, use ALL tags instead of just current tier
-    // This allows advanced users to practice from any tier
     const userPreferences = userPrefsData.focusAreas;
-    const selectedTier = userPrefsData.selectedTier;
+    const availableTags = getAllNodeIds();
 
     console.log('🔍 FocusCoordinationService.gatherSystemInputs:', {
       sessionStatePerformance: sessionState?.last_performance,
       systemRecommendationFocusTags: systemRecommendation.focusTags,
-      allTagsInCurrentTier: systemRecommendation.allTagsInCurrentTier?.length
+      availableTagsCount: availableTags.length
     });
 
     return {
       systemRecommendation,
       userPreferences,
-      selectedTier,
       sessionState: sessionState || { num_sessions_completed: 0 },
       settings,
       masteryData: systemRecommendation.masteryData || [],
-      tierTags: systemRecommendation.allTagsInCurrentTier || []
+      availableTags
     };
   },
 
   /**
    * Gets user preferences from settings
-   * @returns {Object} User focus area preferences with tier info
+   * @returns {Object} User focus area preferences
    */
   async getUserPreferences() {
     const settings = await StorageService.getSettings();
     return {
-      focusAreas: settings.focusAreas || [],
-      selectedTier: settings.focusAreasTier || null
+      focusAreas: settings.focusAreas || []
     };
   },
 
@@ -320,20 +316,15 @@ export const FocusCoordinationService = {
    * User can reorder tags but cannot override count or onboarding rules
    * @param {Object} algorithmDecision - Base algorithm decision
    * @param {Array} userPreferences - User focus area preferences
-   * @param {Array} availableTags - All available tags in current tier
-   * @param {string|null} selectedTier - User's explicitly selected tier (bypasses filtering)
+   * @param {Array} availableTags - All available node ids
    * @returns {Object} Final decision with user influence
    */
-  applyUserInfluence(algorithmDecision, userPreferences, availableTags, selectedTier = null) {
+  applyUserInfluence(algorithmDecision, userPreferences, availableTags) {
     if (!userPreferences?.length) {
       return algorithmDecision; // Pure algorithm decision
     }
 
-    // If user explicitly selected a tier, use their tags AS-IS without filtering
-    // This allows advanced users to practice from any tier they choose
-    const validUserTags = selectedTier
-      ? userPreferences
-      : userPreferences.filter(tag => availableTags.includes(tag));
+    const validUserTags = userPreferences.filter(tag => availableTags.includes(tag));
 
     if (!validUserTags.length) {
       return algorithmDecision; // No valid user preferences
@@ -350,7 +341,7 @@ export const FocusCoordinationService = {
     return {
       ...algorithmDecision,
       tags: reorderedTags,
-      reasoning: `${algorithmDecision.reasoning} + User preference ordering applied${selectedTier ? ` (${selectedTier} tier)` : ''}`
+      reasoning: `${algorithmDecision.reasoning} + User preference ordering applied`
     };
   },
 
@@ -359,7 +350,7 @@ export const FocusCoordinationService = {
    * Uses same pattern as problem selection: blend user + system recommendations
    * @param {Array} userPreferences - Current user focus areas
    * @param {Object} graduationStatus - Graduation analysis results
-   * @param {Array} availableTags - All available tags in current tier
+   * @param {Array} availableTags - All available node ids
    * @returns {Array} Updated focus areas for this session only
    */
   applyWeightedGraduation(userPreferences, graduationStatus, availableTags) {

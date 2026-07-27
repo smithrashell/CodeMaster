@@ -86,7 +86,6 @@ export function Progress() {
 
       {/* Learning State Details */}
       <LearningStateDetails
-        currentTier={progressData.currentTier}
         learningStatus={progressData.learningStatus}
         timerBehavior={progressData.timerBehavior}
         progressTrend={progressData.progressTrend}

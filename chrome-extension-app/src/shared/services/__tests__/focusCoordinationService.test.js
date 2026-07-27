@@ -29,8 +29,7 @@ describe('FocusCoordinationService - Session State Synchronization', () => {
     // Mock default TagService response
     TagService.getCurrentTier.mockResolvedValue({
       focusTags: ['array', 'hash-table', 'stack'],
-      masteryData: [],
-      allTagsInCurrentTier: ['array', 'hash-table', 'stack', 'queue', 'linked-list']
+      masteryData: []
     });
 
     TagService.checkFocusAreasGraduation.mockResolvedValue({

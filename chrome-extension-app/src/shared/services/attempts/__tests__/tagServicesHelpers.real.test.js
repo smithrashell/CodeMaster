@@ -23,7 +23,7 @@ jest.mock('../../../utils/leitner/Utils.js', () => ({
 import {
   calculateLearningVelocity,
   calculateTagWeight,
-  calculateRelationshipScore,
+  calculateMasteryCloseness,
   getOptimalLearningScore,
   applyTimeBasedEscapeHatch,
   processAndEnrichTags,
@@ -106,37 +106,31 @@ describe('tagServicesHelpers', () => {
   });
 
   // -------------------------------------------------------------------
-  // calculateRelationshipScore
+  // calculateMasteryCloseness
   // -------------------------------------------------------------------
-  describe('calculateRelationshipScore', () => {
-    it('returns 0 for non-array masteryData', () => {
-      expect(calculateRelationshipScore('tag', null, {})).toBe(0);
+  describe('calculateMasteryCloseness', () => {
+    it('returns 0 for a node id not registered in node_mastery.json', () => {
+      expect(calculateMasteryCloseness('not-a-real-node', null)).toBe(0);
     });
 
-    it('returns 0 when no relationships exist', () => {
-      expect(calculateRelationshipScore('array', [], {})).toBe(0);
-    });
-
-    it('calculates weighted relationship score', () => {
-      const mastery = [
-        { tag: 'linked-list', total_attempts: 8, successful_attempts: 6 },
-      ];
-      const rels = { array: { 'linked-list': 0.8 } };
-      const score = calculateRelationshipScore('array', mastery, rels);
-      expect(score).toBeGreaterThan(0);
-    });
-
-    it('skips tags with zero attempts', () => {
-      const mastery = [{ tag: 'stack', total_attempts: 0, successful_attempts: 0 }];
-      const rels = { array: { stack: 0.5 } };
-      expect(calculateRelationshipScore('array', mastery, rels)).toBe(0);
-    });
-
-    it('skips invalid tag objects', () => {
-      const mastery = [null, undefined, { tag: 'x', total_attempts: 5, successful_attempts: 3 }];
-      const rels = { t: { x: 0.5 } };
-      const score = calculateRelationshipScore('t', mastery, rels);
+    it('returns a 0-1 closeness score for a real node with no attempts', () => {
+      const score = calculateMasteryCloseness('array', null);
       expect(score).toBeGreaterThanOrEqual(0);
+      expect(score).toBeLessThanOrEqual(1);
+    });
+
+    it('returns a higher closeness score the more attempts/progress recorded', () => {
+      const barelyStarted = calculateMasteryCloseness('array', {
+        total_attempts: 1,
+        successful_attempts: 1,
+        attempted_problem_ids: ['p1'],
+      });
+      const wellProgressed = calculateMasteryCloseness('array', {
+        total_attempts: 15,
+        successful_attempts: 13,
+        attempted_problem_ids: Array.from({ length: 15 }, (_, i) => `p${i}`),
+      });
+      expect(wellProgressed).toBeGreaterThan(barelyStarted);
     });
   });
 
@@ -210,21 +204,19 @@ describe('tagServicesHelpers', () => {
   // processAndEnrichTags
   // -------------------------------------------------------------------
   describe('processAndEnrichTags', () => {
-    it('filters to tier tags with attempts and enriches them', () => {
+    it('filters to available tags with attempts and enriches them', () => {
       const masteryData = [
         { tag: 'array', total_attempts: 5, successful_attempts: 3 },
         { tag: 'graph', total_attempts: 0, successful_attempts: 0 },
         { tag: 'tree', total_attempts: 3, successful_attempts: 2 },
       ];
-      const tierTags = ['array', 'tree', 'graph'];
-      const tagRels = {};
-      const thresholds = {};
-      const tagRelsData = [];
+      const availableTags = ['array', 'tree', 'graph'];
 
-      const result = processAndEnrichTags(masteryData, tierTags, tagRels, thresholds, tagRelsData);
+      const result = processAndEnrichTags(masteryData, availableTags);
       expect(result).toHaveLength(2); // graph filtered (0 attempts)
       expect(result[0].successRate).toBeDefined();
       expect(result[0].learningVelocity).toBeDefined();
+      expect(result[0].closeness).toBeDefined();
     });
   });
 
@@ -232,10 +224,10 @@ describe('tagServicesHelpers', () => {
   // sortAndSelectFocusTags
   // -------------------------------------------------------------------
   describe('sortAndSelectFocusTags', () => {
-    it('sorts by relationship score, maturity, optimal learning', () => {
+    it('sorts by mastery closeness, maturity, optimal learning', () => {
       const tags = [
-        { tag: 'a', relationshipScore: 0.1, total_attempts: 3, successRate: 0.5, totalProblems: 10 },
-        { tag: 'b', relationshipScore: 0.9, total_attempts: 5, successRate: 0.6, totalProblems: 5 },
+        { tag: 'a', closeness: 0.1, total_attempts: 3, successRate: 0.5, totalProblems: 10 },
+        { tag: 'b', closeness: 0.9, total_attempts: 5, successRate: 0.6, totalProblems: 5 },
       ];
       const result = sortAndSelectFocusTags(tags, 2);
       expect(result[0]).toBe('b');
@@ -248,7 +240,7 @@ describe('tagServicesHelpers', () => {
 
     it('limits to requested count', () => {
       const tags = Array.from({ length: 10 }, (_, i) => ({
-        tag: `tag${i}`, relationshipScore: 0, total_attempts: 5, successRate: 0.5, totalProblems: 1,
+        tag: `tag${i}`, closeness: 0, total_attempts: 5, successRate: 0.5, totalProblems: 1,
       }));
       const result = sortAndSelectFocusTags(tags, 3);
       expect(result).toHaveLength(3);
@@ -281,12 +273,12 @@ describe('tagServicesHelpers', () => {
   describe('createSystemPool', () => {
     it('creates pool from candidates', async () => {
       const getCandidates = jest.fn().mockResolvedValue([
-        { tag: 'array', relationshipScore: 0.5, total_attempts: 5, successRate: 0.5, totalProblems: 10 },
-        { tag: 'dp', relationshipScore: 0.3, total_attempts: 3, successRate: 0.4, totalProblems: 5 },
+        { tag: 'array', closeness: 0.5, total_attempts: 5, successRate: 0.5, totalProblems: 10 },
+        { tag: 'dp', closeness: 0.3, total_attempts: 3, successRate: 0.4, totalProblems: 5 },
       ]);
       StorageService.getSettings.mockResolvedValue({});
 
-      const result = await createSystemPool([], ['array', 'dp'], 'intermediate', [], getCandidates);
+      const result = await createSystemPool([], ['array', 'dp'], [], getCandidates);
       expect(result).toContain('array');
       expect(StorageService.setSettings).toHaveBeenCalled();
     });
@@ -305,7 +297,7 @@ describe('tagServicesHelpers', () => {
       StorageService.getSettings.mockResolvedValue({});
       const getCandidates = jest.fn().mockResolvedValue([]);
 
-      const result = await maintainSystemPool(existing, masteryData, [], 'beginner', [], getCandidates);
+      const result = await maintainSystemPool(existing, masteryData, [], [], getCandidates);
       expect(result).toContain('array');
       expect(result).toContain('dp');
     });
@@ -317,11 +309,11 @@ describe('tagServicesHelpers', () => {
         { tag: 'dp', mastered: false },
       ];
       const getCandidates = jest.fn().mockResolvedValue([
-        { tag: 'tree', relationshipScore: 0, total_attempts: 3, successRate: 0.5, totalProblems: 5 },
+        { tag: 'tree', closeness: 0, total_attempts: 3, successRate: 0.5, totalProblems: 5 },
       ]);
       StorageService.getSettings.mockResolvedValue({});
 
-      const result = await maintainSystemPool(existing, masteryData, [], 'beginner', [], getCandidates);
+      const result = await maintainSystemPool(existing, masteryData, [], [], getCandidates);
       expect(result).not.toContain('array');
       expect(result).toContain('dp');
     });
@@ -334,20 +326,20 @@ describe('tagServicesHelpers', () => {
     it('creates new pool when none exists', async () => {
       StorageService.getSettings.mockResolvedValue({});
       const getCandidates = jest.fn().mockResolvedValue([
-        { tag: 'a', relationshipScore: 0, total_attempts: 5, successRate: 0.5, totalProblems: 1 },
+        { tag: 'a', closeness: 0, total_attempts: 5, successRate: 0.5, totalProblems: 1 },
       ]);
-      const result = await getStableSystemPool([], [], 'beginner', [], getCandidates);
+      const result = await getStableSystemPool([], [], [], getCandidates);
       expect(result.length).toBeGreaterThan(0);
     });
 
-    it('maintains existing pool when tier matches', async () => {
+    it('maintains existing pool when one is already stored', async () => {
       StorageService.getSettings.mockResolvedValue({
-        systemFocusPool: { tags: ['array'], tier: 'beginner', lastGenerated: '2024-01-01' },
+        systemFocusPool: { tags: ['array'], lastGenerated: '2024-01-01' },
       });
       const getCandidates = jest.fn().mockResolvedValue([]);
       const masteryData = [{ tag: 'array', mastered: false }];
 
-      const result = await getStableSystemPool(masteryData, [], 'beginner', [], getCandidates);
+      const result = await getStableSystemPool(masteryData, [], [], getCandidates);
       expect(result).toContain('array');
     });
   });
@@ -393,14 +385,27 @@ describe('tagServicesHelpers', () => {
   describe('checkFocusAreasGraduation', () => {
     it('returns needsUpdate false when no focus areas', async () => {
       StorageService.getSettings.mockResolvedValue({ focusAreas: [] });
-      const result = await checkFocusAreasGraduation(jest.fn(), jest.fn());
+      const result = await checkFocusAreasGraduation(jest.fn());
       expect(result.needsUpdate).toBe(false);
     });
 
     it('handles errors gracefully', async () => {
       StorageService.getSettings.mockRejectedValue(new Error('db error'));
-      const result = await checkFocusAreasGraduation(jest.fn(), jest.fn());
+      const result = await checkFocusAreasGraduation(jest.fn());
       expect(result.needsUpdate).toBe(false);
+    });
+
+    it('flags near-mastery focus areas using bundled node mastery thresholds', async () => {
+      StorageService.getSettings.mockResolvedValue({ focusAreas: ['array'] });
+      const getCurrentLearningState = jest.fn().mockResolvedValue({
+        masteredTags: [],
+        masteryData: [
+          { tag: 'array', total_attempts: 10, successful_attempts: 9 }, // 90% success
+        ],
+      });
+
+      const result = await checkFocusAreasGraduation(getCurrentLearningState);
+      expect(result.nearMasteryTags).toContain('array');
     });
   });
 });

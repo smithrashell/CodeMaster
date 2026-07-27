@@ -152,7 +152,7 @@ describe('seedExperiencedScenario', () => {
 // -- seedProductionLikeData --------------------------------------------------
 
 describe('seedProductionLikeData', () => {
-  it('seeds all 4 components and returns results object', async () => {
+  it('seeds all 3 components and returns results object', async () => {
     insertStandardProblems.mockResolvedValue();
 
     const testDb = createFakeTestDb();
@@ -162,7 +162,6 @@ describe('seedProductionLikeData', () => {
     expect(results).toBeDefined();
     expect(results.standardProblems).toBe(true);
     expect(results.strategyData).toBe(true);
-    expect(results.tagRelationships).toBe(true);
     expect(results.userSetup).toBe(true);
   });
 
@@ -190,17 +189,6 @@ describe('seedProductionLikeData', () => {
     const strategies = testDb.getStore('strategy_data');
     expect(strategies.length).toBeGreaterThanOrEqual(1);
     expect(strategies[0].id).toBe('array');
-  });
-
-  it('seeds tag_relationships store', async () => {
-    insertStandardProblems.mockResolvedValue();
-
-    const testDb = createFakeTestDb();
-
-    await seedProductionLikeData(testDb);
-
-    const tagRels = testDb.getStore('tag_relationships');
-    expect(tagRels.length).toBeGreaterThanOrEqual(1);
   });
 
   it('seeds tag_mastery and settings stores', async () => {
