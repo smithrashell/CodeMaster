@@ -306,6 +306,46 @@ describe('selectResumeCell', () => {
 
     expect(selectResumeCell(records, () => false, () => false)).toBe('array::backtracking');
   });
+
+  it('prefers a cell with higher overall mastery-closeness over a more recently touched one', () => {
+    const records = [
+      { cell: 'array::two pointers', primary_ds: 'array', primary_technique: 'two pointers', last_active_at: '2026-01-01T00:00:00.000Z' },
+      { cell: 'array::greedy', primary_ds: 'array', primary_technique: 'greedy', last_active_at: '2026-01-05T00:00:00.000Z' }, // more recent
+    ];
+    const getNodeCloseness = (nodeId) => ({ array: 0.5, 'two pointers': 0.9, greedy: 0.1 })[nodeId] ?? 0;
+
+    const resumeCell = selectResumeCell(records, () => false, () => false, getNodeCloseness);
+
+    // (0.5+0.9)/2 = 0.7 beats (0.5+0.1)/2 = 0.3, despite array::greedy being touched more recently
+    expect(resumeCell).toBe('array::two pointers');
+  });
+
+  it('deprioritizes a direct-use (::none) cell relative to a real two-node cell, even when it is bigger and more recent', () => {
+    // Mirrors the real array::none situation: a huge, frequently-touched
+    // direct-use bucket (no specific technique required) should not win
+    // resume over a smaller cell with genuine, specific progress.
+    const records = [
+      { cell: 'array::none', primary_ds: 'array', primary_technique: 'none', total_attempts: 170, last_active_at: '2026-01-05T00:00:00.000Z' },
+      { cell: 'array::dynamic programming', primary_ds: 'array', primary_technique: 'dynamic programming', total_attempts: 20, last_active_at: '2026-01-01T00:00:00.000Z' },
+    ];
+    // getNodeCloseness returns 0 for "none" (unregistered), same as the real buildCellDecisionHelpers behavior.
+    const getNodeCloseness = (nodeId) => ({ array: 0.8, 'dynamic programming': 0.6 })[nodeId] ?? 0;
+
+    const resumeCell = selectResumeCell(records, () => false, () => false, getNodeCloseness);
+
+    expect(resumeCell).toBe('array::dynamic programming');
+  });
+
+  it('breaks a closeness tie using total_attempts (real investment), not recency', () => {
+    const records = [
+      { cell: 'array::greedy', primary_ds: 'array', primary_technique: 'greedy', total_attempts: 5, last_active_at: '2026-01-01T00:00:00.000Z' },
+      { cell: 'array::math', primary_ds: 'array', primary_technique: 'math', total_attempts: 30, last_active_at: '2025-12-01T00:00:00.000Z' }, // less recent
+    ];
+
+    const resumeCell = selectResumeCell(records, () => false, () => false); // getNodeCloseness defaults to 0 for both -- a tie
+
+    expect(resumeCell).toBe('array::math'); // more total_attempts wins the tie, despite being less recent
+  });
 });
 
 describe('realignActiveCells', () => {

@@ -368,12 +368,41 @@ export function resolveMoveDestination(candidates, activeCellId, override) {
 }
 
 /**
+ * A cell's own overall mastery-closeness: the average of its two nodes'
+ * closeness scores (getNodeCloseness). Direct-use cells (ds::none /
+ * none::technique) always have one axis unregistered -- getNodeCloseness
+ * returns 0 for "none" -- so this naturally pulls a direct-use cell's score
+ * down relative to a real two-node cell with comparable individual
+ * progress, with no need to special-case "none" here. Used by
+ * selectResumeCell to prefer resuming where there's genuine, specific
+ * progress over wherever happened to be touched most recently.
+ * @param {{primary_ds?:string, primary_technique?:string}} record
+ * @param {(nodeId:string) => number} getNodeCloseness
+ * @returns {number} 0-1
+ */
+function getCellCloseness(record, getNodeCloseness) {
+  return (getNodeCloseness(record.primary_ds) + getNodeCloseness(record.primary_technique)) / 2;
+}
+
+/**
  * Picks the best cell to resume at for a user who already has cell_progress
- * history, instead of blindly cold-starting at START_CELL. Prefers the most
- * recently active cell that doesn't need to move yet; if it does need to
- * move (exhausted or topped out), applies the same movement logic used in
- * steady state (rankAdjacentCells) to find where it should move to instead
- * of resuming somewhere stale.
+ * history, instead of blindly cold-starting at START_CELL. Ranks candidates
+ * by overall investment/closeness-to-mastery rather than pure recency (see
+ * "Resume ranking by investment" in docs/traversal-algorithm-spec.md §1):
+ * recency alone let large, low-signal direct-use buckets (e.g. array::none,
+ * the "no specific technique needed" catch-all -- 170 problems, 10x+ a
+ * typical cell) dominate resume purely because their sheer size guarantees
+ * frequent recent contact, even for a user with real depth elsewhere.
+ *
+ * Sort order: (1) cell closeness (getCellCloseness) descending -- direct-use
+ * cells are naturally deprioritized since their "none" axis always scores 0;
+ * (2) total_attempts descending (real investment breaks closeness ties,
+ * e.g. among several early-stage cells all scoring near 0); (3)
+ * last_active_at descending (final deterministic tiebreak, no longer the
+ * primary driver). Applies the same movement logic used in steady state
+ * (rankAdjacentCells) to find where to move if the top-ranked candidate
+ * needs to move (exhausted/topped out/overdwelled) instead of resuming
+ * somewhere stale.
  * @param {Object[]} cellProgressRecords - every cell_progress record (getAllCellProgress())
  * @param {(cellId:string) => boolean} shouldMove
  * @param {(cellId:string) => boolean} isCellMastered
@@ -383,11 +412,15 @@ export function resolveMoveDestination(candidates, activeCellId, override) {
 export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness = () => 0) {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
-  const sortedByRecency = [...cellProgressRecords].sort(
-    (a, b) => new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0)
-  );
+  const sortedByInvestment = [...cellProgressRecords].sort((a, b) => {
+    const closenessDiff = getCellCloseness(b, getNodeCloseness) - getCellCloseness(a, getNodeCloseness);
+    if (closenessDiff !== 0) return closenessDiff;
+    const attemptsDiff = (b.total_attempts ?? 0) - (a.total_attempts ?? 0);
+    if (attemptsDiff !== 0) return attemptsDiff;
+    return new Date(b.last_active_at || 0) - new Date(a.last_active_at || 0);
+  });
 
-  for (const record of sortedByRecency) {
+  for (const record of sortedByInvestment) {
     if (!shouldMove(record.cell)) return record.cell;
 
     const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness);
