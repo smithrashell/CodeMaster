@@ -19,6 +19,16 @@ jest.mock('../tag_mastery.js', () => ({
   getAllTagMastery: jest.fn(),
 }));
 
+// cellSelection.js reads node_relationships for personal friction. Without an
+// explicit mock, pickResumeCellFromHistory and advanceActiveCellsAfterAttempt
+// do a LIVE read against the shared fake-indexeddb that test/setup.js installs
+// process-wide -- turning what should be pure decision-logic tests into
+// order-dependent ones. The personal-friction tests below pass strengths
+// straight into buildCellDecisionHelpers, so they're unaffected by this.
+jest.mock('../node_relationships.js', () => ({
+  getAllNodeRelationshipStrengths: jest.fn().mockResolvedValue(new Map()),
+}));
+
 import { StorageService } from '../../../services/storage/storageService.js';
 import { getAllCellProgress, getCellProgress } from '../cell_progress.js';
 import { getAllTagMastery } from '../tag_mastery.js';
@@ -971,7 +981,17 @@ describe('advanceActiveCells', () => {
     const withEmptyOverrides = advanceActiveCells(activeCells, () => true, () => false, new Map(), { overrides: [] });
     const withoutOverrideParam = advanceActiveCells(activeCells, () => true, () => false, new Map());
 
-    expect(withEmptyOverrides).toEqual(withoutOverrideParam);
+    // activated_at is stamped from the wall clock INSIDE each call, so the two
+    // invocations disagree whenever they straddle a millisecond boundary --
+    // observed as roughly 1 full-suite run in 7 (".500Z" vs ".499Z"). The claim
+    // under test is that omitting the param behaves like passing an empty
+    // array; the timestamp is incidental to it. Compared separately rather
+    // than dropped, so the field keeps coverage.
+    const withoutStamp = (cells) => cells.map(({ activated_at: _stamp, ...rest }) => rest);
+
+    expect(withoutStamp(withEmptyOverrides)).toEqual(withoutStamp(withoutOverrideParam));
+    expect(Date.parse(withEmptyOverrides[0].activated_at)).not.toBeNaN();
+    expect(Date.parse(withoutOverrideParam[0].activated_at)).not.toBeNaN();
   });
 
   it('applies each active cell\'s own override independently when 2 cells are concurrently active', () => {
