@@ -5,7 +5,7 @@ import {
   getStructuralCandidates,
   getProblemsInCell,
 } from "../../constants/problemRelatedness.js";
-import { getProblemMetadata } from "../../constants/masteryNodes.js";
+import { getProblemMetadata, getProblemChain } from "../../constants/masteryNodes.js";
 import { getUserRecentAttempts, getAllNodeRelationshipStrengths } from "./node_relationships.js";
 import { buildCellDecisionHelpers, rankAdjacentCells } from "./cellSelection.js";
 import { getAllTagMastery, getTagMastery } from "./tag_mastery.js";
@@ -44,6 +44,69 @@ function personalizedBoost(nodeSetA, nodeSetB, strengthMap) {
   }
   if (count === 0) return 1;
   return Math.max(0.5, Math.min(2.0, total / count / 2.0));
+}
+
+const DIFFICULTY_ORDER = { Easy: 0, Medium: 1, Hard: 2 };
+
+/**
+ * Measures a candidate as a SCAFFOLD for the skipped problem rather than as a
+ * neighbour of it.
+ *
+ * The distinction matters because ranking on raw chain overlap selects for the
+ * opposite of what a prerequisite is. Skip 3Sum ([array, sorting, two
+ * pointers]) and maximum overlap returns Assign Cookies -- an identical chain,
+ * the same conceptual load, a synonym rather than a step down. A real scaffold
+ * *drops* a concept: Remove Duplicates from Sorted Array ([array, two
+ * pointers]) keeps the core technique and sheds the auxiliary one.
+ *
+ * `conceptsDropped` is then ranked ASCENDING, not descending -- the smallest
+ * real simplification wins. Dropping everything down to [array] is technically
+ * a subset but is no longer a prerequisite for 3Sum, just an array problem.
+ * @param {Object} candidate - a getStructuralCandidates record
+ * @param {{skippedNodeSet: Set<string>, skippedDiffNum: number, nodeStrengths: Map<string, number>}} context
+ */
+function measurePrerequisite(candidate, context) {
+  const candidateChain = getChainNodeSet({ id: candidate.id });
+  // A scaffold may shed concepts but must not shed the technique axis. On a
+  // 2-node chain like Trapping Rain Water ([array, two pointers]) the only
+  // proper subsets are single nodes, and [array] alone is not an easier
+  // two-pointer problem -- it is a different kind of problem. Rejecting those
+  // lets the ranking fall through to a same-chain, lower-difficulty candidate,
+  // which is the real scaffold when a chain is already minimal.
+  const candidateTechniques = getProblemChain({ id: candidate.id })?.techniques ?? [];
+  const keepsTechniqueAxis = !context.skippedHasTechnique || candidateTechniques.length > 0;
+  const isSubset =
+    candidateChain.size > 0 &&
+    candidateChain.size < context.skippedNodeSet.size &&
+    keepsTechniqueAxis &&
+    [...candidateChain].every((node) => context.skippedNodeSet.has(node));
+
+  return {
+    candidate,
+    isSubset,
+    conceptsDropped: isSubset ? context.skippedNodeSet.size - candidateChain.size : 0,
+    tiersEasier: context.skippedDiffNum - (DIFFICULTY_ORDER[candidate.difficulty] ?? 1),
+    overlap: candidate.overlap || 0,
+    boost: personalizedBoost(candidateChain, context.skippedNodeSet, context.nodeStrengths),
+  };
+}
+
+/**
+ * Ordering for prerequisite candidates, best first. Explicit tiers rather than
+ * a weighted sum: the old `overlap * boost + 0.2` collapsed a 1,591-candidate
+ * pool into a handful of identical scores, so the winner was decided by node
+ * index iteration order rather than by anything pedagogical.
+ */
+function comparePrerequisites(a, b) {
+  // A genuine simplification beats a same-load neighbour, always.
+  if (a.isSubset !== b.isSubset) return a.isSubset ? -1 : 1;
+  // Among scaffolds, the smallest step down -- stay as close as possible.
+  if (a.isSubset && a.conceptsDropped !== b.conceptsDropped) return a.conceptsDropped - b.conceptsDropped;
+  // Graded, not the old flat bonus: two tiers easier beats one.
+  if (a.tiersEasier !== b.tiersEasier) return b.tiersEasier - a.tiersEasier;
+  if (a.overlap !== b.overlap) return b.overlap - a.overlap;
+  if (a.boost !== b.boost) return b.boost - a.boost;
+  return Number(a.candidate.id) - Number(b.candidate.id); // deterministic
 }
 
 /**
@@ -128,11 +191,11 @@ export async function getRelatedProblems(problemId, { limit = 10, excludeIds = [
 }
 
 /**
- * Prerequisite suggestion for a skipped problem -- same-or-easier difficulty,
- * ranked by chain-node overlap with the skipped problem then this user's real
- * per-node performance, falling back through ranked adjacent cells when the
- * skipped problem's own chain nodes have no same-or-easier candidates. Keeps
- * the user-data enrichment step so the UI shows real status, not "NEW".
+ * Prerequisite suggestion for a skipped problem: same-or-easier difficulty,
+ * ranked as a SCAFFOLD (see measurePrerequisite/comparePrerequisites) rather
+ * than by raw chain overlap, falling back through ranked adjacent cells when
+ * the skipped problem's own chain nodes yield nothing. Keeps the user-data
+ * enrichment step so the UI shows real status, not "NEW".
  * @param {number|string} problemId - the skipped problem
  * @param {Array<number>} [excludeIds] - already in the session
  * @returns {Promise<Object|null>}
@@ -146,7 +209,7 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
     if (skippedNodeSet.size === 0) return null;
 
     const skippedMetadata = getProblemMetadata({ id: numericId });
-    const difficultyOrder = { Easy: 0, Medium: 1, Hard: 2 };
+    const difficultyOrder = DIFFICULTY_ORDER;
     const skippedDiffNum = difficultyOrder[skippedMetadata?.difficulty || "Medium"] ?? 1;
     // Excluded problems are filtered here as well as at session assembly:
     // this path builds its pool from the bundled structural graph rather than
@@ -166,15 +229,16 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
     if (pool.length === 0) return null;
 
     const nodeStrengths = await getAllNodeRelationshipStrengths();
-    const scored = pool.map((candidate) => {
-      const candDiffNum = difficultyOrder[candidate.difficulty] ?? 1;
-      const difficultyBonus = candDiffNum < skippedDiffNum ? 0.2 : 0;
-      const boost = personalizedBoost(getChainNodeSet({ id: candidate.id }), skippedNodeSet, nodeStrengths);
-      return { candidate, score: (candidate.overlap || 0) * boost + difficultyBonus };
-    });
-    scored.sort((a, b) => b.score - a.score);
+    const context = {
+      skippedNodeSet,
+      skippedDiffNum,
+      nodeStrengths,
+      skippedHasTechnique: (getProblemChain({ id: numericId })?.techniques?.length ?? 0) > 0,
+    };
+    const measured = pool.map((candidate) => measurePrerequisite(candidate, context));
+    measured.sort(comparePrerequisites);
 
-    const best = scored[0]?.candidate;
+    const best = measured[0]?.candidate;
     if (!best) return null;
 
     const fullProblem = await fetchProblemById(best.id);
