@@ -55,7 +55,7 @@ jest.mock('../../../shared/services/problem/problemNormalizer.js', () => ({
 }));
 
 jest.mock('../../../shared/db/stores/excludedProblems.js', () => ({
-  excludeProblem: jest.fn().mockResolvedValue(undefined),
+  excludeProblem: jest.fn().mockResolvedValue({ expires_at: null, skip_count: 1 }),
 }));
 
 // ---------------------------------------------------------------------------
@@ -83,6 +83,7 @@ import {
 } from '../../../shared/db/stores/node_relationships.js';
 import { findPrerequisiteProblem } from '../../../shared/db/stores/relatedProblemSelection.js';
 import { getLatestSessionByType, saveSessionToStorage } from '../../../shared/db/stores/sessions.js';
+import { excludeProblem } from '../../../shared/db/stores/excludedProblems.js';
 
 // ---------------------------------------------------------------------------
 // 3. Test helpers
@@ -379,6 +380,67 @@ describe('problemHandlers', () => {
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, graphUpdated: true, freeSkip: false })
       );
+    });
+
+    it('backs the problem off so it cannot reappear in the next session', async () => {
+      // The original complaint: a too_difficult skip left nothing persistent,
+      // and selection filters only on attempted/excluded, so the problem was
+      // eligible again on the very next draw.
+      hasAttemptedChainNodes.mockResolvedValue(false);
+      findPrerequisiteProblem.mockResolvedValue(null);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      excludeProblem.mockResolvedValue({ expires_at: '2026-09-09T00:00:00.000Z', skip_count: 1 });
+
+      const sendResponse = makeSendResponse();
+      handleSkipProblem(
+        { leetcodeId: 5, skipReason: 'too_difficult' },
+        noDeps,
+        sendResponse,
+        makeFinishRequest()
+      );
+      await flush();
+
+      expect(excludeProblem).toHaveBeenCalledWith(5, 'too_difficult', { backoff: true });
+      expect(sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ backoffUntil: '2026-09-09T00:00:00.000Z', skipCount: 1 })
+      );
+    });
+
+    it('reports a permanent exclusion once the backoff ladder runs out', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(false);
+      findPrerequisiteProblem.mockResolvedValue(null);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      excludeProblem.mockResolvedValue({ expires_at: null, skip_count: 3 });
+
+      const sendResponse = makeSendResponse();
+      handleSkipProblem(
+        { leetcodeId: 5, skipReason: 'too_difficult' },
+        noDeps,
+        sendResponse,
+        makeFinishRequest()
+      );
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ backoffUntil: null, skipCount: 3 })
+      );
+    });
+
+    it('does not back off a dont_understand skip -- that reason is not about difficulty', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(false);
+      findPrerequisiteProblem.mockResolvedValue(null);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      excludeProblem.mockClear();
+
+      handleSkipProblem(
+        { leetcodeId: 5, skipReason: 'dont_understand' },
+        noDeps,
+        makeSendResponse(),
+        makeFinishRequest()
+      );
+      await flush();
+
+      expect(excludeProblem).not.toHaveBeenCalled();
     });
 
     it('handles too_difficult - always removes even last problem', async () => {

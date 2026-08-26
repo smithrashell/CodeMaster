@@ -34,8 +34,8 @@ jest.mock('../../../constants/masteryNodes.js', () => ({
 // --- Imports ---
 
 import { dbHelper } from '../../index.js';
-import { excludeProblem, isExcluded, getExcludedIds, seedUnclassifiedExclusions } from '../excludedProblems.js';
-import { createTestDb, closeTestDb, readAll } from '../../../../../test/testDbHelper.js';
+import { excludeProblem, isExcluded, getExcludedIds, seedUnclassifiedExclusions, SKIP_BACKOFF_DAYS } from '../excludedProblems.js';
+import { createTestDb, closeTestDb, readAll, seedStore } from '../../../../../test/testDbHelper.js';
 
 // --- Test setup ---
 
@@ -63,6 +63,77 @@ describe('excludeProblem', () => {
     expect(all[0].leetcode_id).toBe(42);
     expect(all[0].reason).toBe('not_relevant');
     expect(typeof all[0].excluded_at).toBe('string');
+  });
+
+  it('is permanent by default', async () => {
+    await excludeProblem(42, 'not_relevant');
+
+    const [row] = await readAll(testDb.db, 'excluded_problems');
+    expect(row.expires_at).toBeNull();
+    expect(await isExcluded(42)).toBe(true);
+  });
+
+  it('writes an expiry when backoff is requested', async () => {
+    const before = Date.now();
+    const { expires_at, skip_count } = await excludeProblem(42, 'too_difficult', { backoff: true });
+
+    expect(skip_count).toBe(1);
+    const days = (new Date(expires_at).getTime() - before) / (24 * 60 * 60 * 1000);
+    expect(days).toBeCloseTo(SKIP_BACKOFF_DAYS[0], 1);
+    expect(await isExcluded(42)).toBe(true);
+  });
+
+  it('escalates the backoff on each repeat skip, then makes it permanent', async () => {
+    const first = await excludeProblem(42, 'too_difficult', { backoff: true });
+    const second = await excludeProblem(42, 'too_difficult', { backoff: true });
+    const third = await excludeProblem(42, 'too_difficult', { backoff: true });
+
+    expect([first.skip_count, second.skip_count, third.skip_count]).toEqual([1, 2, 3]);
+    expect(new Date(second.expires_at).getTime()).toBeGreaterThan(new Date(first.expires_at).getTime());
+    expect(third.expires_at).toBeNull(); // third strike -- stop offering it
+
+    // One row per problem, not three.
+    expect(await readAll(testDb.db, 'excluded_problems')).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// expiry
+// ---------------------------------------------------------------------------
+describe('expired backoffs', () => {
+  const expiredRow = (leetcodeId) => ({
+    leetcode_id: leetcodeId,
+    excluded_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    expires_at: new Date(Date.now() - 60 * 1000).toISOString(), // a minute ago
+    skip_count: 1,
+    reason: 'too_difficult',
+  });
+
+  it('stop counting as excluded', async () => {
+    await seedStore(testDb.db, 'excluded_problems', [expiredRow(42)]);
+
+    expect(await isExcluded(42)).toBe(false);
+    expect(await getExcludedIds()).not.toContain(42);
+  });
+
+  it('leave rows written before expires_at existed permanent', async () => {
+    // Rows from before this field shipped have no expires_at at all.
+    await seedStore(testDb.db, 'excluded_problems', [
+      { leetcode_id: 77, excluded_at: '2026-01-01T00:00:00.000Z', reason: 'not_relevant' },
+    ]);
+
+    expect(await isExcluded(77)).toBe(true);
+    expect([...(await getExcludedIds())]).toContain(77);
+  });
+
+  it('are re-armed with an escalated backoff when the problem is skipped again', async () => {
+    await seedStore(testDb.db, 'excluded_problems', [expiredRow(42)]);
+
+    const again = await excludeProblem(42, 'too_difficult', { backoff: true });
+
+    expect(again.skip_count).toBe(2); // remembers the expired one
+    expect(new Date(again.expires_at).getTime()).toBeGreaterThan(Date.now());
+    expect(await isExcluded(42)).toBe(true);
   });
 });
 

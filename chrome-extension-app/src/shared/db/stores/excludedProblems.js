@@ -3,29 +3,87 @@ import { getUnclassifiedProblemIds } from "../../constants/masteryNodes.js";
 
 const openDB = () => dbHelper.openDB();
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 /**
- * Permanently excludes a problem from future session selection.
- * @param {number} leetcodeId - The LeetCode problem ID (matches standard_problems.id)
- * @param {string} reason - Exclusion reason (e.g. 'not_relevant')
- * @returns {Promise<void>}
+ * Backoff ladder for repeat "too difficult" skips, in days. A third skip of
+ * the same problem makes the exclusion permanent -- if you have dodged it
+ * three times over two months, the system should stop offering it.
  */
-export async function excludeProblem(leetcodeId, reason) {
-  const db = await openDB();
+export const SKIP_BACKOFF_DAYS = [14, 45, null];
+
+/**
+ * True while an exclusion row is still in force. A row with no `expires_at`
+ * is permanent -- which is exactly how rows written before this field existed
+ * ('not_relevant' and 'unclassified') read, so no migration is needed.
+ * @param {Object} record
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+function isActiveExclusion(record, now = Date.now()) {
+  if (!record) return false;
+  if (!record.expires_at) return true;
+  return new Date(record.expires_at).getTime() > now;
+}
+
+function readExclusionRecord(store, leetcodeId) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction("excluded_problems", "readwrite");
-    const store = tx.objectStore("excluded_problems");
-    const request = store.put({
-      leetcode_id: Number(leetcodeId),
-      excluded_at: new Date().toISOString(),
-      reason
-    });
-    request.onsuccess = () => resolve();
+    const request = store.get(Number(leetcodeId));
+    request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error);
   });
 }
 
 /**
- * Returns true if the given problem has been permanently excluded.
+ * Excludes a problem from future session selection.
+ *
+ * Permanent by default. With `backoff: true` the exclusion expires instead,
+ * on an escalating ladder (SKIP_BACKOFF_DAYS) keyed off how many times this
+ * problem has been excluded before -- so "too difficult" backs a problem off
+ * for a fortnight rather than burying it forever, and only makes it permanent
+ * if you keep dodging it.
+ *
+ * `expires_at` is stored as an absolute timestamp rather than a duration, so
+ * retuning the ladder later never retroactively shifts rows already written.
+ * @param {number} leetcodeId - The LeetCode problem ID (matches standard_problems.id)
+ * @param {string} reason - Exclusion reason (e.g. 'not_relevant', 'too_difficult')
+ * @param {Object} [options]
+ * @param {boolean} [options.backoff] - expire the exclusion instead of making it permanent
+ * @returns {Promise<{expires_at: string|null, skip_count: number}>}
+ */
+export async function excludeProblem(leetcodeId, reason, { backoff = false } = {}) {
+  const db = await openDB();
+  const id = Number(leetcodeId);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("excluded_problems", "readwrite");
+    const store = tx.objectStore("excluded_problems");
+
+    readExclusionRecord(store, id)
+      .then((prior) => {
+        const skipCount = (prior?.skip_count ?? 0) + 1;
+        const days = backoff
+          ? SKIP_BACKOFF_DAYS[Math.min(skipCount - 1, SKIP_BACKOFF_DAYS.length - 1)]
+          : null;
+        const expiresAt = days === null ? null : new Date(Date.now() + days * MS_PER_DAY).toISOString();
+
+        const request = store.put({
+          leetcode_id: id,
+          excluded_at: new Date().toISOString(),
+          expires_at: expiresAt,
+          skip_count: skipCount,
+          reason
+        });
+        request.onsuccess = () => resolve({ expires_at: expiresAt, skip_count: skipCount });
+        request.onerror = () => reject(request.error);
+      })
+      .catch(reject);
+  });
+}
+
+/**
+ * Returns true if the given problem is currently excluded. An expired
+ * backoff reads as not excluded.
  * @param {number} leetcodeId
  * @returns {Promise<boolean>}
  */
@@ -35,7 +93,7 @@ export async function isExcluded(leetcodeId) {
     const tx = db.transaction("excluded_problems", "readonly");
     const store = tx.objectStore("excluded_problems");
     const request = store.get(Number(leetcodeId));
-    request.onsuccess = () => resolve(!!request.result);
+    request.onsuccess = () => resolve(isActiveExclusion(request.result));
     request.onerror = () => reject(request.error);
   });
 }
@@ -80,7 +138,12 @@ export async function getExcludedIds() {
     const store = tx.objectStore("excluded_problems");
     const request = store.getAll();
     request.onsuccess = () => {
-      const ids = new Set(request.result.map(r => r.leetcode_id));
+      const now = Date.now();
+      const ids = new Set(
+        (request.result || [])
+          .filter((r) => isActiveExclusion(r, now))
+          .map((r) => r.leetcode_id)
+      );
       resolve(ids);
     };
     request.onerror = () => reject(request.error);

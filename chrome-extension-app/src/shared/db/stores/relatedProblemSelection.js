@@ -12,6 +12,7 @@ import { getAllTagMastery, getTagMastery } from "./tag_mastery.js";
 import { getProblemsWithHighFailures } from "./problems.js";
 import { fetchProblemById } from "./standard_problems.js";
 import { getSessionPerformance } from "./sessions.js";
+import { getExcludedIds } from "./excludedProblems.js";
 
 const openDB = dbHelper.openDB;
 
@@ -147,7 +148,14 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
     const skippedMetadata = getProblemMetadata({ id: numericId });
     const difficultyOrder = { Easy: 0, Medium: 1, Hard: 2 };
     const skippedDiffNum = difficultyOrder[skippedMetadata?.difficulty || "Medium"] ?? 1;
-    const excludeSet = [...excludeIds.map(Number), numericId];
+    // Excluded problems are filtered here as well as at session assembly:
+    // this path builds its pool from the bundled structural graph rather than
+    // the session's available-problems pool, so without this a problem that
+    // is permanently excluded -- or merely backing off after its own
+    // "too difficult" skip -- could be handed straight back as somebody
+    // else's prerequisite.
+    const excludedIds = await getExcludedIds();
+    const excludeSet = [...excludeIds.map(Number), numericId, ...excludedIds];
 
     let pool = getStructuralCandidates({ id: numericId }, { excludeIds: excludeSet }).filter(
       (c) => (difficultyOrder[c.difficulty] ?? 1) <= skippedDiffNum

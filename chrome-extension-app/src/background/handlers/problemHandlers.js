@@ -136,14 +136,27 @@ async function findAndReplaceWithPrerequisite(leetcodeId, session, result) {
 // All skip reasons remove the problem — they differ only in graph effects and prerequisite search.
 async function applySkipReasonEffects(skipReason, leetcodeId, session, result, hasRelationships) {
   switch (skipReason) {
-    case 'too_difficult':
+    case 'too_difficult': {
       if (hasRelationships) {
         const weakenResult = await weakenNodeRelationshipsForSkip(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
         console.log(`📉 Graph updated: ${weakenResult.updated} node relationships weakened`);
       }
+      // Back the problem off rather than burying it. Without this the skip
+      // left nothing persistent at all -- selection filters on "attempted" and
+      // "excluded", a skipped problem is in neither, so it was eligible again
+      // on the very next draw.
+      const backoff = await excludeProblem(leetcodeId, 'too_difficult', { backoff: true });
+      result.backoffUntil = backoff.expires_at;
+      result.skipCount = backoff.skip_count;
+      console.log(
+        backoff.expires_at
+          ? `⏳ Backed off problem ${leetcodeId} until ${backoff.expires_at} (skip #${backoff.skip_count})`
+          : `🚫 Problem ${leetcodeId} excluded permanently after skip #${backoff.skip_count}`
+      );
       await findAndReplaceWithPrerequisite(leetcodeId, session, result);
       break;
+    }
 
     case 'dont_understand':
       await findAndReplaceWithPrerequisite(leetcodeId, session, result);
