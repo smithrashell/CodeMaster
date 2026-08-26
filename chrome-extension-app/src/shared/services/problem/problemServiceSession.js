@@ -16,7 +16,7 @@ import {
   getFailureTriggeredReviews
 } from "../../db/stores/relatedProblemSelection.js";
 import { filterProblemsByDifficultyCap, loadAvailableProblemsForSelection } from "../../db/stores/problemSelectionHelpers.js";
-import { selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from "../../db/stores/cellProblemSelection.js";
+import { selectReplacementProblemsForCells, rankDueReviews, splitCountAcrossCells } from "../../db/stores/cellProblemSelection.js";
 import { applySafetyGuardRails } from "../../utils/session/sessionBalancing.js";
 import { getRecentSessionAnalytics } from "../../db/stores/sessionAnalytics.js";
 import {
@@ -189,11 +189,11 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
   // Calculate review slots: ~30% of remaining session space for reviews
   const remainingSlots = sessionLength - sessionProblems.length;
   const reviewSlots = Math.ceil(remainingSlots * 0.3);
-  // Cell-affinity is a STABLE tiebreak only -- every problem here is already
-  // equally due for review, so this only decides which of the equally-due
-  // candidates fill the limited slots first. It never delays or skips a due
-  // review, so spaced-repetition timing is unaffected.
-  const rankedLearningReviews = await rankReviewsByActiveCellAffinity(learningReviewProblems);
+  // Orders the due set for slot assignment only -- urgency band first (a review
+  // a full box interval past due outranks one that came due today), cell
+  // affinity within a band, most-overdue-first as the final tiebreak. Never
+  // delays or skips a due review, so spaced-repetition timing is unaffected.
+  const rankedLearningReviews = await rankDueReviews(learningReviewProblems);
   const reviewProblemsToAdd = rankedLearningReviews.slice(0, Math.min(reviewSlots, rankedLearningReviews.length));
 
   // Exclude IDs already in session (from triggered reviews)
@@ -326,6 +326,57 @@ export async function addNewProblemsToSession(params) {
   logger.info(`Added ${normalizedNewProblems.length}/${newProblemsNeeded} new problems${!isOnboarding ? ' with optimal path scoring' : ''}`);
 }
 
+function stripSelectionInternals(problems) {
+  return problems.map(({ _sourceCell: _ignored, ...rest }) => rest);
+}
+
+/**
+ * Narrows an already-ranked candidate pool down to `needed`, preserving the
+ * per-cell allocation selectProblemsFromActiveCells made.
+ *
+ * The pool is over-fetched 3x (see addNewProblemsToSession), and each active
+ * cell contributed its splitCountAcrossCells share of that larger number. A
+ * flat slice of the globally-ranked list therefore lets one cell supply an
+ * entire session, silently discarding the primary/secondary split the
+ * traversal algorithm chose. Cells that can't fill their share hand the
+ * remainder back in rank order, so this never returns fewer problems than a
+ * flat slice would.
+ * @param {Array<Object>} rankedProblems - descending by pathScore
+ * @param {number} needed
+ * @returns {Array<Object>}
+ */
+function takeAcrossCells(rankedProblems, needed) {
+  const groups = new Map();
+  for (const problem of rankedProblems) {
+    const key = problem._sourceCell ?? "__untagged__";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(problem);
+  }
+  if (groups.size <= 1) return rankedProblems.slice(0, needed);
+
+  const keys = [...groups.keys()];
+  const shares = splitCountAcrossCells(needed, keys.length);
+  const taken = [];
+  const leftovers = [];
+
+  keys.forEach((key, i) => {
+    const group = groups.get(key);
+    const share = shares[i] ?? 0;
+    taken.push(...group.slice(0, share));
+    leftovers.push(...group.slice(share));
+  });
+
+  if (taken.length < needed) {
+    leftovers.sort((a, b) => (b.pathScore ?? 0) - (a.pathScore ?? 0));
+    taken.push(...leftovers.slice(0, needed - taken.length));
+  }
+
+  logger.info(
+    `Cell-aware selection: ${taken.length}/${needed} across ${keys.length} cells (${keys.join(", ")})`
+  );
+  return taken.slice(0, needed);
+}
+
 export async function selectNewProblems(candidateProblems, newProblemsNeeded, isOnboarding) {
   if (!candidateProblems || !Array.isArray(candidateProblems)) {
     logger.warn(`candidateProblems is ${candidateProblems === null ? 'null' : typeof candidateProblems}, returning empty array`);
@@ -348,16 +399,16 @@ export async function selectNewProblems(candidateProblems, newProblemsNeeded, is
       };
 
       const scoredProblems = await scoreNewProblemCandidates(candidateProblems, userState);
-      const selected = scoredProblems.slice(0, newProblemsNeeded);
+      const selected = takeAcrossCells(scoredProblems, newProblemsNeeded);
       logger.info(`Selected ${selected.length} optimal problems`);
-      return selected;
+      return stripSelectionInternals(selected);
     } catch (error) {
       logger.error("Error applying optimal path scoring, falling back to standard selection:", error);
-      return candidateProblems.slice(0, newProblemsNeeded);
+      return stripSelectionInternals(candidateProblems.slice(0, newProblemsNeeded));
     }
   } else {
     logger.info(`Using ${Math.min(candidateProblems.length, newProblemsNeeded)} problems (onboarding: ${isOnboarding})`);
-    return candidateProblems.slice(0, newProblemsNeeded);
+    return stripSelectionInternals(candidateProblems.slice(0, newProblemsNeeded));
   }
 }
 
@@ -404,9 +455,11 @@ export async function addPassiveMasteredReviews(sessionProblems, sessionLength, 
     );
 
     // These are pure session filler (already mastered, box 6-8) -- there's no
-    // retention risk either way, so cell-affinity ranking applies just as
-    // safely here as it does in the box 1-5 tier above.
-    const rankedMastered = await rankReviewsByActiveCellAffinity(availableMastered);
+    // retention risk either way, so the same ranking applies just as safely
+    // here as it does in the box 1-5 tier above. The urgency band still earns
+    // its keep: a mastered problem months past its 90/120-day interval is the
+    // one worth resurfacing first.
+    const rankedMastered = await rankDueReviews(availableMastered);
 
     // Only add what's needed to fill the session
     const slotsRemaining = sessionLength - sessionProblems.length;

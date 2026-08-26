@@ -40,8 +40,12 @@ jest.mock('../../db/stores/problemSelectionHelpers.js', () => ({
   loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] })
 }));
 jest.mock('../../db/stores/cellProblemSelection.js', () => ({
+  // requireActual so splitCountAcrossCells is the real one -- takeAcrossCells
+  // calls it, and a mock factory that omits it makes the call throw into
+  // selectNewProblems' catch, silently falling back to a flat slice.
+  ...jest.requireActual('../../db/stores/cellProblemSelection.js'),
   selectReplacementProblemsForCells: jest.fn().mockResolvedValue([]),
-  rankReviewsByActiveCellAffinity: jest.fn((problems) => Promise.resolve(problems))
+  rankDueReviews: jest.fn((problems) => Promise.resolve(problems))
 }));
 
 // Mock services
@@ -397,6 +401,76 @@ describe('selectNewProblems', () => {
     const result = await selectNewProblems(candidates, 5, false);
     expect(result).toHaveLength(1);
     expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
+  });
+
+  // The pool is over-fetched 3x across the active cells, so ranking runs on a
+  // list where one cell can hold every top slot. A flat slice would hand back
+  // a session drawn entirely from that cell, discarding splitCountAcrossCells'
+  // 60/40 primary/secondary allocation.
+  it('keeps the primary/secondary cell split when one cell sweeps the ranking', async () => {
+    // Over-fetched pool: 3 from graph::bfs, 2 from array::two pointers.
+    // Deliberately listed in a DIFFERENT order from the ranked output below,
+    // so a flat slice of the candidate list would return 2/2 and fail. Without
+    // this the test also passes when takeAcrossCells never runs at all.
+    const candidates = [
+      { id: 10, _sourceCell: 'array::two pointers' },
+      { id: 11, _sourceCell: 'array::two pointers' },
+      { id: 20, _sourceCell: 'graph::bfs' },
+      { id: 21, _sourceCell: 'graph::bfs' },
+      { id: 22, _sourceCell: 'graph::bfs' },
+    ];
+    getTagMastery.mockResolvedValue([]);
+    // Every graph::bfs problem outranks every array::two pointers problem.
+    scoreNewProblemCandidates.mockResolvedValue([
+      { id: 20, _sourceCell: 'graph::bfs', pathScore: 5 },
+      { id: 21, _sourceCell: 'graph::bfs', pathScore: 4 },
+      { id: 22, _sourceCell: 'graph::bfs', pathScore: 3 },
+      { id: 10, _sourceCell: 'array::two pointers', pathScore: 2 },
+      { id: 11, _sourceCell: 'array::two pointers', pathScore: 1 },
+    ]);
+
+    const result = await selectNewProblems(candidates, 4, false);
+
+    expect(result).toHaveLength(4);
+    // splitCountAcrossCells(4, 2) -> [3, 1]: graph::bfs is seen first so it
+    // takes the primary share, array::two pointers still gets its slot.
+    expect(result.filter((p) => p.id >= 20)).toHaveLength(3);
+    expect(result.filter((p) => p.id < 20)).toHaveLength(1);
+  });
+
+  it('backfills from other cells when one cell cannot fill its share', async () => {
+    // graph::bfs is nearly exhausted -- only one problem left for a 3-slot share.
+    // Ordered so the top-ranked candidate (20) sits last and a flat slice would
+    // drop it, which distinguishes real backfill from the error fallback.
+    const candidates = [
+      { id: 99, _sourceCell: 'array::two pointers' },
+      { id: 12, _sourceCell: 'array::two pointers' },
+      { id: 11, _sourceCell: 'array::two pointers' },
+      { id: 10, _sourceCell: 'array::two pointers' },
+      { id: 20, _sourceCell: 'graph::bfs' },
+    ];
+    getTagMastery.mockResolvedValue([]);
+    scoreNewProblemCandidates.mockResolvedValue([
+      { id: 20, _sourceCell: 'graph::bfs', pathScore: 5 },
+      { id: 10, _sourceCell: 'array::two pointers', pathScore: 4 },
+      { id: 11, _sourceCell: 'array::two pointers', pathScore: 3 },
+      { id: 12, _sourceCell: 'array::two pointers', pathScore: 2 },
+      { id: 99, _sourceCell: 'array::two pointers', pathScore: 1 },
+    ]);
+
+    const result = await selectNewProblems(candidates, 4, false);
+
+    // The unfillable share is handed back rather than returning a short session,
+    // and the surviving graph::bfs pick is kept rather than sliced off.
+    expect(result).toHaveLength(4);
+    expect(result.map((p) => p.id).sort((a, b) => a - b)).toEqual([10, 11, 12, 20]);
+  });
+
+  it('strips the internal _sourceCell tag from returned problems', async () => {
+    const candidates = [{ id: 1, _sourceCell: 'array::two pointers' }];
+    const result = await selectNewProblems(candidates, 1, true);
+    expect(result[0]).not.toHaveProperty('_sourceCell');
+    expect(result[0].id).toBe(1);
   });
 });
 
