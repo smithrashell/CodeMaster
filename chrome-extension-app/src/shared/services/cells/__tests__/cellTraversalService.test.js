@@ -139,7 +139,7 @@ describe('getCellTraversalState', () => {
     // so every gate is at/near its cap, driving its closeness score to ~1.
     getAllTagMastery.mockResolvedValue([
       {
-        tag: 'math',
+        tag: 'string',
         total_attempts: 999,
         successful_attempts: 999,
         attempted_problem_ids: Array.from({ length: 999 }, (_, i) => i),
@@ -151,7 +151,7 @@ describe('getCellTraversalState', () => {
     const state = await getCellTraversalState();
 
     expect(state.upNextCandidates[0].fromCell).toBe('array::counting');
-    expect(state.upNextCandidates[0].candidates[0].cell).toBe('array::math');
+    expect(state.upNextCandidates[0].candidates[0].cell).toBe('string::counting');
   });
 
   it('surfaces the current override only on the candidate list for its own fromCell', async () => {
@@ -254,11 +254,12 @@ describe('realignActiveCellPointer', () => {
     ]);
     getActiveCells.mockResolvedValue([{ cell: 'array::two pointers', role: 'primary', activated_at: 't0' }]);
     getAllCellProgress.mockResolvedValue([]); // array::two pointers has 0 real attempts of its own
-    // Score "math" as close to mastery -- array::counting's real top-pool
-    // neighbor would otherwise be array::dynamic programming.
+    // Score "string" as close to mastery. string::counting is a CO_DS edge,
+    // so it's already in the typed group; closeness then lifts it above
+    // hash table::counting, which otherwise leads that group on pool size.
     getAllTagMastery.mockResolvedValue([
       {
-        tag: 'math',
+        tag: 'string',
         total_attempts: 999,
         successful_attempts: 999,
         attempted_problem_ids: Array.from({ length: 999 }, (_, i) => i),
@@ -270,7 +271,7 @@ describe('realignActiveCellPointer', () => {
 
     const next = await realignActiveCellPointer();
 
-    expect(next).toEqual([{ cell: 'array::math', role: 'primary', activated_at: expect.any(String), attemptsAtActivation: 0 }]);
+    expect(next).toEqual([{ cell: 'string::counting', role: 'primary', activated_at: expect.any(String), attemptsAtActivation: 0 }]);
     expect(setActiveCells).toHaveBeenCalledWith(next);
   });
 

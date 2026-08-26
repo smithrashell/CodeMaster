@@ -3,6 +3,7 @@ import { getAdjacentCells, getCellStats, getCellProblemCounts } from "../../cons
 import { getNodeConfig } from "../../constants/masteryNodes.js";
 import { getAllCellProgress, getCellProgress, isCellLocallyMastered, calculateCellOverdwellCap } from "./cell_progress.js";
 import { getAllTagMastery, extractNodeMasteryInputs } from "./tag_mastery.js";
+import { getAllNodeRelationshipStrengths } from "./node_relationships.js";
 import { computeMasteryCloseness } from "./tagMasteryGateHelpers.js";
 
 /**
@@ -24,6 +25,39 @@ import { computeMasteryCloseness } from "./tagMasteryGateHelpers.js";
  */
 
 const ACTIVE_CELLS_KEY = "active_cells";
+
+// Personal-friction banding over node_relationships strengths, which run
+// 0.5-5.0 around a 2.0 neutral baseline (see node_relationships.js). Coarse
+// on purpose — see getEdgeAffinity.
+const NEUTRAL_EDGE_STRENGTH = 2.0;
+const EDGE_AFFINITY_STRONG = 2.5;
+const EDGE_AFFINITY_WEAK = 1.5;
+
+// Edge types that assert a real relationship. ENABLES (90% of the graph) only
+// means "shares an axis", and SPECIALIZES tested no better than ENABLES
+// against real solution chains — see rankAdjacentCells.
+const MEANINGFUL_EDGE_TYPES = new Set(["PREREQUISITE", "ALTERNATIVE", "CO_DS"]);
+
+// How far personal history may move a move's cost. Structural friction is 0
+// (stay), 2 (single-axis) or 4 (diagonal, never generated). ±0.5 keeps every
+// personalized single-axis move inside [1.5, 2.5] and every diagonal inside
+// [3.5, 4.5], so structural friction always dominates: a transition you love
+// can never make a two-axis jump cheaper than a one-axis one. ±1.0 would let
+// 4−1 collide with 2+1.
+const PERSONAL_FRICTION_WEIGHT = 0.5;
+
+/**
+ * The cost of a move: what the graph says it costs, adjusted by how this
+ * transition has actually gone for this learner. Friction was always the
+ * first thing consulted and has always been dead weight (every generated edge
+ * is friction 2) — this is what fills it.
+ * @param {number} structuralFriction - the edge's own friction
+ * @param {number} affinity - -1/0/+1 from getEdgeAffinity
+ * @returns {number}
+ */
+function effectiveFriction(structuralFriction, affinity) {
+  return structuralFriction - PERSONAL_FRICTION_WEIGHT * affinity;
+}
 
 // A user's optional, bounded "up next" pick — see resolveMoveDestination.
 // Lives as a sibling session_state record, same mechanism as active_cells.
@@ -97,9 +131,11 @@ async function pickResumeCellFromHistory() {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const masteryRecords = await getAllTagMastery();
-  const { shouldMove, isCellMastered, getNodeCloseness } = buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const nodeStrengths = await getAllNodeRelationshipStrengths();
+  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity } =
+    buildCellDecisionHelpers(cellProgressRecords, masteryRecords, nodeStrengths);
 
-  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness);
+  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity);
 }
 
 /**
@@ -114,7 +150,7 @@ async function pickResumeCellFromHistory() {
  * @param {Object[]} masteryRecords
  * @returns {{shouldMove:(cellId:string, attemptsAtActivation?:number)=>boolean, isCellMastered:(cellId:string)=>boolean, getNodeCloseness:(nodeId:string)=>number, cellProgressByCell:Map<string,Object>}}
  */
-export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
+export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords, nodeStrengths = new Map()) {
   const masteryByNode = new Map(masteryRecords.map((m) => [m.tag, m]));
   const cellProgressByCell = new Map(cellProgressRecords.map((r) => [r.cell, r]));
 
@@ -165,7 +201,33 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords) {
     return computeMasteryCloseness(inputs);
   };
 
-  return { shouldMove, isCellMastered, getNodeCloseness, cellProgressByCell };
+  // PERSONAL FRICTION. Structural friction only says a move is legal (every
+  // edge in the file is friction 2). This says whether THIS move has gone
+  // well for THIS learner: a single-axis move swaps exactly one node
+  // (candidateAxisMove), so the move maps onto exactly one node_relationships
+  // edge -- the one between the node being left and the node being picked up.
+  //
+  // Deliberately bucketed to -1/0/+1 rather than passed through raw. Raw
+  // strengths would let a 2.31-vs-2.29 difference outrank pool size, which is
+  // noise, not signal. And it is a TIEBREAK, never a filter: a weak edge is
+  // ranked last among equals, never removed, so a bad run can't wall off a
+  // region of the graph.
+  //
+  // An absent record scores neutral (0), so an empty node_relationships store
+  // leaves ranking byte-for-byte identical to before this existed.
+  const getEdgeAffinity = (currentCell, candidateCell) => {
+    const move = candidateAxisMove(getCellStats(currentCell), getCellStats(candidateCell));
+    if (!move) return 0;
+    const strength =
+      nodeStrengths.get(`${move.from}-${move.to}`) ??
+      nodeStrengths.get(`${move.to}-${move.from}`) ??
+      NEUTRAL_EDGE_STRENGTH;
+    if (strength >= EDGE_AFFINITY_STRONG) return 1;
+    if (strength < EDGE_AFFINITY_WEAK) return -1;
+    return 0;
+  };
+
+  return { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, cellProgressByCell };
 }
 
 /**
@@ -189,11 +251,12 @@ export async function advanceActiveCellsAfterAttempt() {
   const activeCells = await getActiveCells();
   const cellProgressRecords = await getAllCellProgress();
   const masteryRecords = await getAllTagMastery();
-  const { shouldMove, isCellMastered, getNodeCloseness, cellProgressByCell } =
-    buildCellDecisionHelpers(cellProgressRecords, masteryRecords);
+  const nodeStrengths = await getAllNodeRelationshipStrengths();
+  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, cellProgressByCell } =
+    buildCellDecisionHelpers(cellProgressRecords, masteryRecords, nodeStrengths);
   const overrides = await getNextCellOverrides();
 
-  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, { overrides, getNodeCloseness });
+  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, { overrides, getNodeCloseness, getEdgeAffinity });
 
   for (const override of overrides) {
     const matchingActive = activeCells.find((c) => c.cell === override.fromCell);
@@ -282,25 +345,50 @@ export async function clearNextCellOverride(fromCell) {
  * @returns {string|null}
  */
 function candidateNewNode(currentStats, candidateStats) {
+  return candidateAxisMove(currentStats, candidateStats)?.to ?? null;
+}
+
+/**
+ * The single node swap a move performs, as {from, to}. Every legal move is
+ * single-axis (friction 2 -- diagonal moves are never generated into
+ * pattern_stats.json at all, see spec §3), so exactly one of DS/technique
+ * changes and that one swap IS the move: leaving `from`, arriving at `to`.
+ * This is what makes a per-user friction term possible without any new
+ * storage -- a cell move reduces to exactly one node_relationships edge.
+ * @param {{primary_ds:string, primary_technique:string}|null} currentStats
+ * @param {{primary_ds:string, primary_technique:string}|null} candidateStats
+ * @returns {{from:string, to:string}|null}
+ */
+function candidateAxisMove(currentStats, candidateStats) {
   if (!currentStats || !candidateStats) return null;
-  if (candidateStats.primary_ds !== currentStats.primary_ds) return candidateStats.primary_ds;
-  if (candidateStats.primary_technique !== currentStats.primary_technique) return candidateStats.primary_technique;
+  if (candidateStats.primary_ds !== currentStats.primary_ds) {
+    return { from: currentStats.primary_ds, to: candidateStats.primary_ds };
+  }
+  if (candidateStats.primary_technique !== currentStats.primary_technique) {
+    return { from: currentStats.primary_technique, to: candidateStats.primary_technique };
+  }
   return null;
 }
 
 /**
- * Ranks a cell's friction-2 adjacent candidates for the next move: friction
- * ascending (all single-axis moves in this taxonomy are friction 2 — see
- * spec §3, diagonal/friction-4 moves are never required), then
- * mastery-closeness descending (prefer landing on a node that's already
- * close to its own full mastery bar over opening a brand-new one — see
- * "Mastery-closeness ranking" below), then preferring `via: "ALTERNATIVE"`
- * neighbors (same problem shape, genuinely different technique — stronger
- * breadth evidence than an arbitrary new-technique move,
- * docs/issues/large-cell-dwell-and-technique-alternatives.md Part 2a), then
- * totalProblems descending (biggest pool wins remaining ties), then
- * deprioritizing candidates whose DS and technique nodes are both already
- * mastered (no new signal left to gain there).
+ * Ranks a cell's adjacent candidates for the next move:
+ *
+ *   1. TYPED EDGES FIRST -- PREREQUISITE / ALTERNATIVE / CO_DS ahead of
+ *      ENABLES and SPECIALIZES. 90% of the 4,722 edges in pattern_stats.json
+ *      are ENABLES, which claim nothing beyond "shares an axis": every
+ *      array::* cell is adjacent to every other array::* cell, giving a
+ *      median neighbourhood of ~23. Sorting real relationships to the front
+ *      narrows that to a median of 2 before any other signal is consulted.
+ *      SPECIALIZES is deliberately NOT promoted -- measured against real
+ *      solution chains its DS pairs co-occur 56% of the time versus ENABLES'
+ *      50%, which is inside the noise. CO_DS measures 93%.
+ *   2. EFFECTIVE FRICTION ascending -- the graph's structural friction
+ *      adjusted by this learner's own history on the transition. See
+ *      effectiveFriction below.
+ *   3. Mastery-closeness descending -- see "Mastery-closeness ranking".
+ *   4. totalProblems descending (biggest pool wins remaining ties).
+ *   5. Deprioritizing candidates whose DS and technique nodes are both
+ *      already mastered (no new signal left to gain there).
  *
  * Mastery-closeness ranking (docs/traversal-algorithm-spec.md §3):
  * supersedes the spec's original breadth-gate-only "gap-directed ranking"
@@ -313,13 +401,14 @@ function candidateNewNode(currentStats, candidateStats) {
  * The effect: a learner tends to finish off nodes that are already close to
  * mastery rather than spreading onto brand-new ones. Unregistered/unknown
  * nodes (e.g. a direct-use "none" pairing) score 0 and simply fall through
- * to the ALTERNATIVE/pool-size tiebreaks below, same as before this change.
+ * to the pool-size tiebreak below, same as before this change.
  * @param {string} currentCell
  * @param {(cellId:string) => boolean} isCellMastered - true if both nodes backing this cell are already mastered
  * @param {(nodeId:string) => number} [getNodeCloseness] - 0-1 mastery-closeness score for a node id (buildCellDecisionHelpers); omitted/default scores every candidate 0, preserving the pre-closeness ordering exactly
+ * @param {(currentCell:string, candidateCell:string) => number} [getEdgeAffinity] - -1/0/+1 personal friction band (buildCellDecisionHelpers); omitted/default scores every candidate 0, leaving effective friction equal to structural friction
  * @returns {Array<{cell:string, via:string, direction:string|null, friction:number, totalProblems:number}>}
  */
-export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness = () => 0) {
+export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness = () => 0, getEdgeAffinity = () => 0) {
   const currentStats = getCellStats(currentCell);
   const adjacent = getAdjacentCells(currentCell);
   const closenessByCell = new Map(
@@ -328,11 +417,26 @@ export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness 
       return [candidate.cell, newNode ? getNodeCloseness(newNode) : 0];
     })
   );
+  const frictionByCell = new Map(
+    adjacent.map((candidate) => [
+      candidate.cell,
+      effectiveFriction(candidate.friction, getEdgeAffinity(currentCell, candidate.cell)),
+    ])
+  );
 
   return [...adjacent].sort((a, b) => {
-    if (a.friction !== b.friction) return a.friction - b.friction;
+    const aTyped = MEANINGFUL_EDGE_TYPES.has(a.via);
+    const bTyped = MEANINGFUL_EDGE_TYPES.has(b.via);
+    if (aTyped !== bTyped) return aTyped ? -1 : 1;
+    const frictionDiff = frictionByCell.get(a.cell) - frictionByCell.get(b.cell);
+    if (frictionDiff !== 0) return frictionDiff;
     const closenessDiff = closenessByCell.get(b.cell) - closenessByCell.get(a.cell);
     if (closenessDiff !== 0) return closenessDiff;
+    // Retained in its original position (above pool size, below closeness).
+    // Widening the typed tier to include PREREQUISITE/CO_DS must not demote
+    // ALTERNATIVE against its new peers -- the "same problem shape, genuinely
+    // different technique" preference is deliberate breadth evidence, see
+    // docs/issues/large-cell-dwell-and-technique-alternatives.md Part 2a.
     const aAlternative = a.via === "ALTERNATIVE";
     const bAlternative = b.via === "ALTERNATIVE";
     if (aAlternative !== bAlternative) return aAlternative ? -1 : 1;
@@ -409,7 +513,7 @@ function getCellCloseness(record, getNodeCloseness) {
  * @param {(nodeId:string) => number} [getNodeCloseness] - see rankAdjacentCells
  * @returns {string|null} the resume cell id, or null if there's truly nothing to resume from
  */
-export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness = () => 0) {
+export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness = () => 0, getEdgeAffinity = () => 0) {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const sortedByInvestment = [...cellProgressRecords].sort((a, b) => {
@@ -423,7 +527,7 @@ export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered
   for (const record of sortedByInvestment) {
     if (!shouldMove(record.cell)) return record.cell;
 
-    const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness);
+    const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
     if (candidates[0]) return candidates[0].cell;
   }
 
@@ -666,7 +770,7 @@ export function advanceActiveCells(
   shouldMove,
   isCellMastered,
   cellProgressByCell,
-  { overrides = [], getNodeCloseness = () => 0 } = {}
+  { overrides = [], getNodeCloseness = () => 0, getEdgeAffinity = () => 0 } = {}
 ) {
   const now = new Date().toISOString();
   const overrideByFromCell = new Map(overrides.map((o) => [o.fromCell, o]));
@@ -674,7 +778,7 @@ export function advanceActiveCells(
   let next = activeCells.map((active) => {
     if (!shouldMove(active.cell, active.attemptsAtActivation)) return active;
 
-    const candidates = rankAdjacentCells(active.cell, isCellMastered, getNodeCloseness);
+    const candidates = rankAdjacentCells(active.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
     const nextCell = resolveMoveDestination(candidates, active.cell, overrideByFromCell.get(active.cell) || null);
     if (!nextCell) return active; // no adjacent cell available -- stay put defensively
 
@@ -686,7 +790,7 @@ export function advanceActiveCells(
   } else if (shouldPromoteConcurrency(next, cellProgressByCell)) {
     const primary = next.find((c) => c.role === "primary");
     const activeIds = new Set(next.map((c) => c.cell));
-    const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness);
+    const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
     const secondaryCandidate = candidates.find((c) => !activeIds.has(c.cell));
     if (secondaryCandidate) {
       next = [...next, {

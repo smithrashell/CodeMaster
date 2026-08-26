@@ -283,7 +283,10 @@ describe('selectResumeCell', () => {
 
     const resumeCell = selectResumeCell(records, () => true, () => false);
 
-    expect(resumeCell).toBe('array::dynamic programming'); // real top-ranked neighbor
+    // array::enumeration is a PREREQUISITE edge. It outranks the 245-problem
+    // array::dynamic programming, which is only reachable by a generic
+    // ENABLES edge ("also an array cell").
+    expect(resumeCell).toBe('array::enumeration');
   });
 
   it('falls through to the next-most-recent cell if the top one needs to move and has no candidates', () => {
@@ -384,13 +387,14 @@ describe('realignActiveCells', () => {
   it('redirects a zero-attempt active cell to the current top-ranked candidate from the last real cell', () => {
     const activeCells = [{ cell: 'array::binary search', role: 'primary', activated_at: 't0' }];
     const cellProgressByCell = new Map(); // array::binary search has 0 attempts
-    // Score "sorting" (array::sorting's technique) as close to mastery --
-    // real pool size alone would pick array::dynamic programming instead.
-    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+    // Score "depth-first search" as close to mastery. It's a PREREQUISITE
+    // neighbour, so it's already in the typed group; closeness then lifts it
+    // above array::enumeration, which otherwise wins that group on pool size.
+    const getNodeCloseness = (nodeId) => (nodeId === 'depth-first search' ? 0.9 : 0);
 
     const next = realignActiveCells(activeCells, cellPath, () => false, getNodeCloseness, cellProgressByCell);
 
-    expect(next[0].cell).toBe('array::sorting');
+    expect(next[0].cell).toBe('array::depth-first search');
     expect(next[0].role).toBe('primary');
     // A fresh dwelling "stint" starts at the redirect -- snapshotted from the
     // destination's own (here, still-zero) total_attempts, not carried over.
@@ -399,8 +403,8 @@ describe('realignActiveCells', () => {
 
   it('leaves the active cell untouched when it already IS the current top-ranked candidate', () => {
     // With no closeness signal, array::backtracking's real top candidate is
-    // array::dynamic programming (biggest pool) -- put it there already.
-    const activeCells = [{ cell: 'array::dynamic programming', role: 'primary', activated_at: 't0' }];
+    // array::enumeration (top typed edge) -- put it there already.
+    const activeCells = [{ cell: 'array::enumeration', role: 'primary', activated_at: 't0' }];
     const cellProgressByCell = new Map();
 
     const next = realignActiveCells(activeCells, cellPath, () => false, () => 0, cellProgressByCell);
@@ -414,25 +418,33 @@ describe('realignActiveCells', () => {
       { cell: 'array::binary search', role: 'secondary', activated_at: 't1' }, // 0 attempts -- redirected
     ];
     const cellProgressByCell = new Map([['array::dynamic programming', { total_attempts: 10 }]]);
-    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+    const getNodeCloseness = (nodeId) => (nodeId === 'depth-first search' ? 0.9 : 0);
 
     const next = realignActiveCells(activeCells, cellPath, () => false, getNodeCloseness, cellProgressByCell);
 
     expect(next.find((c) => c.role === 'primary').cell).toBe('array::dynamic programming');
-    expect(next.find((c) => c.role === 'secondary').cell).toBe('array::sorting');
+    expect(next.find((c) => c.role === 'secondary').cell).toBe('array::depth-first search');
   });
 });
 
 describe('rankAdjacentCells (real pattern_stats.json data)', () => {
-  it('ranks by friction ascending then totalProblems descending', () => {
+  it('puts every typed edge ahead of every ENABLES edge, then sorts each group by pool size', () => {
+    const TYPED = new Set(['PREREQUISITE', 'ALTERNATIVE', 'CO_DS']);
     const ranked = rankAdjacentCells('array::backtracking', () => false);
 
-    expect(ranked[0]).toMatchObject({ cell: 'array::dynamic programming', totalProblems: 245 });
-    expect(ranked[1]).toMatchObject({ cell: 'array::sorting', totalProblems: 187 });
-    expect(ranked[2]).toMatchObject({ cell: 'array::none', totalProblems: 170 });
-    // Monotonically non-increasing totalProblems (all friction 2 for this cell)
-    for (let i = 1; i < ranked.length; i++) {
-      expect(ranked[i - 1].totalProblems).toBeGreaterThanOrEqual(ranked[i].totalProblems);
+    // A PREREQUISITE edge with 29 problems now leads, ahead of the
+    // 245-problem array::dynamic programming, which is only an ENABLES edge.
+    expect(ranked[0]).toMatchObject({ cell: 'array::enumeration', via: 'PREREQUISITE', totalProblems: 29 });
+
+    const firstUntyped = ranked.findIndex((c) => !TYPED.has(c.via));
+    expect(firstUntyped).toBeGreaterThan(0);
+    // No typed edge appears after the first untyped one.
+    expect(ranked.slice(firstUntyped).some((c) => TYPED.has(c.via))).toBe(false);
+
+    // Pool size still orders within each group.
+    const untyped = ranked.slice(firstUntyped);
+    for (let i = 1; i < untyped.length; i++) {
+      expect(untyped[i - 1].totalProblems).toBeGreaterThanOrEqual(untyped[i].totalProblems);
     }
   });
 
@@ -451,6 +463,76 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
     expect(rankAdjacentCells('not-a-real-cell::nope', () => false)).toEqual([]);
   });
 
+  // Personal friction: structural friction only says a move is legal (every
+  // edge in the file is friction 2). These cover the per-user layer that says
+  // whether a given transition has actually gone well for this learner.
+  describe('personal friction', () => {
+    // array::backtracking's neighbours are all technique-axis moves, so the
+    // swapped node pair is always backtracking -> <new technique>.
+    const helpers = (pairs = {}) =>
+      buildCellDecisionHelpers([], [], new Map(Object.entries(pairs)));
+
+    it('leaves ranking untouched when there is no edge history', () => {
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity } = helpers();
+
+      const withAffinity = rankAdjacentCells('array::backtracking', isCellMastered, getNodeCloseness, getEdgeAffinity);
+      const baseline = rankAdjacentCells('array::backtracking', isCellMastered, getNodeCloseness);
+
+      expect(withAffinity.map((c) => c.cell)).toEqual(baseline.map((c) => c.cell));
+    });
+
+    it('demotes a candidate whose transition has gone badly', () => {
+      // array::enumeration leads the typed group on pool size (29).
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity } = helpers({
+        'backtracking-enumeration': 0.8,
+      });
+
+      const ranked = rankAdjacentCells('array::backtracking', isCellMastered, getNodeCloseness, getEdgeAffinity);
+
+      expect(ranked[0].cell).toBe('array::depth-first search');
+      // Demoted, never removed -- a weak edge must not wall off the graph.
+      expect(ranked.map((c) => c.cell)).toContain('array::enumeration');
+    });
+
+    it('promotes a candidate whose transition has gone well', () => {
+      // array::recursion has a 1-problem pool, so only affinity can lift it.
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity } = helpers({
+        'backtracking-recursion': 4.0,
+      });
+
+      const ranked = rankAdjacentCells('array::backtracking', isCellMastered, getNodeCloseness, getEdgeAffinity);
+
+      expect(ranked[0].cell).toBe('array::recursion');
+    });
+
+    it('cannot lift an untyped edge above a typed one, however well it has gone', () => {
+      // array::dynamic programming has a 245-problem pool and a perfect
+      // transition history -- and is still beaten by every typed edge.
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity } = helpers({
+        'backtracking-dynamic programming': 5.0,
+      });
+
+      const ranked = rankAdjacentCells('array::backtracking', isCellMastered, getNodeCloseness, getEdgeAffinity);
+
+      expect(ranked[0].via).toBe('PREREQUISITE');
+      expect(ranked.findIndex((c) => c.cell === 'array::dynamic programming')).toBeGreaterThan(0);
+    });
+
+    it('reads the edge in either stored direction', () => {
+      const { getEdgeAffinity } = helpers({ 'dynamic programming-backtracking': 0.8 });
+      expect(getEdgeAffinity('array::backtracking', 'array::dynamic programming')).toBe(-1);
+    });
+
+    it('bands strengths so small differences do not reorder anything', () => {
+      const { getEdgeAffinity } = helpers({
+        'backtracking-sorting': 2.1,
+        'backtracking-counting': 2.4,
+      });
+      expect(getEdgeAffinity('array::backtracking', 'array::sorting')).toBe(0);
+      expect(getEdgeAffinity('array::backtracking', 'array::counting')).toBe(0);
+    });
+  });
+
   it('prefers via:"ALTERNATIVE" neighbors over a same-friction ENABLES neighbor with a much bigger pool', () => {
     // array::dynamic programming's real neighbors: array::bitmask (ALTERNATIVE, 14)
     // and array::memoization (ALTERNATIVE, 2) vs array::greedy (ENABLES, 188).
@@ -465,23 +547,24 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
 
 describe('rankAdjacentCells — mastery-closeness tiebreak', () => {
   it('ranks a candidate whose new node is close to mastery ahead of same-friction candidates with bigger pools', () => {
-    const getNodeCloseness = (nodeId) => (nodeId === 'sorting' ? 0.9 : 0);
+    const getNodeCloseness = (nodeId) => (nodeId === 'depth-first search' ? 0.9 : 0);
     const ranked = rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
 
-    // array::sorting's new node (vs array::backtracking) is technique "sorting".
-    // array::dynamic programming (245) and array::none (170) have bigger pools
-    // but score 0 closeness, so sorting should still rank first.
-    expect(ranked[0].cell).toBe('array::sorting');
+    // Closeness now discriminates WITHIN the typed group: array::enumeration
+    // leads it on pool size (29 vs 15), but depth-first search scores 0.9 and
+    // takes the top slot.
+    expect(ranked[0].cell).toBe('array::depth-first search');
   });
 
   it('is checked before the ALTERNATIVE-edge preference, not after', () => {
-    const getNodeCloseness = (nodeId) => (nodeId === 'greedy' ? 0.9 : 0);
+    const getNodeCloseness = (nodeId) => (nodeId === 'matrix' ? 0.9 : 0);
     const ranked = rankAdjacentCells('array::dynamic programming', () => false, getNodeCloseness);
 
-    // array::bitmask/array::memoization are via:"ALTERNATIVE" and would
-    // normally win before pool size, but array::greedy's new node ("greedy")
-    // scores highest closeness, which is now the earlier tiebreak.
-    expect(ranked[0].cell).toBe('array::greedy');
+    // array::bitmask/array::memoization are via:"ALTERNATIVE" and would win
+    // before pool size, but matrix::dynamic programming's new node ("matrix",
+    // a CO_DS move on the DS axis) scores highest closeness, which is the
+    // earlier tiebreak. Both are typed, so the typed tier doesn't separate them.
+    expect(ranked[0].cell).toBe('matrix::dynamic programming');
   });
 
   it('queries closeness using whichever axis actually changed -- the DS for a same-technique candidate, the technique for a same-DS candidate', () => {
@@ -527,7 +610,7 @@ describe('buildCellDecisionHelpers — getNodeCloseness', () => {
   it('rises as a real mastery record gets closer to its gates, and actually changes rankAdjacentCells output', () => {
     const masteryRecords = [
       {
-        tag: 'sorting',
+        tag: 'depth-first search',
         total_attempts: 50,
         successful_attempts: 45,
         attempted_problem_ids: Array.from({ length: 30 }, (_, i) => i),
@@ -537,16 +620,16 @@ describe('buildCellDecisionHelpers — getNodeCloseness', () => {
     ];
     const { getNodeCloseness } = buildCellDecisionHelpers([], masteryRecords);
 
-    const sortingCloseness = getNodeCloseness('sorting');
+    const dfsCloseness = getNodeCloseness('depth-first search');
     const untouchedCloseness = getNodeCloseness('greedy');
-    expect(sortingCloseness).toBeGreaterThan(untouchedCloseness);
+    expect(dfsCloseness).toBeGreaterThan(untouchedCloseness);
     expect(untouchedCloseness).toBe(0);
 
     // Wiring check: this real getNodeCloseness, passed straight into
-    // rankAdjacentCells, should surface array::sorting first among
-    // array::backtracking's friction-2 neighbors on real pattern_stats data.
+    // rankAdjacentCells, should surface array::depth-first search first among
+    // array::backtracking's typed neighbors on real pattern_stats data.
     const ranked = rankAdjacentCells('array::backtracking', () => false, getNodeCloseness);
-    expect(ranked[0].cell).toBe('array::sorting');
+    expect(ranked[0].cell).toBe('array::depth-first search');
   });
 
   it('scores an already-mastered node 0, not the ceiling, so ranking never chases finished nodes over in-progress ones', () => {
@@ -815,17 +898,17 @@ describe('advanceActiveCells', () => {
     const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell);
 
     expect(next).toHaveLength(1);
-    expect(next[0].cell).toBe('array::dynamic programming'); // top-ranked neighbor, real data
+    expect(next[0].cell).toBe('array::enumeration'); // top-ranked neighbor, real data
     expect(next[0].role).toBe('primary');
   });
 
   it('snapshots the destination cell\'s current total_attempts as attemptsAtActivation on a real move -- a fresh dwelling "stint" starts now', () => {
     const activeCells = [{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }];
-    const cellProgressByCell = new Map([['array::dynamic programming', { total_attempts: 30 }]]);
+    const cellProgressByCell = new Map([['array::enumeration', { total_attempts: 30 }]]);
 
     const next = advanceActiveCells(activeCells, () => true, () => false, cellProgressByCell);
 
-    expect(next[0]).toMatchObject({ cell: 'array::dynamic programming', attemptsAtActivation: 30 });
+    expect(next[0]).toMatchObject({ cell: 'array::enumeration', attemptsAtActivation: 30 });
   });
 
   it('promotes a second concurrent cell when the primary is doing well', () => {
@@ -838,7 +921,7 @@ describe('advanceActiveCells', () => {
 
     expect(next).toHaveLength(2);
     expect(next[0]).toMatchObject({ cell: 'array::backtracking', role: 'primary' });
-    expect(next[1]).toMatchObject({ cell: 'array::dynamic programming', role: 'secondary', attemptsAtActivation: 0 });
+    expect(next[1]).toMatchObject({ cell: 'array::enumeration', role: 'secondary', attemptsAtActivation: 0 });
   });
 
   it('demotes back to 1 cell when a secondary cell is struggling', () => {
@@ -870,7 +953,7 @@ describe('advanceActiveCells', () => {
     // Moved, and did NOT also promote a second cell in the same tick (no
     // progress recorded yet for the new cell it moved into).
     expect(next).toHaveLength(1);
-    expect(next[0].cell).toBe('array::dynamic programming');
+    expect(next[0].cell).toBe('array::enumeration');
   });
 
   it('honors a legal override instead of the top-ranked candidate', () => {
@@ -963,7 +1046,7 @@ describe('advanceActiveCellsAfterAttempt', () => {
     const next = await advanceActiveCellsAfterAttempt();
 
     expect(next).toHaveLength(2);
-    expect(next[1]).toMatchObject({ cell: 'array::dynamic programming', role: 'secondary' });
+    expect(next[1]).toMatchObject({ cell: 'array::enumeration', role: 'secondary' });
     expect(StorageService.setSessionState).toHaveBeenCalled();
   });
 
