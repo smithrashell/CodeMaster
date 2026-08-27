@@ -6,11 +6,14 @@ const openDB = () => dbHelper.openDB();
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * Backoff ladder for repeat "too difficult" skips, in days. A third skip of
- * the same problem makes the exclusion permanent -- if you have dodged it
- * three times over two months, the system should stop offering it.
+ * Backoff ladder for repeat "too difficult" skips, in days. A fourth skip of
+ * the same problem makes the exclusion permanent -- if you have dodged it four
+ * times across four months, the system should stop offering it.
+ *
+ * Retunable in place: expires_at is stored as an absolute timestamp, so
+ * changing these values never retroactively shifts rows already written.
  */
-export const SKIP_BACKOFF_DAYS = [14, 45, null];
+export const SKIP_BACKOFF_DAYS = [7, 30, 90, null];
 
 /**
  * True while an exclusion row is still in force. A row with no `expires_at`
@@ -40,8 +43,8 @@ function readExclusionRecord(store, leetcodeId) {
  * Permanent by default. With `backoff: true` the exclusion expires instead,
  * on an escalating ladder (SKIP_BACKOFF_DAYS) keyed off how many times this
  * problem has been excluded before -- so "too difficult" backs a problem off
- * for a fortnight rather than burying it forever, and only makes it permanent
- * if you keep dodging it.
+ * for a week rather than burying it forever, and only makes it permanent if
+ * you keep dodging it.
  *
  * `expires_at` is stored as an absolute timestamp rather than a duration, so
  * retuning the ladder later never retroactively shifts rows already written.

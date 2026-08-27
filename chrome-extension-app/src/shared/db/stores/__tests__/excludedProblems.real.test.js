@@ -84,16 +84,39 @@ describe('excludeProblem', () => {
   });
 
   it('escalates the backoff on each repeat skip, then makes it permanent', async () => {
-    const first = await excludeProblem(42, 'too_difficult', { backoff: true });
-    const second = await excludeProblem(42, 'too_difficult', { backoff: true });
-    const third = await excludeProblem(42, 'too_difficult', { backoff: true });
+    // Walks the whole ladder rather than hardcoding its length, so retuning
+    // SKIP_BACKOFF_DAYS doesn't silently invalidate this test.
+    const results = [];
+    for (let i = 0; i < SKIP_BACKOFF_DAYS.length; i++) {
+      results.push(await excludeProblem(42, 'too_difficult', { backoff: true }));
+    }
 
-    expect([first.skip_count, second.skip_count, third.skip_count]).toEqual([1, 2, 3]);
-    expect(new Date(second.expires_at).getTime()).toBeGreaterThan(new Date(first.expires_at).getTime());
-    expect(third.expires_at).toBeNull(); // third strike -- stop offering it
+    expect(results.map((r) => r.skip_count)).toEqual(
+      SKIP_BACKOFF_DAYS.map((_, i) => i + 1)
+    );
 
-    // One row per problem, not three.
+    // Every finite rung is longer than the one before it.
+    const finite = results.filter((r) => r.expires_at !== null);
+    for (let i = 1; i < finite.length; i++) {
+      expect(new Date(finite[i].expires_at).getTime())
+        .toBeGreaterThan(new Date(finite[i - 1].expires_at).getTime());
+    }
+
+    // The last rung is permanent -- stop offering it.
+    expect(results[results.length - 1].expires_at).toBeNull();
+
+    // One row per problem, however many times it was skipped.
     expect(await readAll(testDb.db, 'excluded_problems')).toHaveLength(1);
+  });
+
+  it('stays permanent once the ladder is exhausted', async () => {
+    for (let i = 0; i < SKIP_BACKOFF_DAYS.length; i++) {
+      await excludeProblem(42, 'too_difficult', { backoff: true });
+    }
+    const beyond = await excludeProblem(42, 'too_difficult', { backoff: true });
+
+    expect(beyond.expires_at).toBeNull();
+    expect(await isExcluded(42)).toBe(true);
   });
 });
 
