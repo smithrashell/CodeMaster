@@ -5,7 +5,7 @@ import {
   getStructuralCandidates,
   getProblemsInCell,
 } from "../../constants/problemRelatedness.js";
-import { getProblemMetadata, getProblemChain } from "../../constants/masteryNodes.js";
+import { getProblemMetadata, getProblemChain, getProblemClassification } from "../../constants/masteryNodes.js";
 import { getUserRecentAttempts, getAllNodeRelationshipStrengths } from "./node_relationships.js";
 import { buildCellDecisionHelpers, rankAdjacentCells } from "./cellSelection.js";
 import { getAllTagMastery, getTagMastery } from "./tag_mastery.js";
@@ -86,28 +86,52 @@ function measurePrerequisite(candidate, context) {
     isSubset,
     conceptsDropped: isSubset ? context.skippedNodeSet.size - candidateChain.size : 0,
     tiersEasier: context.skippedDiffNum - (DIFFICULTY_ORDER[candidate.difficulty] ?? 1),
+    sameCell: !!context.skippedCell && candidate.cell === context.skippedCell,
     overlap: candidate.overlap || 0,
     boost: personalizedBoost(candidateChain, context.skippedNodeSet, context.nodeStrengths),
   };
 }
 
 /**
- * Ordering for prerequisite candidates, best first. Explicit tiers rather than
- * a weighted sum: the old `overlap * boost + 0.2` collapsed a 1,591-candidate
- * pool into a handful of identical scores, so the winner was decided by node
- * index iteration order rather than by anything pedagogical.
+ * SCAFFOLD ordering -- for "too difficult", where the learner can't reach the
+ * problem and needs a smaller one. Explicit tiers rather than a weighted sum:
+ * the old `overlap * boost + 0.2` collapsed a 1,591-candidate pool into a
+ * handful of identical scores, so the winner fell out of node index iteration
+ * order rather than anything pedagogical.
  */
-function comparePrerequisites(a, b) {
+function compareScaffolds(a, b) {
   // A genuine simplification beats a same-load neighbour, always.
   if (a.isSubset !== b.isSubset) return a.isSubset ? -1 : 1;
   // Among scaffolds, the smallest step down -- stay as close as possible.
   if (a.isSubset && a.conceptsDropped !== b.conceptsDropped) return a.conceptsDropped - b.conceptsDropped;
   // Graded, not the old flat bonus: two tiers easier beats one.
   if (a.tiersEasier !== b.tiersEasier) return b.tiersEasier - a.tiersEasier;
+  if (a.sameCell !== b.sameCell) return a.sameCell ? -1 : 1;
   if (a.overlap !== b.overlap) return b.overlap - a.overlap;
   if (a.boost !== b.boost) return b.boost - a.boost;
   return Number(a.candidate.id) - Number(b.candidate.id); // deterministic
 }
+
+/**
+ * RESTATEMENT ordering -- for "don't understand", where the concept itself is
+ * unclear rather than out of reach.
+ *
+ * Deliberately the opposite of compareScaffolds on the point that matters: a
+ * same-chain problem is the GOAL here, not a failure. The learner wants the
+ * same idea posed differently, so dropping a concept would change the subject
+ * rather than clarify it. Same cell leads, then chain overlap; easier is
+ * preferred where available but never required, which is what keeps the UI's
+ * "easier related problem" promise honest without forcing a step down.
+ */
+function compareRestatements(a, b) {
+  if (a.sameCell !== b.sameCell) return a.sameCell ? -1 : 1;
+  if (a.overlap !== b.overlap) return b.overlap - a.overlap;
+  if (a.tiersEasier !== b.tiersEasier) return b.tiersEasier - a.tiersEasier;
+  if (a.boost !== b.boost) return b.boost - a.boost;
+  return Number(a.candidate.id) - Number(b.candidate.id); // deterministic
+}
+
+const REPLACEMENT_COMPARATORS = { scaffold: compareScaffolds, restate: compareRestatements };
 
 /**
  * Walks a cell's ranked adjacent neighbors (same friction/mastery-closeness/
@@ -200,7 +224,7 @@ export async function getRelatedProblems(problemId, { limit = 10, excludeIds = [
  * @param {Array<number>} [excludeIds] - already in the session
  * @returns {Promise<Object|null>}
  */
-export async function findPrerequisiteProblem(problemId, excludeIds = []) {
+export async function findPrerequisiteProblem(problemId, excludeIds = [], { mode = "scaffold" } = {}) {
   if (!problemId) return null;
 
   try {
@@ -209,6 +233,12 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
     if (skippedNodeSet.size === 0) return null;
 
     const skippedMetadata = getProblemMetadata({ id: numericId });
+    // getProblemMetadata returns {id, title, slug, difficulty} and NOT cell, so
+    // reading .cell off it was always undefined -- which made
+    // gatherAdjacentCellCandidates return [] immediately and left the whole
+    // adjacent-cell fallback dead. getProblemClassification is the view that
+    // actually carries the cell.
+    const skippedCell = getProblemClassification({ id: numericId })?.cell ?? null;
     const difficultyOrder = DIFFICULTY_ORDER;
     const skippedDiffNum = difficultyOrder[skippedMetadata?.difficulty || "Medium"] ?? 1;
     // Excluded problems are filtered here as well as at session assembly:
@@ -224,7 +254,7 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
       (c) => (difficultyOrder[c.difficulty] ?? 1) <= skippedDiffNum
     );
     if (pool.length === 0) {
-      pool = await gatherAdjacentCellCandidates(skippedMetadata?.cell, excludeSet, skippedDiffNum, difficultyOrder);
+      pool = await gatherAdjacentCellCandidates(skippedCell, excludeSet, skippedDiffNum, difficultyOrder);
     }
     if (pool.length === 0) return null;
 
@@ -232,11 +262,12 @@ export async function findPrerequisiteProblem(problemId, excludeIds = []) {
     const context = {
       skippedNodeSet,
       skippedDiffNum,
+      skippedCell,
       nodeStrengths,
       skippedHasTechnique: (getProblemChain({ id: numericId })?.techniques?.length ?? 0) > 0,
     };
     const measured = pool.map((candidate) => measurePrerequisite(candidate, context));
-    measured.sort(comparePrerequisites);
+    measured.sort(REPLACEMENT_COMPARATORS[mode] ?? compareScaffolds);
 
     const best = measured[0]?.candidate;
     if (!best) return null;

@@ -118,9 +118,14 @@ async function checkPostSkipCompletion(session, result) {
   }
 }
 
-async function findAndReplaceWithPrerequisite(leetcodeId, session, result) {
+/**
+ * @param {string} [mode] - "scaffold" (too difficult: needs a smaller problem)
+ *   or "restate" (don't understand: needs the same concept posed differently).
+ *   The two reasons want opposite things and used to share one ranking.
+ */
+async function findAndReplaceWithPrerequisite(leetcodeId, session, result, mode = "scaffold") {
   const excludeIds = session.problems?.map(p => p.leetcode_id) || [];
-  const prerequisite = await findPrerequisiteProblem(leetcodeId, excludeIds);
+  const prerequisite = await findPrerequisiteProblem(leetcodeId, excludeIds, { mode });
   if (prerequisite) {
     result.prerequisite = prerequisite;
     result.replaced = true;
@@ -159,7 +164,12 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
     }
 
     case 'dont_understand':
-      await findAndReplaceWithPrerequisite(leetcodeId, session, result);
+      // "The problem statement or concept is unclear" -- the concept isn't out
+      // of reach, it isn't landing. A same-chain problem in the same cell is
+      // the goal here, not a failure: dropping a concept would change the
+      // subject rather than clarify it. No backoff either -- the problem isn't
+      // the issue, so it stays eligible.
+      await findAndReplaceWithPrerequisite(leetcodeId, session, result, "restate");
       break;
 
     case 'not_relevant':

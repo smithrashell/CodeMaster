@@ -44,7 +44,7 @@ jest.mock('../standard_problems.js', () => ({
 import { findPrerequisiteProblem } from '../relatedProblemSelection.js';
 import { getExcludedIds } from '../excludedProblems.js';
 import { getChainNodeSet } from '../../../constants/problemRelatedness.js';
-import { getProblemMetadata, getProblemChain } from '../../../constants/masteryNodes.js';
+import { getProblemMetadata, getProblemChain, getProblemClassification } from '../../../constants/masteryNodes.js';
 
 // Real ids, verified against the bundled data.
 const THREE_SUM = 15;          // Medium, [array, sorting, two pointers]
@@ -139,5 +139,46 @@ describe('findPrerequisiteProblem — scaffold ranking', () => {
   it('returns null for a problem with no resolvable chain', async () => {
     expect(await findPrerequisiteProblem(99999999)).toBeNull();
     expect(await findPrerequisiteProblem(null)).toBeNull();
+  });
+
+  it('defaults to scaffold mode', async () => {
+    const explicit = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'scaffold' });
+    const implicit = await findPrerequisiteProblem(THREE_SUM);
+
+    expect(implicit.id).toBe(explicit.id);
+  });
+});
+
+describe('findPrerequisiteProblem — restatement ranking', () => {
+  it('keeps the whole chain instead of dropping a concept', async () => {
+    // "Don't understand" means the concept isn't landing, not that it's out of
+    // reach. Dropping a concept would change the subject rather than clarify it.
+    const result = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'restate' });
+
+    expect(result).not.toBeNull();
+    expect(chainOf(result.id).sort()).toEqual(chainOf(THREE_SUM).sort());
+  });
+
+  it('stays in the focus cell', async () => {
+    const result = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'restate' });
+
+    expect(getProblemClassification({ id: result.id })?.cell)
+      .toBe(getProblemClassification({ id: THREE_SUM })?.cell);
+  });
+
+  it('still prefers an easier problem, honouring the UI promise', async () => {
+    const result = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'restate' });
+
+    expect(getProblemMetadata({ id: result.id })?.difficulty).toBe('Easy');
+    expect(getProblemMetadata({ id: THREE_SUM })?.difficulty).toBe('Medium');
+  });
+
+  it('picks a different problem than scaffold mode does', async () => {
+    const scaffold = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'scaffold' });
+    const restate = await findPrerequisiteProblem(THREE_SUM, [], { mode: 'restate' });
+
+    expect(restate.id).not.toBe(scaffold.id);
+    // The whole point: one sheds a concept, the other keeps them all.
+    expect(chainOf(scaffold.id).length).toBeLessThan(chainOf(restate.id).length);
   });
 });

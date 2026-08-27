@@ -479,7 +479,8 @@ describe('problemHandlers', () => {
       await flush();
 
       expect(weakenNodeRelationshipsForSkip).toHaveBeenCalledWith(5);
-      expect(findPrerequisiteProblem).toHaveBeenCalledWith(5, [5, 6]);
+      // "too difficult" wants a smaller problem, so it asks for a scaffold.
+      expect(findPrerequisiteProblem).toHaveBeenCalledWith(5, [5, 6], { mode: 'scaffold' });
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, graphUpdated: true, prerequisite: prereq, replaced: true })
@@ -502,7 +503,9 @@ describe('problemHandlers', () => {
       );
       await flush();
 
-      expect(findPrerequisiteProblem).toHaveBeenCalledWith(5, [5, 6]);
+      // "don't understand" wants the same concept posed differently, not a
+      // smaller problem -- the opposite ranking from too_difficult.
+      expect(findPrerequisiteProblem).toHaveBeenCalledWith(5, [5, 6], { mode: 'restate' });
       expect(saveSessionToStorage).toHaveBeenCalled();
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, prerequisite: prereq, replaced: true })
