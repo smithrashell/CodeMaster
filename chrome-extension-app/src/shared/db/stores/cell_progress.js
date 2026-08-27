@@ -285,6 +285,37 @@ export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts, s
  * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
  * @returns {{minAttempts:number, minUnique:number}}
  */
+/**
+ * Whether the CELL itself is going badly, as opposed to the learner having hit
+ * one hard problem inside a cell that is otherwise fine.
+ *
+ * The distinction matters for skip handling. A skip's node-relationship
+ * penalty is scoped to the DS×technique transition, but "too difficult" is
+ * frequently about the single problem -- 42% of problems are compound, chaining
+ * concepts the cell doesn't name, and selectProblemsForCell will serve above
+ * the cell's own tier once that tier is exhausted. Penalizing the transition
+ * every time generalizes one brutal problem into a verdict on the whole cell.
+ *
+ * Reuses the cell system's own definitions rather than inventing thresholds:
+ * a pending probe or a fail streak at CONSECUTIVE_FAILS_FOR_PROBE is already
+ * how this module decides a cell is in trouble. The accuracy fallback is
+ * "failing more often than passing", the same self-normalizing rule the
+ * problem-level struggle gate uses (node_relationships.js), so neither scope
+ * carries a tuned constant.
+ * @param {Object|null} cellProgress
+ * @returns {boolean}
+ */
+export function isCellStruggling(cellProgress) {
+  if (!cellProgress) return false; // no history here -- a skip isn't evidence on its own
+  if (cellProgress.probe_difficulty) return true; // the cell system is already probing down
+  if ((cellProgress.consecutive_fails ?? 0) >= CONSECUTIVE_FAILS_FOR_PROBE) return true;
+
+  const results = Array.isArray(cellProgress.recent_results) ? cellProgress.recent_results : [];
+  if (results.length < MIN_ATTEMPTS_FOR_STEP_UP) return false;
+  const passed = results.filter(Boolean).length;
+  return passed < results.length - passed;
+}
+
 export function calculateCellSampleFloor(problemCounts) {
   const { easy = 0, medium = 0, hard = 0 } = problemCounts || {};
   const total = easy + medium + hard;

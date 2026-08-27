@@ -54,6 +54,13 @@ jest.mock('../../../shared/services/problem/problemNormalizer.js', () => ({
   normalizeProblem: jest.fn((p) => ({ ...p, normalized: true })),
 }));
 
+// Only getCellProgress is stubbed -- isCellStruggling and DIFFICULTY_ORDER stay
+// real so the gate's actual logic is under test, not a mock of it.
+jest.mock('../../../shared/db/stores/cell_progress.js', () => ({
+  ...jest.requireActual('../../../shared/db/stores/cell_progress.js'),
+  getCellProgress: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('../../../shared/db/stores/excludedProblems.js', () => ({
   excludeProblem: jest.fn().mockResolvedValue({ expires_at: null, skip_count: 1 }),
 }));
@@ -84,6 +91,7 @@ import {
 import { findPrerequisiteProblem } from '../../../shared/db/stores/relatedProblemSelection.js';
 import { getLatestSessionByType, saveSessionToStorage } from '../../../shared/db/stores/sessions.js';
 import { excludeProblem } from '../../../shared/db/stores/excludedProblems.js';
+import { getCellProgress } from '../../../shared/db/stores/cell_progress.js';
 
 // ---------------------------------------------------------------------------
 // 3. Test helpers
@@ -360,6 +368,14 @@ describe('problemHandlers', () => {
 
     it('handles too_difficult with relationships - weakens graph and searches prerequisite', async () => {
       hasAttemptedChainNodes.mockResolvedValue(true);
+      // Problem 5 is Medium in string::two pointers. A struggling cell at the
+      // same tier is what lets the transition penalty through the gate.
+      getCellProgress.mockResolvedValue({
+        cell: 'string::two pointers',
+        current_difficulty: 'medium',
+        recent_results: [false, false, false],
+        consecutive_fails: 3,
+      });
       weakenNodeRelationshipsForSkip.mockResolvedValue({ updated: 3 });
       findPrerequisiteProblem.mockResolvedValue(null);
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });
@@ -380,6 +396,81 @@ describe('problemHandlers', () => {
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({ success: true, graphUpdated: true, freeSkip: false })
       );
+    });
+
+    // Problem 5 is Medium in string::two pointers.
+    const skipTooDifficult = async () => {
+      const sendResponse = makeSendResponse();
+      handleSkipProblem(
+        { leetcodeId: 5, skipReason: 'too_difficult' },
+        noDeps,
+        sendResponse,
+        makeFinishRequest()
+      );
+      await flush();
+      return sendResponse;
+    };
+
+    it('leaves the transition alone when the cell itself is healthy', async () => {
+      // One hard problem inside a cell you are otherwise clearing says nothing
+      // about the array-to-two-pointers transition.
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      getCellProgress.mockResolvedValue({
+        cell: 'string::two pointers',
+        current_difficulty: 'medium',
+        recent_results: [true, true, true, false],
+        consecutive_fails: 0,
+      });
+
+      await skipTooDifficult();
+
+      expect(weakenNodeRelationshipsForSkip).not.toHaveBeenCalled();
+      // The problem-scoped response still happens.
+      expect(excludeProblem).toHaveBeenCalledWith(5, 'too_difficult', { backoff: true });
+    });
+
+    it('leaves the transition alone when the problem was served above the cell tier', async () => {
+      // selectProblemsForCell serves above-tier once a tier's pool runs dry.
+      // Skipping that is about the tier, not the cell.
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      getCellProgress.mockResolvedValue({
+        cell: 'string::two pointers',
+        current_difficulty: 'easy', // problem 5 is Medium -- above tier
+        recent_results: [false, false, false],
+        consecutive_fails: 3,
+      });
+
+      await skipTooDifficult();
+
+      expect(weakenNodeRelationshipsForSkip).not.toHaveBeenCalled();
+    });
+
+    it('weakens the transition when the cell is genuinely struggling at its own tier', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      weakenNodeRelationshipsForSkip.mockResolvedValue({ updated: 4 });
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      getCellProgress.mockResolvedValue({
+        cell: 'string::two pointers',
+        current_difficulty: 'medium',
+        recent_results: [false, false, true, false],
+        consecutive_fails: 0, // no streak -- the accuracy rule carries it
+      });
+
+      await skipTooDifficult();
+
+      expect(weakenNodeRelationshipsForSkip).toHaveBeenCalledWith(5);
+    });
+
+    it('leaves the transition alone when the cell has no history to judge', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 5 }, {}] });
+      getCellProgress.mockResolvedValue(null);
+
+      await skipTooDifficult();
+
+      expect(weakenNodeRelationshipsForSkip).not.toHaveBeenCalled();
     });
 
     it('backs the problem off so it cannot reappear in the next session', async () => {
@@ -463,6 +554,12 @@ describe('problemHandlers', () => {
 
     it('handles too_difficult with prerequisite found', async () => {
       hasAttemptedChainNodes.mockResolvedValue(true);
+      getCellProgress.mockResolvedValue({
+        cell: 'string::two pointers',
+        current_difficulty: 'medium',
+        recent_results: [false, false, false],
+        consecutive_fails: 3,
+      });
       weakenNodeRelationshipsForSkip.mockResolvedValue({ updated: 2 });
       const prereq = { title: 'Easier Problem', leetcode_id: 50 };
       findPrerequisiteProblem.mockResolvedValue(prereq);

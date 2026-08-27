@@ -10,6 +10,8 @@ import { findPrerequisiteProblem } from "../../shared/db/stores/relatedProblemSe
 import { SessionService } from "../../shared/services/session/sessionService.js";
 import { getLatestSessionByType, saveSessionToStorage } from "../../shared/db/stores/sessions.js";
 import { excludeProblem } from "../../shared/db/stores/excludedProblems.js";
+import { getCellProgress, isCellStruggling, DIFFICULTY_ORDER } from "../../shared/db/stores/cell_progress.js";
+import { getProblemClassification, getProblemMetadata } from "../../shared/constants/masteryNodes.js";
 import { normalizeProblem } from "../../shared/services/problem/problemNormalizer.js";
 
 export function handleGetProblemByDescription(request, _dependencies, sendResponse, finishRequest) {
@@ -138,14 +140,46 @@ async function findAndReplaceWithPrerequisite(leetcodeId, session, result, mode 
   }
 }
 
+/**
+ * Whether a skip is evidence about the TRANSITION into this cell, or just
+ * about the one problem.
+ *
+ * The node-relationship penalty is transition-scoped, so it should only fire
+ * when the cell itself is going badly. Two ways a skip fails to be evidence
+ * about the cell:
+ *   - the cell is fine (isCellStruggling) -- one hard problem in a cell you
+ *     are otherwise clearing says nothing about the transition;
+ *   - the problem was served ABOVE the cell's current tier, which
+ *     selectProblemsForCell does once the tier's own pool is exhausted. That
+ *     skip is about the tier running dry, not about the cell.
+ * @param {number} leetcodeId
+ * @returns {Promise<boolean>}
+ */
+async function skipReflectsOnCell(leetcodeId) {
+  const cell = getProblemClassification({ id: Number(leetcodeId) })?.cell;
+  if (!cell) return false;
+
+  const cellProgress = await getCellProgress(cell);
+  if (!isCellStruggling(cellProgress)) return false;
+
+  const difficulty = getProblemMetadata({ id: Number(leetcodeId) })?.difficulty;
+  const servedTier = DIFFICULTY_ORDER.indexOf(String(difficulty || "").toLowerCase());
+  const cellTier = DIFFICULTY_ORDER.indexOf(cellProgress?.current_difficulty);
+  if (servedTier > -1 && cellTier > -1 && servedTier > cellTier) return false;
+
+  return true;
+}
+
 // All skip reasons remove the problem — they differ only in graph effects and prerequisite search.
 async function applySkipReasonEffects(skipReason, leetcodeId, session, result, hasRelationships) {
   switch (skipReason) {
     case 'too_difficult': {
-      if (hasRelationships) {
+      if (hasRelationships && await skipReflectsOnCell(leetcodeId)) {
         const weakenResult = await weakenNodeRelationshipsForSkip(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
         console.log(`📉 Graph updated: ${weakenResult.updated} node relationships weakened`);
+      } else {
+        console.log(`🎯 Skip scoped to problem ${leetcodeId} — cell is healthy, transition untouched`);
       }
       // Back the problem off rather than burying it. Without this the skip
       // left nothing persistent at all -- selection filters on "attempted" and
