@@ -743,9 +743,13 @@ describe('windowed mastery', () => {
   });
 
   it('demotion hysteresis prevents oscillation above demotion threshold', async () => {
-    // Already mastered, but windowed rate will drop below mastery threshold
-    const recentResults = Array(14).fill(true).concat(Array(5).fill(false));
-    // 14/19 = 73.7% < 80% threshold, but >= 70% demotion threshold
+    // Already mastered, but the windowed rate will drop below the mastery
+    // threshold. Sized against the RECENCY-WEIGHTED ratio, not a raw count:
+    // 16 old successes followed by 4 recent failures is 80% flat but 71.1%
+    // weighted, since the failures are the newest entries. That lands in the
+    // hysteresis band (>= 70% demotion floor, < 80% threshold), which is the
+    // band this test exists to cover.
+    const recentResults = Array(16).fill(true).concat(Array(3).fill(false));
     await seedStore(testDb.db, 'tag_mastery', [
       makeMasteryRecord('array', {
         node_type: 'ds',
@@ -765,7 +769,7 @@ describe('windowed mastery', () => {
 
     const records = await readAll(testDb.db, 'tag_mastery');
     const arrayRec = records.find(r => r.tag === 'array');
-    // 14/20 = 70% < 80% but >= 70% demotion threshold -> stays mastered
+    // weighted 71.1% < 80% threshold but >= 70% demotion floor -> stays mastered
     expect(arrayRec.mastered).toBe(true);
     expect(arrayRec.mastery_date).toBe('2025-01-01T00:00:00.000Z');
   });

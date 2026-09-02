@@ -24,6 +24,7 @@ import {
   getTagMastery,
   upsertTagMastery,
   getMasteryRequirements,
+  getMasteryWindowSize,
   calculateMasteryRatio,
   calculateNodeMinimumAttempts,
   extractNodeMasteryInputs,
@@ -84,7 +85,9 @@ describe('extractNodeMasteryInputs', () => {
     const result = extractNodeMasteryInputs('array', masteryRecord);
     expect(result.uniqueProblems).toBe(3);
     expect(result.totalAttempts).toBe(8);
-    expect(result.masteryRatio).toBe(calculateMasteryRatio(masteryRecord));
+    // Delegates to calculateMasteryRatio with the node's own window, which is
+    // both the truncation and the decay scale -- not a bare unscoped call.
+    expect(result.masteryRatio).toBe(calculateMasteryRatio(masteryRecord, getMasteryWindowSize('array')));
     expect(result.breadthCount).toBe(2); // techniques_touched, since "array" is a ds node
   });
 
@@ -149,6 +152,144 @@ describe('getMasteryRequirements — real-node wiring and synthetic-config fallb
     const requirements = getMasteryRequirements('not-a-real-node');
     expect(requirements.minAttemptsRequired).toBe(6);
     expect(requirements.minUniqueRequired).toBe(5); // ceil(6 * 0.7)
+  });
+
+  it('clamps a baked breadth requirement that overshoots the node\'s available partners', () => {
+    // "doubly-linked list" is generated with availableTechniques 1 but
+    // minRequired 2 (the ds formula's max(2, ...) floor overshooting a corner
+    // node), which would be an unsatisfiable gate if read straight through.
+    expect(getMasteryRequirements('doubly-linked list').breadthMinRequired).toBe(1);
+  });
+
+  it('leaves a satisfiable baked breadth requirement alone', () => {
+    // array: ceil(0.25 * 28 available techniques) = 7, well under what exists
+    expect(getMasteryRequirements('array').breadthMinRequired).toBe(7);
+    // technique nodes are a flat min(2, availableDs) transferability check
+    expect(getMasteryRequirements('two pointers').breadthMinRequired).toBe(2);
+  });
+
+  it('reports no breadth gate for a node with no gate config at all', () => {
+    expect(getMasteryRequirements('not-a-real-node').breadthMinRequired).toBeNull();
+  });
+
+  it('clamps minUniqueRequired to the node\'s pool when the pool is smaller than the derived requirement', () => {
+    // 2-problem pools: ceil(6 * 0.7) = 5 distinct problems, but only 2 exist.
+    // Volume is unaffected -- 6 ATTEMPTS across 2 problems is reachable.
+    for (const nodeId of ['doubly-linked list', 'memoization', 'monotonic queue']) {
+      const requirements = getMasteryRequirements(nodeId);
+      expect(requirements.minUniqueRequired).toBe(2);
+      expect(requirements.minAttemptsRequired).toBe(6);
+    }
+  });
+
+  it('leaves minUniqueRequired alone when the pool is bigger than the requirement', () => {
+    expect(getMasteryRequirements('array').minUniqueRequired).toBe(30); // pool 1392
+    expect(getMasteryRequirements('geometry').minUniqueRequired).toBe(7); // pool 8, tight but legal
+  });
+});
+
+describe('getMasteryWindowSize', () => {
+  it('keeps the full 20-attempt window for nodes whose volume requirement reaches it', () => {
+    expect(getMasteryWindowSize('array')).toBe(20); // volume 42
+    expect(getMasteryWindowSize('hash table')).toBe(20); // volume 26
+  });
+
+  it('scales the window down to the volume requirement for mid-sized nodes', () => {
+    expect(getMasteryWindowSize('linked list')).toBe(13);
+    expect(getMasteryWindowSize('binary tree')).toBe(14);
+  });
+
+  it('floors the window so a small node cannot be forced to a perfect record', () => {
+    // volume 6, threshold 0.85 -- an unfloored 6-wide window would demand 6/6.
+    expect(getMasteryWindowSize('doubly-linked list')).toBe(10);
+    expect(getMasteryWindowSize('memoization')).toBe(10);
+  });
+
+  it('falls back to the flat window for configs with no pool to scale against', () => {
+    expect(getMasteryWindowSize('not-a-real-node')).toBe(20);
+  });
+});
+
+describe('calculateMasteryRatio windowing', () => {
+  const record = {
+    // 20 stored results: 5 failures, then 15 successes
+    recent_results: [...Array(5).fill(false), ...Array(15).fill(true)],
+    total_attempts: 20,
+    successful_attempts: 15,
+  };
+
+  it('judges only the most recent N when a window is given', () => {
+    expect(calculateMasteryRatio(record, 10)).toBe(1); // last 10 are all successes
+  });
+
+  it('still falls back to the cumulative rate when there is no buffer at all', () => {
+    expect(calculateMasteryRatio({ recent_results: [], total_attempts: 4, successful_attempts: 3 }, 10)).toBe(0.75);
+  });
+
+  it('applies the node\'s own window to a record still carrying a longer buffer', () => {
+    // A record written before per-node windows existed keeps 20 entries; a
+    // 10-wide node must not be judged over all 20 while waiting to be trimmed.
+    const inputs = extractNodeMasteryInputs('memoization', record);
+    expect(inputs.masteryRatio).toBe(1);
+  });
+});
+
+describe('calculateMasteryRatio recency weighting', () => {
+  const ratioOf = (results, windowSize) =>
+    calculateMasteryRatio({ recent_results: results, total_attempts: results.length, successful_attempts: results.filter(Boolean).length }, windowSize);
+
+  it('separates an improving record from a declining one with the same raw count', () => {
+    const improving = [...Array(5).fill(false), ...Array(5).fill(true)]; // oldest first
+    const declining = [...Array(5).fill(true), ...Array(5).fill(false)];
+
+    // Both are 5/10 flat. Weighted, the recent half dominates.
+    expect(ratioOf(improving, 10)).toBeGreaterThan(0.6);
+    expect(ratioOf(declining, 10)).toBeLessThan(0.4);
+  });
+
+  it('moves on every success, including one that displaces an older success', () => {
+    // The real failure case, from an observed hash table record: 12/20 with
+    // the four OLDEST entries all successes, so the next four successes each
+    // evict a success and a flat count reports an unchanged 60% four times.
+    let buffer = [true, true, true, true, false, true, false, false, false, true,
+      false, false, true, false, true, true, false, true, true, true];
+
+    let previous = ratioOf(buffer, 20);
+    expect(buffer.filter(Boolean).length / buffer.length).toBe(0.6);
+
+    for (let i = 0; i < 4; i++) {
+      buffer = [...buffer.slice(1), true];
+      const current = ratioOf(buffer, 20);
+      expect(current).toBeGreaterThan(previous);
+      // ...while the flat count it replaces stays frozen at 60% throughout
+      expect(buffer.filter(Boolean).length / buffer.length).toBe(0.6);
+      previous = current;
+    }
+  });
+
+  it('moves down on every failure, including one that displaces an older failure', () => {
+    let buffer = [false, false, false, false, true, true, true, true, true, true];
+    let previous = ratioOf(buffer, 10);
+
+    for (let i = 0; i < 3; i++) {
+      buffer = [...buffer.slice(1), false];
+      const current = ratioOf(buffer, 10);
+      expect(current).toBeLessThan(previous);
+      previous = current;
+    }
+  });
+
+  it('leaves all-success and all-failure records at the extremes', () => {
+    expect(ratioOf(Array(20).fill(true), 20)).toBe(1);
+    expect(ratioOf(Array(20).fill(false), 20)).toBe(0);
+  });
+
+  it('weights by the node\'s window, not by how full the buffer happens to be', () => {
+    // Same 3 results judged by a 10-wide node and a 20-wide node. The wider
+    // window decays more slowly, so the oldest entry -- a failure here --
+    // keeps more influence and drags its ratio further down.
+    const results = [false, true, true];
+    expect(ratioOf(results, 10)).toBeGreaterThan(ratioOf(results, 20));
   });
 });
 

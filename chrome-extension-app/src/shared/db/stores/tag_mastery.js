@@ -127,7 +127,7 @@ async function updateTagMasteryRecords(db, nodes, context) {
     const masteryData = initializeMasteryData(currentRecord, node);
 
     updateMasteryCounters(masteryData, node, context.problem, context.isSuccess, context.attemptDate);
-    const masteryRatio = calculateMasteryRatio(masteryData);
+    const masteryRatio = calculateMasteryRatio(masteryData, getMasteryWindowSize(node.id));
     const masteryRequirements = getMasteryRequirements(node.id);
     const breadthCount = new Set(masteryData[touchedField(node.node_type)]).size;
     const gates = updateMasteryStatus(masteryData, masteryRatio, {
@@ -218,8 +218,12 @@ function updateMasteryCounters(masteryData, node, problem, isSuccess, attemptDat
     masteryData.recent_results = [];
   }
   masteryData.recent_results.push(isSuccess);
-  if (masteryData.recent_results.length > MASTERY_WINDOW_SIZE) {
-    masteryData.recent_results = masteryData.recent_results.slice(-MASTERY_WINDOW_SIZE);
+  // Per-node window, not the flat 20 -- see getMasteryWindowSize. A record
+  // written before that change carries up to 20 entries; the first attempt
+  // after it trims down to the node's real window in one step.
+  const windowSize = getMasteryWindowSize(node.id);
+  if (masteryData.recent_results.length > windowSize) {
+    masteryData.recent_results = masteryData.recent_results.slice(-windowSize);
   }
 
   masteryData.attempted_problem_ids = masteryData.attempted_problem_ids || [];
@@ -239,13 +243,74 @@ function updateMasteryCounters(masteryData, node, problem, isSuccess, attemptDat
   }
 }
 
-export function calculateMasteryRatio(masteryData) {
-  if (Array.isArray(masteryData.recent_results) && masteryData.recent_results.length > 0) {
-    return masteryData.recent_results.filter(Boolean).length / masteryData.recent_results.length;
+/**
+ * Per-attempt-of-age decay used to weight recent_results, derived from the
+ * node's own window so the two stay in step: a W-wide window decays at
+ * 1 - 1/W, giving an effective sample of roughly 0.63W (the newest attempt
+ * weighs 1, the one W-1 attempts ago weighs about 0.37).
+ */
+function decayForWindow(windowSize) {
+  return 1 - 1 / windowSize;
+}
+
+/**
+ * Recency-weighted success ratio over recent_results, falling back to the
+ * cumulative rate only for records with no ring buffer at all (pre-migration,
+ * backfilled-but-never-practiced).
+ *
+ * **Why weighted rather than a flat count** (decided 2026-08-12). A flat
+ * successes/length ignores ORDER, and eviction from the buffer is positional,
+ * so a success that displaces an older success moves the ratio by exactly
+ * zero. Observed on a real record: hash table sat at 12/20 with its four
+ * oldest entries all successes, so the next four successes were each going to
+ * report an unchanged 60% before the number finally jumped. Weighting fixes
+ * that without introducing bias -- every attempt stays in the denominator,
+ * they just count by age.
+ *
+ * Two alternatives were rejected, both unsound rather than merely worse:
+ * evicting failures preferentially ratchets (a strict 50/50 performer
+ * converges toward 100%, since each success deletes evidence of a past
+ * failure), and decaying by elapsed TIME leaves the ratio invariant, because
+ * scaling successes and failures by the same factor cancels in S/T -- it
+ * shrinks the sample without changing the answer.
+ *
+ * The property this buys is provable, not incidental: after a success the
+ * ratio becomes (1 + dS)/(1 + dT) against the old S/T, which is strictly
+ * larger whenever T > S. So a success always raises the number unless it is
+ * already 1, and a failure always lowers it unless it is already 0.
+ *
+ * `windowSize` is optional. It both truncates the buffer (so a record still
+ * carrying a longer pre-per-node-window buffer is judged over the node's real
+ * window immediately, instead of waiting for its next attempt to trim it) and
+ * sets the decay scale. Callers with no node context fall back to the global
+ * MASTERY_WINDOW_SIZE, so the weighting never depends on how full the buffer
+ * happens to be.
+ * @param {Object} masteryData
+ * @param {number|null} [windowSize]
+ * @returns {number}
+ */
+export function calculateMasteryRatio(masteryData, windowSize = null) {
+  const stored = Array.isArray(masteryData.recent_results) ? masteryData.recent_results : [];
+  const results = windowSize ? stored.slice(-windowSize) : stored;
+
+  if (results.length === 0) {
+    return masteryData.total_attempts > 0
+      ? masteryData.successful_attempts / masteryData.total_attempts
+      : 0;
   }
-  return masteryData.total_attempts > 0
-    ? masteryData.successful_attempts / masteryData.total_attempts
-    : 0;
+
+  const decay = decayForWindow(windowSize ?? MASTERY_WINDOW_SIZE);
+  let weightedSuccesses = 0;
+  let totalWeight = 0;
+
+  for (let i = 0; i < results.length; i++) {
+    const attemptsAgo = results.length - 1 - i;
+    const weight = Math.pow(decay, attemptsAgo);
+    totalWeight += weight;
+    if (results[i]) weightedSuccesses += weight;
+  }
+
+  return weightedSuccesses / totalWeight;
 }
 
 // Node-level volume-floor scaling (decided 2026-07-21, replacing node_mastery.json's
@@ -253,6 +318,28 @@ export function calculateMasteryRatio(masteryData) {
 const NODE_VOLUME_SCALING_MULTIPLIER = 3;
 const NODE_VOLUME_FLOOR = 6;
 const NODE_VOLUME_CEILING = 50;
+
+/**
+ * Shortest accuracy window any node may use (getMasteryWindowSize clamps to
+ * [this, MASTERY_WINDOW_SIZE]).
+ *
+ * A window can't hold fractional attempts, so passing an accuracy threshold
+ * really means clearing ceil(threshold x window) / window -- an effective bar
+ * that inflates as the window shrinks. At 20 an 0.85 node needs 17/20, exactly
+ * 85%. At 10 it needs 9/10, or 90%. At 6 it needs 6/6: a perfect record, 15
+ * points above its own stated threshold. Scaling the window to node size was
+ * meant to make failures age out proportionally, NOT to quietly raise the bar
+ * for small nodes, so the window floors at 10 -- enough that every node
+ * tolerates at least one failure for any threshold up to 0.9 (the highest in
+ * node_mastery.json is 0.85).
+ *
+ * Some inflation survives the floor and isn't monotonic in window size: the
+ * worst case across the real 42 nodes is width 12 at 0.85, needing 11/12 =
+ * 91.7% (+6.7 points), slightly worse than width 10's 9/10. Quantization is
+ * inherent to any finite window -- it exists at 20 too -- and the floor bounds
+ * the degenerate end rather than eliminating it.
+ */
+const MASTERY_WINDOW_FLOOR = 10;
 
 /**
  * How many total attempts, aggregated across every cell a DS/technique node
@@ -300,11 +387,85 @@ const NODE_VOLUME_CEILING = 50;
  */
 export function calculateNodeMinimumAttempts(problemCounts) {
   const { easy = 0, medium = 0, hard = 0 } = problemCounts || {};
-  const total = easy + medium + hard;
+  const total = countPoolProblems(problemCounts);
   const tiers = (easy > 0 ? 1 : 0) + (medium > 0 ? 1 : 0) + (hard > 0 ? 1 : 0);
   const baseCoverage = tiers * 2;
   const scalingFactor = Math.ceil(NODE_VOLUME_SCALING_MULTIPLIER * Math.sqrt(total / 10));
   return Math.min(NODE_VOLUME_CEILING, Math.max(NODE_VOLUME_FLOOR, baseCoverage + scalingFactor));
+}
+
+/** Total problems available to a node across every difficulty tier -- the hard ceiling on how many DISTINCT problems it can ever credit. */
+function countPoolProblems(problemCounts) {
+  const { easy = 0, medium = 0, hard = 0 } = problemCounts || {};
+  return easy + medium + hard;
+}
+
+/**
+ * How many of a node's most recent attempts the accuracy gate is judged over.
+ *
+ * MASTERY_WINDOW_SIZE (20) is a global constant, but node pools span 2 to 1392
+ * problems, and eviction from the window is positional -- a result leaves only
+ * after 20 MORE attempts on that node, whatever their outcome. On a hub node
+ * like array (volume requirement 42) that's a genuine recent-form measure: the
+ * window turns over twice before mastery is even reachable. On a 2-problem node
+ * like memoization it means re-solving the same two problems ten times each
+ * before a single early failure stops counting -- effectively permanent.
+ *
+ * Scaling the window to the node's own volume requirement makes a failure age
+ * out in proportion to how much practice the node can actually support, bounded
+ * below by MASTERY_WINDOW_FLOOR so a short window can't inflate the effective
+ * accuracy bar (see that constant). Big nodes are unaffected -- anything with a
+ * volume requirement of 20+ still uses the full 20.
+ *
+ * Nodes with no problemCounts (synthetic test configs, unregistered ids) keep
+ * the flat 20 -- same convention getMasteryRequirements uses for the volume and
+ * unique gates, and for the same reason: without a real pool there's nothing to
+ * scale against.
+ * @param {string} nodeId
+ * @returns {number}
+ */
+export function getMasteryWindowSize(nodeId) {
+  const config = getNodeConfig(nodeId);
+  if (!config?.problemCounts) return MASTERY_WINDOW_SIZE;
+
+  const volumeRequirement = calculateNodeMinimumAttempts(config.problemCounts);
+  return Math.min(MASTERY_WINDOW_SIZE, Math.max(MASTERY_WINDOW_FLOOR, volumeRequirement));
+}
+
+/**
+ * A node's breadth requirement, clamped to the partner nodes that actually
+ * exist on its opposite axis.
+ *
+ * node_mastery.json bakes breadthGate.minRequired at generation time --
+ * max(2, ceil(0.25 * availableTechniques)) for ds nodes, min(2, availableDs)
+ * for technique nodes (see its generatedFrom.notes). The ds formula's floor of
+ * 2 can overshoot the node's own availableTechniques: "doubly-linked list" is
+ * generated with availableTechniques 1 but minRequired 2, which is an
+ * unsatisfiable gate -- the node can never be mastered no matter how it is
+ * practiced, and computeMasteryCloseness pins it at 0.875 forever, skewing the
+ * mastery-closeness ranking that drives cell selection. Clamping at read time
+ * fixes it without regenerating the bundled data (generate_node_mastery.py
+ * isn't checked into this repo, same constraint calculateNodeMinimumAttempts
+ * works around).
+ *
+ * Clamping all the way to 0 for a node with no partners at all is deliberate:
+ * evaluateMasteryGates then passes breadth trivially and
+ * computeMasteryCloseness's progressFraction returns 1 for a 0 requirement --
+ * a gate with nothing left to measure stops counting against the node, rather
+ * than holding it at an impossible bar.
+ *
+ * A gate carrying no available* count (synthetic test configs) is passed
+ * through unclamped -- there's nothing to clamp against, and those configs
+ * inject their thresholds deliberately.
+ * @param {{minRequired?:number, availableTechniques?:number, availableDs?:number}|undefined} breadthGate
+ * @returns {number|null} null when the node has no breadth gate at all
+ */
+function resolveBreadthRequirement(breadthGate) {
+  const minRequired = breadthGate?.minRequired;
+  if (minRequired == null) return null;
+
+  const available = breadthGate.availableTechniques ?? breadthGate.availableDs;
+  return available == null ? minRequired : Math.min(minRequired, available);
 }
 
 export function getMasteryRequirements(nodeId) {
@@ -313,10 +474,17 @@ export function getMasteryRequirements(nodeId) {
   const minAttemptsRequired = config?.problemCounts
     ? calculateNodeMinimumAttempts(config.problemCounts)
     : (config?.minAttemptsRequired ?? 6);
+  // Clamped to the node's own pool for the same reason breadth is clamped to
+  // its available partners: ceil(minAttempts * 0.7) is 5 for every
+  // floor-anchored node, but doubly-linked list, memoization and monotonic
+  // queue have only 2 problems each -- an unclamped unique gate demands more
+  // distinct problems than exist and can never pass, no matter how the node is
+  // practiced. Only the real-node branch clamps; synthetic configs keep the
+  // explicit minUniqueRequired they injected.
   const minUniqueRequired = config?.problemCounts
-    ? Math.ceil(minAttemptsRequired * 0.7)
+    ? Math.min(Math.ceil(minAttemptsRequired * 0.7), countPoolProblems(config.problemCounts))
     : (config?.minUniqueRequired ?? Math.ceil(minAttemptsRequired * 0.7));
-  const breadthMinRequired = config?.breadthGate?.minRequired ?? null;
+  const breadthMinRequired = resolveBreadthRequirement(config?.breadthGate);
 
   return { masteryThreshold, minAttemptsRequired, minUniqueRequired, breadthMinRequired };
 }
@@ -339,7 +507,7 @@ export function extractNodeMasteryInputs(nodeId, masteryRecord) {
   const requirements = getMasteryRequirements(nodeId);
   const totalAttempts = masteryRecord?.total_attempts ?? 0;
   const uniqueProblems = new Set(masteryRecord?.attempted_problem_ids || []).size;
-  const masteryRatio = masteryRecord ? calculateMasteryRatio(masteryRecord) : 0;
+  const masteryRatio = masteryRecord ? calculateMasteryRatio(masteryRecord, getMasteryWindowSize(nodeId)) : 0;
   const breadthCount = masteryRecord && nodeConfig
     ? new Set(masteryRecord[touchedField(nodeConfig.node_type)] || []).size
     : 0;
@@ -481,7 +649,8 @@ function emptyNodeStats(nodeId) {
     attempted_problem_ids: [],
     recent_results: [],
     last_practiced: null,
-    touched: new Set()
+    touched: new Set(),
+    window_size: getMasteryWindowSize(nodeId)
   };
 }
 
@@ -493,9 +662,11 @@ function buildRecomputedRecord(nodeId, stats, { existingRecord }) {
   const cumulativeRatio = stats.total_attempts > 0
     ? stats.successful_attempts / stats.total_attempts : 0;
 
-  const masteryRatio = stats.recent_results.length > 0
-    ? stats.recent_results.filter(Boolean).length / stats.recent_results.length
-    : cumulativeRatio;
+  // Same weighting/fallback as the live path -- stats carries the same
+  // recent_results/total_attempts/successful_attempts fields calculateMasteryRatio
+  // reads, so the recompute can't drift from the incremental calculation (this
+  // used to be a hand-inlined flat count, which is exactly how it would have).
+  const masteryRatio = calculateMasteryRatio(stats, stats.window_size);
 
   const decayScore = stats.total_attempts > 0
     ? (1 - cumulativeRatio) * daysSinceLast : 1;
@@ -598,7 +769,12 @@ function accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate) {
       attempted_problem_ids: [],
       recent_results: [],
       last_practiced: null,
-      touched: new Set()
+      touched: new Set(),
+      // Resolved once per node rather than per attempt -- a full recompute
+      // replays every attempt in the store, and the window can't change
+      // mid-replay. Never written to the record; buildRecomputedRecord picks
+      // its fields explicitly.
+      window_size: getMasteryWindowSize(node.id)
     });
   }
   const entry = nodeStats.get(node.id);
@@ -610,8 +786,8 @@ function accumulateNodeStat(nodeStats, node, attempt, pid, attemptDate) {
   }
 
   entry.recent_results.push(!!attempt.success);
-  if (entry.recent_results.length > MASTERY_WINDOW_SIZE) {
-    entry.recent_results = entry.recent_results.slice(-MASTERY_WINDOW_SIZE);
+  if (entry.recent_results.length > entry.window_size) {
+    entry.recent_results = entry.recent_results.slice(-entry.window_size);
   }
 
   for (const touchedId of node.touched) {

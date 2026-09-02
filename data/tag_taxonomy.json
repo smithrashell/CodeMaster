@@ -1589,10 +1589,6 @@
         "problemCount": 48
       },
       {
-        "to": "two pointers",
-        "type": "PREREQUISITE"
-      },
-      {
         "to": "queue",
         "type": "REQUIRES",
         "problemCount": 12
@@ -1699,6 +1695,14 @@
         "to": "string",
         "type": "REQUIRES",
         "problemCount": 63
+      },
+      {
+        "to": "greedy",
+        "type": "PREREQUISITE"
+      },
+      {
+        "to": "intervals",
+        "type": "PREREQUISITE"
       }
     ]
   },
@@ -1821,10 +1825,6 @@
         "problemCount": 37
       },
       {
-        "to": "bit manipulation",
-        "type": "PREREQUISITE"
-      },
-      {
         "to": "dynamic programming",
         "type": "ALTERNATIVE",
         "problemCount": 46
@@ -1862,6 +1862,22 @@
       {
         "to": "divide and conquer",
         "type": "PREREQUISITE"
+      },
+      {
+        "to": "backtracking",
+        "type": "PREREQUISITE"
+      },
+      {
+        "to": "depth-first search",
+        "type": "PREREQUISITE"
+      },
+      {
+        "to": "dynamic programming",
+        "type": "PREREQUISITE"
+      },
+      {
+        "to": "memoization",
+        "type": "PREREQUISITE"
       }
     ]
   },
@@ -1897,10 +1913,6 @@
         "to": "trie",
         "type": "REQUIRES",
         "problemCount": 9
-      },
-      {
-        "to": "recursion",
-        "type": "PREREQUISITE"
       },
       {
         "to": "breadth-first search",
@@ -1996,10 +2008,6 @@
         "problemCount": 23
       },
       {
-        "to": "recursion",
-        "type": "PREREQUISITE"
-      },
-      {
         "to": "memoization",
         "type": "ALTERNATIVE"
       },
@@ -2027,10 +2035,6 @@
         "to": "array",
         "type": "REQUIRES",
         "problemCount": 19
-      },
-      {
-        "to": "recursion",
-        "type": "PREREQUISITE"
       },
       {
         "to": "dynamic programming",
@@ -2065,11 +2069,6 @@
         "to": "heap (priority queue)",
         "type": "REQUIRES",
         "problemCount": 52
-      },
-      {
-        "to": "sorting",
-        "type": "PREREQUISITE",
-        "problemCount": 146
       },
       {
         "to": "queue",
@@ -2115,18 +2114,6 @@
         "to": "trie",
         "type": "REQUIRES",
         "problemCount": 3
-      },
-      {
-        "to": "recursion",
-        "type": "PREREQUISITE"
-      },
-      {
-        "to": "depth-first search",
-        "type": "PREREQUISITE"
-      },
-      {
-        "to": "enumeration",
-        "type": "PREREQUISITE"
       }
     ]
   },
@@ -2147,10 +2134,6 @@
         "to": "graph",
         "type": "REQUIRES",
         "problemCount": 32
-      },
-      {
-        "to": "depth-first search",
-        "type": "PREREQUISITE"
       },
       {
         "to": "breadth-first search",
@@ -2185,10 +2168,6 @@
         "to": "matrix",
         "type": "REQUIRES",
         "problemCount": 8
-      },
-      {
-        "to": "breadth-first search",
-        "type": "PREREQUISITE"
       }
     ]
   },
@@ -2209,11 +2188,6 @@
         "to": "array",
         "type": "REQUIRES",
         "problemCount": 22
-      },
-      {
-        "to": "sorting",
-        "type": "PREREQUISITE",
-        "problemCount": 16
       },
       {
         "to": "heap (priority queue)",
@@ -2249,6 +2223,10 @@
         "to": "recursion",
         "type": "REQUIRES",
         "problemCount": 23
+      },
+      {
+        "to": "geometry",
+        "type": "PREREQUISITE"
       }
     ]
   },
@@ -2269,10 +2247,6 @@
         "to": "array",
         "type": "REQUIRES",
         "problemCount": 31
-      },
-      {
-        "to": "math",
-        "type": "PREREQUISITE"
       }
     ]
   },
@@ -2532,6 +2506,10 @@
         "to": "matrix",
         "type": "REQUIRES",
         "problemCount": 8
+      },
+      {
+        "to": "backtracking",
+        "type": "PREREQUISITE"
       }
     ]
   },
