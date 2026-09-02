@@ -6,7 +6,6 @@ import { calculateLeitnerBox } from "../../utils/leitner/leitnerSystem.js";
 import { createAttemptRecord } from "../../utils/leitner/Utils.js";
 import { saveSessionToStorage, updateSessionInDB, saveNewSessionToDB } from "../../db/stores/sessions.js";
 import { ProblemService } from "../problem/problemService.js";
-import FocusCoordinationService from "../focus/focusCoordinationService.js";
 import { debug, success, system } from "../../utils/logging/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { updateTagMasteryForAttempt } from "../../db/stores/tag_mastery.js";
@@ -195,40 +194,32 @@ class SessionAttributionEngine {
   }
 
   /**
-   * Complete tracking session with focus determination using FocusCoordinationService
-   * Integrates with existing learning system patterns
+   * Complete tracking session, marking it done for the session record.
    */
   static async completeTrackingSessionWithFocus(session) {
     try {
-      system(`🎯 Completing tracking session ${session.id} with focus determination`);
+      system(`🎯 Completing tracking session ${session.id}`);
 
       // Only complete sessions that have attempts and aren't already completed
       if (!session.attempts?.length || session.status === 'completed') {
         return;
       }
 
-      const focusDecision = await FocusCoordinationService.getFocusDecision("session_state");
-
       const completionData = {
         status: 'completed',
         completedAt: new Date().toISOString(),
         completionType: 'auto_completion_tracking',
-        attemptCount: session.attempts.length,
-        sessionFocus: {
-          recommendedTags: focusDecision.recommendedTags || [],
-          focusReasoning: focusDecision.reasoning || 'Tracking session auto-completion',
-          focusCoordination: focusDecision
-        }
+        attemptCount: session.attempts.length
       };
 
       const updatedSession = { ...session, ...completionData };
       await updateSessionInDB(updatedSession);
       await saveSessionToStorage(updatedSession, true);
 
-      success(`✅ Completed tracking session ${session.id} with focus`, { recommendedTags: completionData.sessionFocus.recommendedTags });
+      success(`✅ Completed tracking session ${session.id}`);
 
     } catch (error) {
-      console.error('Error completing tracking session with focus:', error);
+      console.error('Error completing tracking session:', error);
     }
   }
 

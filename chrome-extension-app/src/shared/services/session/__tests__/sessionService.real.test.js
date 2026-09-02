@@ -53,13 +53,6 @@ jest.mock('../../storage/storageService.js', () => ({
   },
 }));
 
-jest.mock('../../focus/focusCoordinationService.js', () => ({
-  FocusCoordinationService: {
-    getFocusDecision: jest.fn().mockResolvedValue({ action: 'keep' }),
-    updateSessionState: jest.fn((state) => state),
-  },
-}));
-
 jest.mock('uuid', () => ({
   v4: jest.fn(() => 'test-uuid-fixed'),
 }));
@@ -113,7 +106,6 @@ import {
 } from '../../../db/stores/sessions.js';
 import { ProblemService } from '../../problem/problemService.js';
 import { StorageService } from '../../storage/storageService.js';
-import { FocusCoordinationService } from '../../focus/focusCoordinationService.js';
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -636,7 +628,6 @@ describe('SessionService', () => {
         accuracy: 0.8,
       });
 
-      expect(FocusCoordinationService.getFocusDecision).toHaveBeenCalled();
       expect(StorageService.setSessionState).toHaveBeenCalledWith(
         'session_state',
         expect.objectContaining({
@@ -673,19 +664,6 @@ describe('SessionService', () => {
           last_progress_date: expect.any(String),
         })
       );
-    });
-
-    it('should handle focus coordination error gracefully', async () => {
-      StorageService.getSessionState.mockResolvedValue({
-        id: 'session_state',
-        num_sessions_completed: 0,
-      });
-      FocusCoordinationService.getFocusDecision.mockRejectedValue(new Error('focus error'));
-
-      // Should not throw
-      await SessionService.updateSessionStateOnCompletion({ accuracy: 0.5 });
-      // Should still save basic state
-      expect(StorageService.setSessionState).toHaveBeenCalled();
     });
 
     it('should not throw when entire function fails', async () => {

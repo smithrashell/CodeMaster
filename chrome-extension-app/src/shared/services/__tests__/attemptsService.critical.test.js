@@ -9,11 +9,6 @@ jest.mock('../../db/stores/attempts.js');
 jest.mock('../session/sessionService.js');
 jest.mock('../../db/stores/sessions.js');
 jest.mock('../problem/problemService.js');
-jest.mock('../focus/focusCoordinationService.js', () => ({
-  default: {
-    updateFocusAreas: jest.fn()
-  }
-}));
 jest.mock('../../utils/leitner/Utils.js');
 
 // Import the actual AttemptsService for testing
@@ -319,12 +314,6 @@ describe('AttemptsService - Critical Risk Areas', () => {
     jest.doMock('../problem/problemService.js', () => ({
       ProblemService: {
         createSession: jest.fn().mockResolvedValue({ id: 'mock-session' })
-      }
-    }));
-    
-    jest.doMock('../focus/focusCoordinationService.js', () => ({
-      default: { 
-        updateFocusAreas: jest.fn().mockResolvedValue({ status: 'success' })
       }
     }));
     

@@ -11,11 +11,6 @@ jest.mock('../../db/stores/attempts.js');
 jest.mock('../session/sessionService.js');
 jest.mock('../../db/stores/sessions.js');
 jest.mock('../problem/problemService.js');
-jest.mock('../focus/focusCoordinationService.js', () => ({
-  default: {
-    updateFocusAreas: jest.fn()
-  }
-}));
 jest.mock('../../utils/leitner/Utils.js');
 
 // Test helper functions to reduce main describe function size

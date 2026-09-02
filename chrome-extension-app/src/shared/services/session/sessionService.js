@@ -23,7 +23,6 @@ import {
 import { ProblemService } from "../problem/problemService.js";
 
 import { StorageService } from "../storage/storageService.js";
-import { FocusCoordinationService } from "../focus/focusCoordinationService.js";
 import { v4 as uuidv4 } from "uuid";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import { IndexedDBRetryService } from "../storage/indexedDBRetryService.js";
@@ -354,18 +353,8 @@ export const SessionService = {
         sessionState.last_progress_date = new Date().toISOString();
       }
 
-      // Call FocusCoordinationService to update focus tags based on performance
-      try {
-        const focusDecision = await FocusCoordinationService.getFocusDecision(sessionState);
-        const updatedSessionState = FocusCoordinationService.updateSessionState(sessionState, focusDecision);
-
-        await StorageService.setSessionState("session_state", updatedSessionState);
-        logger.info(`✅ Session state updated: num_sessions_completed = ${updatedSessionState.num_sessions_completed}, focus_tags = ${updatedSessionState.current_focus_tags?.join(', ')}, performance_level = ${updatedSessionState.performance_level}, progress = ${hasProgress}`);
-      } catch (focusError) {
-        logger.error("❌ Failed to update focus tags, using basic session state:", focusError);
-        await StorageService.setSessionState("session_state", sessionState);
-        logger.info(`✅ Session state updated (without focus update): num_sessions_completed = ${sessionState.num_sessions_completed}`);
-      }
+      await StorageService.setSessionState("session_state", sessionState);
+      logger.info(`✅ Session state updated: num_sessions_completed = ${sessionState.num_sessions_completed}, progress = ${hasProgress}`);
     } catch (error) {
       logger.error("❌ Failed to update session state:", error);
     }

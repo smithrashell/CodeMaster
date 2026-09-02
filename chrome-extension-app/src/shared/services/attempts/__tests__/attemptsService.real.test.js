@@ -3,8 +3,8 @@
  *
  * Tests the AttemptsService and SessionAttributionEngine logic using a real
  * in-memory IndexedDB. External service dependencies (SessionService,
- * ProblemService, FocusCoordinationService, etc.) are mocked so we can
- * isolate the attempt routing and DB persistence logic.
+ * ProblemService, etc.) are mocked so we can isolate the attempt routing
+ * and DB persistence logic.
  */
 
 // ---------------------------------------------------------------------------
@@ -68,16 +68,6 @@ jest.mock('../../../utils/leitner/Utils.js', () => ({
 jest.mock('../../problem/problemService.js', () => ({
   ProblemService: {
     addOrUpdateProblemInSession: jest.fn((session) => Promise.resolve(session)),
-  },
-}));
-
-jest.mock('../../focus/focusCoordinationService.js', () => ({
-  __esModule: true,
-  default: {
-    getFocusDecision: jest.fn().mockResolvedValue({
-      recommendedTags: ['array'],
-      reasoning: 'test reasoning',
-    }),
   },
 }));
 

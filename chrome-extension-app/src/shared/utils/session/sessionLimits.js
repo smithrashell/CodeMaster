@@ -5,8 +5,6 @@
  * Used across Settings, Goals, and other components that need dynamic session constraints
  */
 
-import FocusCoordinationService, { FOCUS_CONFIG } from '../../services/focus/focusCoordinationService.js';
-
 /**
  * Session limit constants based on onboarding status
  */
@@ -19,6 +17,19 @@ const DEFAULT_LIMITS = {
   MAX_NEW_PROBLEMS: 8,
   MAX_SESSION_LENGTH: 8,
 };
+
+// A user is "onboarding" until they've completed this many sessions.
+// Relocated from the now-deleted FocusCoordinationService -- this was the
+// only real consumer of that service's isOnboarding()/FOCUS_CONFIG left
+// once its dead tag-decision pipeline was removed.
+const ONBOARDING_SESSION_COUNT_THRESHOLD = 1;
+const MAX_FOCUS_TAGS_ONBOARDING = 1;
+const MAX_FOCUS_TAGS_DEFAULT = 3;
+
+function isOnboardingFromSessionState(sessionState) {
+  const completed = sessionState.num_sessions_completed || 0;
+  return completed < ONBOARDING_SESSION_COUNT_THRESHOLD;
+}
 
 /**
  * Session Limits Utility Class
@@ -34,7 +45,7 @@ export class SessionLimits {
     if (!sessionState) {
       return false;
     }
-    return FocusCoordinationService.isOnboarding(sessionState);
+    return isOnboardingFromSessionState(sessionState);
   }
 
   /**
@@ -110,9 +121,9 @@ export class SessionLimits {
    * @returns {number} Maximum focus tags allowed
    */
   static getMaxFocusTags(sessionState) {
-    return this.isOnboarding(sessionState) 
-      ? FOCUS_CONFIG.onboarding.maxTags    // 1 during onboarding
-      : FOCUS_CONFIG.limits.userAreas;     // 3 after onboarding
+    return this.isOnboarding(sessionState)
+      ? MAX_FOCUS_TAGS_ONBOARDING    // 1 during onboarding
+      : MAX_FOCUS_TAGS_DEFAULT;     // 3 after onboarding
   }
 
   /**
@@ -128,7 +139,7 @@ export class SessionLimits {
    * @returns {number} Number of sessions that constitute onboarding period
    */
   static getOnboardingSessionThreshold() {
-    return FOCUS_CONFIG.onboarding.sessionCount; // 3
+    return ONBOARDING_SESSION_COUNT_THRESHOLD;
   }
 
   /**
