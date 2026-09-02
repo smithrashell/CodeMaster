@@ -2,6 +2,7 @@
  * PerformanceMonitor - Enhanced utility for tracking critical operation performance
  */
 
+import { v4 as uuidv4 } from "uuid";
 import logger from "../logging/logger.js";
 import {
   recordLongTask,
@@ -82,7 +83,7 @@ class PerformanceMonitor {
   }
 
   startQuery(operation, metadata = {}) {
-    const queryId = `${operation}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const queryId = `${operation}_${uuidv4()}`;
     return { id: queryId, operation, startTime: performance.now(), metadata };
   }
 
@@ -128,7 +129,7 @@ class PerformanceMonitor {
   }
 
   startComponentRender(componentName, props = {}) {
-    const renderId = `render_${componentName}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const renderId = `render_${componentName}_${uuidv4()}`;
     const startTime = performance.now();
 
     return (success = true, error = null) => {

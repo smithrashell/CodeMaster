@@ -3,6 +3,7 @@
  * Extracted from performIntegrityCheck to reduce complexity
  */
 
+import { v4 as uuidv4 } from "uuid";
 import ReferentialIntegrityService from "./ReferentialIntegrityService.js";
 import StorageHealthMonitor from "../../utils/storage/storageHealth.js";
 import logger from "../../utils/logging/logger.js";
@@ -175,5 +176,5 @@ export async function handlePostCheckOperations(report, options) {
  * Generate unique check ID
  */
 function generateCheckId() {
-  return `check_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  return `check_${uuidv4()}`;
 }
