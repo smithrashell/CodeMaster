@@ -13,16 +13,57 @@ import PATTERN_STATS_DATA from "./pattern_stats.json";
  */
 
 let cellStatsById = null;
+let prerequisitesByTechnique = null;
 
 function buildLookup() {
   cellStatsById = new Map();
   for (const cell of PATTERN_STATS_DATA) {
     cellStatsById.set(cell.cell, cell);
   }
+
+  // technique -> Set of techniques that must come first.
+  //
+  // Derived from PREREQUISITE edges' direction rather than stored separately:
+  // an edge with direction "unlocks" names its SOURCE cell's technique as the
+  // predecessor of its TARGET cell's technique. Every PREREQUISITE edge is a
+  // same-DS technique pair, so this collapses cleanly to a technique-level map
+  // (13 techniques carry prerequisites) with no DS dimension.
+  //
+  // Direction was unusable until 2026-09-01 -- 10 of 16 pairs pointed the wrong
+  // way, and 5 were stored reciprocally, which made generate_pattern_stats.py's
+  // first-match-wins lookup emit "unlocks" on both ends. Repaired at source in
+  // tag_taxonomy.json; see scraper/fix_prerequisite_directions.py.
+  prerequisitesByTechnique = new Map();
+  for (const cell of PATTERN_STATS_DATA) {
+    for (const edge of cell.adjacentCells || []) {
+      if (edge.via !== "PREREQUISITE" || edge.direction !== "unlocks") continue;
+      const target = cellStatsById.get(edge.cell);
+      if (!target) continue;
+      const successor = target.primary_technique;
+      const predecessor = cell.primary_technique;
+      if (!successor || !predecessor || successor === predecessor) continue;
+      if (!prerequisitesByTechnique.has(successor)) prerequisitesByTechnique.set(successor, new Set());
+      prerequisitesByTechnique.get(successor).add(predecessor);
+    }
+  }
 }
 
 function ensureLookup() {
   if (!cellStatsById) buildLookup();
+}
+
+/**
+ * The techniques that must be met before this one, per the taxonomy's
+ * PREREQUISITE edges -- e.g. "sliding window" returns ["two pointers"],
+ * "backtracking" returns ["depth-first search", "enumeration", "recursion"].
+ * Empty for the ~29 techniques that gate nothing.
+ * @param {string} technique
+ * @returns {string[]}
+ */
+export function getTechniquePrerequisites(technique) {
+  ensureLookup();
+  const prereqs = prerequisitesByTechnique.get(technique);
+  return prereqs ? [...prereqs] : [];
 }
 
 /**

@@ -1,6 +1,6 @@
 import { getActiveCells, rankAdjacentCells, buildCellDecisionHelpers } from "./cellSelection.js";
 import { getCellProgress, DIFFICULTY_ORDER, availableDifficulties, normalizeMaxDifficulty } from "./cell_progress.js";
-import { getCellProblemCounts, getAdjacentCells } from "../../constants/cellStats.js";
+import { getCellProblemCounts, getAdjacentCells, getTechniquePrerequisites } from "../../constants/cellStats.js";
 import { BOX_INTERVALS } from "../../utils/leitner/leitnerHelpers.js";
 import { getAllTagMastery } from "./tag_mastery.js";
 import { getProblemChain } from "../../constants/masteryNodes.js";
@@ -93,7 +93,9 @@ async function buildCellRankingHelpers() {
 /**
  * A compound problem's full solution chain (getProblemChain -- every
  * ds/technique it actually exercises, not just the cell's primary pair) is
- * "ready" once every node in it has at least one real attempt somewhere.
+ * "ready" once every node in it has at least one real attempt somewhere,
+ * AND every prerequisite of those nodes does too.
+ *
  * Not a mastery bar -- just rules out serving a problem whose optimal
  * solution leans on a node the learner has never touched at all (e.g.
  * Permutations II, array::sorting, chains [array, hash table]::[sorting,
@@ -101,6 +103,14 @@ async function buildCellRankingHelpers() {
  * backtracking). A problem with no real chain data (getProblemChain returns
  * null, or its chain is empty) is always ready -- nothing extra to be
  * unready about.
+ *
+ * The prerequisite half exists because this check operates one level too
+ * shallow on its own: it would happily serve a sliding-window problem to
+ * someone who has touched `sliding window` once but never met `two pointers`.
+ * 35% of problems chain a technique beyond their own cell, so readiness
+ * genuinely varies WITHIN a cell -- which is why this belongs here and not
+ * only in rankAdjacentCells, where the cell's primary technique makes it a
+ * constant across every problem in the cell.
  * @param {Object[]} masteryRecords - getAllTagMastery() output
  * @returns {(problem:Object) => boolean}
  */
@@ -111,7 +121,11 @@ export function buildChainReadinessCheck(masteryRecords) {
   return (problem) => {
     const chain = getProblemChain(problem);
     if (!chain) return true;
-    return [...chain.ds, ...chain.techniques].every((id) => attemptedNodeIds.has(id));
+    const nodes = [...chain.ds, ...chain.techniques];
+    if (!nodes.every((id) => attemptedNodeIds.has(id))) return false;
+    return chain.techniques.every((technique) =>
+      getTechniquePrerequisites(technique).every((prereq) => attemptedNodeIds.has(prereq))
+    );
   };
 }
 

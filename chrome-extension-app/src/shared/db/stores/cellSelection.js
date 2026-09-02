@@ -1,5 +1,5 @@
 import { StorageService } from "../../services/storage/storageService.js";
-import { getAdjacentCells, getCellStats, getCellProblemCounts } from "../../constants/cellStats.js";
+import { getAdjacentCells, getCellStats, getCellProblemCounts, getTechniquePrerequisites } from "../../constants/cellStats.js";
 import { getNodeConfig } from "../../constants/masteryNodes.js";
 import { getAllCellProgress, getCellProgress, isCellLocallyMastered, calculateCellOverdwellCap } from "./cell_progress.js";
 import { getAllTagMastery, extractNodeMasteryInputs } from "./tag_mastery.js";
@@ -33,10 +33,18 @@ const NEUTRAL_EDGE_STRENGTH = 2.0;
 const EDGE_AFFINITY_STRONG = 2.5;
 const EDGE_AFFINITY_WEAK = 1.5;
 
-// Edge types that assert a real relationship. ENABLES (90% of the graph) only
-// means "shares an axis", and SPECIALIZES tested no better than ENABLES
-// against real solution chains — see rankAdjacentCells.
-const MEANINGFUL_EDGE_TYPES = new Set(["PREREQUISITE", "ALTERNATIVE", "CO_DS"]);
+// Edge types that assert a real relationship. ENABLES is 90% of the graph and
+// means only "shares an axis" — measured, every same-axis cell pair has one and
+// no cross-axis pair does, so it restates the grid coordinates and carries no
+// information of its own.
+//
+// SPECIALIZES was excluded here originally on the grounds that it "tested no
+// better than ENABLES against real solution chains" (56% vs 50% co-occurrence).
+// That was the wrong test: SPECIALIZES states a type hierarchy — binary search
+// tree is-a binary tree, matrix is-a 2D array — and a definitional fact needs
+// no co-occurrence to hold. All 5 of its pairs are correct, directions
+// included, which makes it the most reliable edge type in the file.
+const MEANINGFUL_EDGE_TYPES = new Set(["PREREQUISITE", "ALTERNATIVE", "CO_DS", "SPECIALIZES"]);
 
 // How far personal history may move a move's cost. Structural friction is 0
 // (stay), 2 (single-axis) or 4 (diagonal, never generated). ±0.5 keeps every
@@ -46,17 +54,32 @@ const MEANINGFUL_EDGE_TYPES = new Set(["PREREQUISITE", "ALTERNATIVE", "CO_DS"]);
 // 4−1 collide with 2+1.
 const PERSONAL_FRICTION_WEIGHT = 0.5;
 
+// Cost added when a candidate's technique has prerequisites the learner has
+// never touched. Same magnitude as the personal-friction band on purpose: an
+// unmet prerequisite should read exactly as expensive as a transition that has
+// gone badly — discouraged, never forbidden. A separate ranking tier was the
+// alternative and is wrong here: most candidates carry no prerequisite at all,
+// so a tier would sink the gated ones to the back of a ~23-candidate list and
+// be hard in effect while looking soft.
+const UNMET_PREREQUISITE_WEIGHT = 0.5;
+
 /**
  * The cost of a move: what the graph says it costs, adjusted by how this
- * transition has actually gone for this learner. Friction was always the
- * first thing consulted and has always been dead weight (every generated edge
- * is friction 2) — this is what fills it.
+ * transition has actually gone for this learner and by whether they have met
+ * what the destination is built on. Friction was always the first thing
+ * consulted and has always been dead weight (every generated edge is friction
+ * 2) — this is what fills it.
  * @param {number} structuralFriction - the edge's own friction
  * @param {number} affinity - -1/0/+1 from getEdgeAffinity
+ * @param {boolean} prerequisitesMet - false if the destination technique has untouched prerequisites
  * @returns {number}
  */
-function effectiveFriction(structuralFriction, affinity) {
-  return structuralFriction - PERSONAL_FRICTION_WEIGHT * affinity;
+function effectiveFriction(structuralFriction, affinity, prerequisitesMet = true) {
+  return (
+    structuralFriction -
+    PERSONAL_FRICTION_WEIGHT * affinity +
+    (prerequisitesMet ? 0 : UNMET_PREREQUISITE_WEIGHT)
+  );
 }
 
 // A user's optional, bounded "up next" pick — see resolveMoveDestination.
@@ -132,10 +155,14 @@ async function pickResumeCellFromHistory() {
 
   const masteryRecords = await getAllTagMastery();
   const nodeStrengths = await getAllNodeRelationshipStrengths();
-  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity } =
+  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet } =
     buildCellDecisionHelpers(cellProgressRecords, masteryRecords, nodeStrengths);
 
-  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity);
+  return selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, {
+    getNodeCloseness,
+    getEdgeAffinity,
+    prerequisitesMet,
+  });
 }
 
 /**
@@ -227,7 +254,27 @@ export function buildCellDecisionHelpers(cellProgressRecords, masteryRecords, no
     return 0;
   };
 
-  return { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, cellProgressByCell };
+  // Whether the learner has met what a candidate cell's technique is built on.
+  // Satisfied by a single real attempt, deliberately -- the traversal rule this
+  // serves is "don't route someone to sliding window who has never seen two
+  // pointers" (spec §"Traversal Rules" Rule 4), not "master two pointers
+  // first". A mastery bar would wall a learner out of 13 techniques behind
+  // gates taking 8-12 problems each to clear.
+  //
+  // Reuses the same attempted-node set as chain readiness, so both halves of
+  // the prerequisite rule agree on what "met" means.
+  const attemptedNodeIds = new Set(
+    masteryRecords.filter((m) => (m.total_attempts ?? 0) > 0).map((m) => m.tag)
+  );
+  const prerequisitesMet = (cellId) => {
+    const stats = getCellStats(cellId);
+    if (!stats?.primary_technique) return true;
+    return getTechniquePrerequisites(stats.primary_technique).every((prereq) =>
+      attemptedNodeIds.has(prereq)
+    );
+  };
+
+  return { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet, cellProgressByCell };
 }
 
 /**
@@ -252,11 +299,11 @@ export async function advanceActiveCellsAfterAttempt() {
   const cellProgressRecords = await getAllCellProgress();
   const masteryRecords = await getAllTagMastery();
   const nodeStrengths = await getAllNodeRelationshipStrengths();
-  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, cellProgressByCell } =
+  const { shouldMove, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet, cellProgressByCell } =
     buildCellDecisionHelpers(cellProgressRecords, masteryRecords, nodeStrengths);
   const overrides = await getNextCellOverrides();
 
-  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, { overrides, getNodeCloseness, getEdgeAffinity });
+  const next = advanceActiveCells(activeCells, shouldMove, isCellMastered, cellProgressByCell, { overrides, getNodeCloseness, getEdgeAffinity, prerequisitesMet });
 
   for (const override of overrides) {
     const matchingActive = activeCells.find((c) => c.cell === override.fromCell);
@@ -408,7 +455,13 @@ function candidateAxisMove(currentStats, candidateStats) {
  * @param {(currentCell:string, candidateCell:string) => number} [getEdgeAffinity] - -1/0/+1 personal friction band (buildCellDecisionHelpers); omitted/default scores every candidate 0, leaving effective friction equal to structural friction
  * @returns {Array<{cell:string, via:string, direction:string|null, friction:number, totalProblems:number}>}
  */
-export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness = () => 0, getEdgeAffinity = () => 0) {
+export function rankAdjacentCells(
+  currentCell,
+  isCellMastered,
+  getNodeCloseness = () => 0,
+  getEdgeAffinity = () => 0,
+  prerequisitesMet = () => true
+) {
   const currentStats = getCellStats(currentCell);
   const adjacent = getAdjacentCells(currentCell);
   const closenessByCell = new Map(
@@ -420,7 +473,11 @@ export function rankAdjacentCells(currentCell, isCellMastered, getNodeCloseness 
   const frictionByCell = new Map(
     adjacent.map((candidate) => [
       candidate.cell,
-      effectiveFriction(candidate.friction, getEdgeAffinity(currentCell, candidate.cell)),
+      effectiveFriction(
+        candidate.friction,
+        getEdgeAffinity(currentCell, candidate.cell),
+        prerequisitesMet(candidate.cell)
+      ),
     ])
   );
 
@@ -513,7 +570,12 @@ function getCellCloseness(record, getNodeCloseness) {
  * @param {(nodeId:string) => number} [getNodeCloseness] - see rankAdjacentCells
  * @returns {string|null} the resume cell id, or null if there's truly nothing to resume from
  */
-export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered, getNodeCloseness = () => 0, getEdgeAffinity = () => 0) {
+export function selectResumeCell(
+  cellProgressRecords,
+  shouldMove,
+  isCellMastered,
+  { getNodeCloseness = () => 0, getEdgeAffinity = () => 0, prerequisitesMet = () => true } = {}
+) {
   if (!cellProgressRecords || cellProgressRecords.length === 0) return null;
 
   const sortedByInvestment = [...cellProgressRecords].sort((a, b) => {
@@ -527,7 +589,7 @@ export function selectResumeCell(cellProgressRecords, shouldMove, isCellMastered
   for (const record of sortedByInvestment) {
     if (!shouldMove(record.cell)) return record.cell;
 
-    const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
+    const candidates = rankAdjacentCells(record.cell, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet);
     if (candidates[0]) return candidates[0].cell;
   }
 
@@ -770,7 +832,7 @@ export function advanceActiveCells(
   shouldMove,
   isCellMastered,
   cellProgressByCell,
-  { overrides = [], getNodeCloseness = () => 0, getEdgeAffinity = () => 0 } = {}
+  { overrides = [], getNodeCloseness = () => 0, getEdgeAffinity = () => 0, prerequisitesMet = () => true } = {}
 ) {
   const now = new Date().toISOString();
   const overrideByFromCell = new Map(overrides.map((o) => [o.fromCell, o]));
@@ -778,7 +840,7 @@ export function advanceActiveCells(
   let next = activeCells.map((active) => {
     if (!shouldMove(active.cell, active.attemptsAtActivation)) return active;
 
-    const candidates = rankAdjacentCells(active.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
+    const candidates = rankAdjacentCells(active.cell, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet);
     const nextCell = resolveMoveDestination(candidates, active.cell, overrideByFromCell.get(active.cell) || null);
     if (!nextCell) return active; // no adjacent cell available -- stay put defensively
 
@@ -790,7 +852,7 @@ export function advanceActiveCells(
   } else if (shouldPromoteConcurrency(next, cellProgressByCell)) {
     const primary = next.find((c) => c.role === "primary");
     const activeIds = new Set(next.map((c) => c.cell));
-    const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness, getEdgeAffinity);
+    const candidates = rankAdjacentCells(primary.cell, isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet);
     const secondaryCandidate = candidates.find((c) => !activeIds.has(c.cell));
     if (secondaryCandidate) {
       next = [...next, {

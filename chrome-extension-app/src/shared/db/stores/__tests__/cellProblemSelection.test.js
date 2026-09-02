@@ -30,7 +30,8 @@ import { getActiveCells } from '../cellSelection.js';
 import { getCellProgress } from '../cell_progress.js';
 import { getAllTagMastery } from '../tag_mastery.js';
 import { getProblemChain } from '../../../constants/masteryNodes.js';
-import { selectProblemsFromActiveCells, selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from '../cellProblemSelection.js';
+import { getAdjacentCells } from '../../../constants/cellStats.js';
+import { selectProblemsFromActiveCells, selectReplacementProblemsForCells, rankDueReviews, buildChainReadinessCheck } from '../cellProblemSelection.js';
 
 function problem(id, cell, difficulty) {
   return { id, cell, difficulty, title: `p${id}` };
@@ -325,17 +326,17 @@ describe('selectReplacementProblemsForCells', () => {
   });
 });
 
-describe('rankReviewsByActiveCellAffinity', () => {
+describe('rankDueReviews', () => {
   it('returns the input unchanged for an empty or missing list', async () => {
-    expect(await rankReviewsByActiveCellAffinity([])).toEqual([]);
-    expect(await rankReviewsByActiveCellAffinity(null)).toEqual(null);
+    expect(await rankDueReviews([])).toEqual([]);
+    expect(await rankDueReviews(null)).toEqual(null);
     expect(getActiveCells).not.toHaveBeenCalled();
   });
 
   it('returns the input unchanged when there are no active cells', async () => {
     getActiveCells.mockResolvedValue([]);
     const problems = [{ id: 1, cell: 'array::two pointers' }];
-    expect(await rankReviewsByActiveCellAffinity(problems)).toEqual(problems);
+    expect(await rankDueReviews(problems)).toEqual(problems);
   });
 
   it('ranks same-active-cell problems first, then adjacent cells, then everything else', async () => {
@@ -347,11 +348,111 @@ describe('rankReviewsByActiveCellAffinity', () => {
       { id: 3, cell: 'array::backtracking' }, // same as active cell
     ];
 
-    const ranked = await rankReviewsByActiveCellAffinity(problems);
+    const ranked = await rankDueReviews(problems);
 
     expect(ranked[0].id).toBe(3);
     expect(ranked[1].id).toBe(2);
     expect(ranked[2].id).toBe(1);
+  });
+
+  it('separates the primary thread from the secondary rather than tying them', async () => {
+    getActiveCells.mockResolvedValue([
+      { cell: 'hash table::counting', role: 'primary', activated_at: 't0' },
+      { cell: 'array::counting', role: 'secondary', activated_at: 't1' },
+    ]);
+
+    const problems = [
+      { id: 1, cell: 'graph::depth-first search' },
+      { id: 2, cell: 'array::counting' }, // secondary
+      { id: 3, cell: 'hash table::counting' }, // primary
+    ];
+
+    const ranked = await rankDueReviews(problems);
+
+    expect(ranked.map((p) => p.id)).toEqual([3, 2, 1]);
+  });
+
+  it('keeps an active cell at its own tier even when it is also adjacent to the other active cell', async () => {
+    // array::counting and hash table::counting are cross-DS neighbors via the
+    // shared technique, so the secondary is in the primary's adjacency set too.
+    getActiveCells.mockResolvedValue([
+      { cell: 'hash table::counting', role: 'primary', activated_at: 't0' },
+      { cell: 'array::counting', role: 'secondary', activated_at: 't1' },
+    ]);
+
+    const adjacentToPrimary = getAdjacentCells('hash table::counting').map((n) => n.cell);
+    expect(adjacentToPrimary).toContain('array::counting');
+
+    const problems = [
+      { id: 1, cell: 'array::sorting' }, // merely adjacent
+      { id: 2, cell: 'array::counting' }, // active-secondary AND adjacent
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
+  });
+
+  it('puts a review a full box interval past due ahead of a just-due one in the primary cell', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    const problems = [
+      { id: 1, cell: 'array::backtracking', box_level: 3, review_schedule: daysAgo(0) }, // due today, primary
+      { id: 2, cell: 'graph::depth-first search', box_level: 1, review_schedule: daysAgo(4) }, // 4 intervals late
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
+  });
+
+  it('measures lateness against the interval the review was actually scheduled with', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    const problems = [
+      // Both 2 days late, but their real intervals differ: 30 days (due 2 days
+      // ago, scheduled 32 days ago) vs 1 day. The short-interval one is 2 full
+      // intervals late and leads despite being the unrelated cell.
+      { id: 1, cell: 'array::backtracking', last_attempt_date: daysAgo(32), review_schedule: daysAgo(2) },
+      { id: 2, cell: 'graph::depth-first search', last_attempt_date: daysAgo(3), review_schedule: daysAgo(2) },
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
+  });
+
+  it('reads the real interval from the dates, not from the box level', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    // Same box level, but stability stretched one interval to 60 days and left
+    // the other at 3. Only the 3-day one is a full interval overdue.
+    const problems = [
+      { id: 1, cell: 'array::backtracking', box_level: 3, last_attempt_date: daysAgo(64), review_schedule: daysAgo(4) },
+      { id: 2, cell: 'graph::depth-first search', box_level: 3, last_attempt_date: daysAgo(7), review_schedule: daysAgo(4) },
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
+  });
+
+  it('falls back to the box table when no last_attempt_date is available', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    const problems = [
+      { id: 1, cell: 'array::backtracking', box_level: 5, review_schedule: daysAgo(2) },
+      { id: 2, cell: 'graph::depth-first search', box_level: 1, review_schedule: daysAgo(2) },
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
+  });
+
+  it('falls back to affinity order when no problem carries a usable schedule', async () => {
+    getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
+
+    const problems = [
+      { id: 1, cell: 'graph::depth-first search' },
+      { id: 2, cell: 'array::backtracking', review_schedule: 'not-a-date' },
+    ];
+
+    expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
   });
 
   it('is a stable sort -- preserves relative order among equally-ranked problems', async () => {
@@ -363,7 +464,7 @@ describe('rankReviewsByActiveCellAffinity', () => {
       { id: 3, cell: 'graph::depth-first search' },
     ];
 
-    const ranked = await rankReviewsByActiveCellAffinity(problems);
+    const ranked = await rankDueReviews(problems);
 
     // All equally "unrelated" -- original relative order must survive.
     expect(ranked.map((p) => p.id)).toEqual([1, 2, 3]);
@@ -377,7 +478,7 @@ describe('rankReviewsByActiveCellAffinity', () => {
       { id: 2, cell: 'array::backtracking' },
     ];
 
-    const ranked = await rankReviewsByActiveCellAffinity(problems);
+    const ranked = await rankDueReviews(problems);
 
     expect(ranked[0].id).toBe(2);
     expect(ranked[1].id).toBe(1);
@@ -468,5 +569,52 @@ describe('chain readiness (soft preference against compound problems with untouc
 
     expect(replacements).toHaveLength(1);
     expect(replacements[0].id).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildChainReadinessCheck — prerequisite half
+// ---------------------------------------------------------------------------
+describe('buildChainReadinessCheck — prerequisites', () => {
+  const attempted = (...tags) => tags.map((tag) => ({ tag, total_attempts: 1 }));
+
+  it('is not ready when a chain technique has an untouched prerequisite', () => {
+    // Sliding window requires two pointers. Touching sliding window itself is
+    // not enough -- the old check looked only one level deep and would have
+    // passed this.
+    getProblemChain.mockReturnValue({ ds: ['array'], techniques: ['sliding window'] });
+    const isChainReady = buildChainReadinessCheck(attempted('array', 'sliding window'));
+
+    expect(isChainReady({ id: 209 })).toBe(false);
+  });
+
+  it('is ready once the prerequisite has a real attempt', () => {
+    getProblemChain.mockReturnValue({ ds: ['array'], techniques: ['sliding window'] });
+    const isChainReady = buildChainReadinessCheck(attempted('array', 'sliding window', 'two pointers'));
+
+    expect(isChainReady({ id: 209 })).toBe(true);
+  });
+
+  it('still requires the chain nodes themselves, prerequisites aside', () => {
+    getProblemChain.mockReturnValue({ ds: ['array'], techniques: ['two pointers'] });
+    const isChainReady = buildChainReadinessCheck(attempted('array'));
+
+    expect(isChainReady({ id: 167 })).toBe(false); // two pointers untouched
+  });
+
+  it('is ready for a technique that gates nothing', () => {
+    getProblemChain.mockReturnValue({ ds: ['array'], techniques: ['two pointers'] });
+    const isChainReady = buildChainReadinessCheck(attempted('array', 'two pointers'));
+
+    expect(isChainReady({ id: 167 })).toBe(true);
+  });
+
+  it('checks every technique in a compound chain, not just the first', () => {
+    // 35% of problems chain a technique beyond their own cell, which is why
+    // readiness varies within a cell and cell-level ranking cannot see it.
+    getProblemChain.mockReturnValue({ ds: ['array'], techniques: ['sorting', 'sliding window'] });
+    const isChainReady = buildChainReadinessCheck(attempted('array', 'sorting', 'sliding window'));
+
+    expect(isChainReady({ id: 999 })).toBe(false); // sliding window still needs two pointers
   });
 });

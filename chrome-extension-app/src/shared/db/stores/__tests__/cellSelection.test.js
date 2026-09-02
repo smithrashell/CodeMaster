@@ -327,7 +327,7 @@ describe('selectResumeCell', () => {
     ];
     const getNodeCloseness = (nodeId) => ({ array: 0.5, 'two pointers': 0.9, greedy: 0.1 })[nodeId] ?? 0;
 
-    const resumeCell = selectResumeCell(records, () => false, () => false, getNodeCloseness);
+    const resumeCell = selectResumeCell(records, () => false, () => false, { getNodeCloseness });
 
     // (0.5+0.9)/2 = 0.7 beats (0.5+0.1)/2 = 0.3, despite array::greedy being touched more recently
     expect(resumeCell).toBe('array::two pointers');
@@ -344,7 +344,7 @@ describe('selectResumeCell', () => {
     // getNodeCloseness returns 0 for "none" (unregistered), same as the real buildCellDecisionHelpers behavior.
     const getNodeCloseness = (nodeId) => ({ array: 0.8, 'dynamic programming': 0.6 })[nodeId] ?? 0;
 
-    const resumeCell = selectResumeCell(records, () => false, () => false, getNodeCloseness);
+    const resumeCell = selectResumeCell(records, () => false, () => false, { getNodeCloseness });
 
     expect(resumeCell).toBe('array::dynamic programming');
   });
@@ -531,6 +531,46 @@ describe('rankAdjacentCells (real pattern_stats.json data)', () => {
     it('reads the edge in either stored direction', () => {
       const { getEdgeAffinity } = helpers({ 'dynamic programming-backtracking': 0.8 });
       expect(getEdgeAffinity('array::backtracking', 'array::dynamic programming')).toBe(-1);
+    });
+
+    it('demotes a candidate whose technique has an untouched prerequisite', () => {
+      // array::sliding window is array::two pointers' only PREREQUISITE
+      // neighbour and its biggest typed pool (48). Sliding window requires two
+      // pointers; with no mastery history at all, that is unmet.
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet } =
+        buildCellDecisionHelpers([], [], new Map());
+
+      const ranked = rankAdjacentCells(
+        'array::two pointers', isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet
+      );
+      const openTop = rankAdjacentCells('array::two pointers', isCellMastered, getNodeCloseness, getEdgeAffinity);
+
+      expect(openTop[0].cell).toBe('array::sliding window');
+      expect(ranked[0].cell).not.toBe('array::sliding window');
+      // Demoted, never removed -- a prerequisite is a cost, not a wall.
+      expect(ranked.map((c) => c.cell)).toContain('array::sliding window');
+    });
+
+    it('restores the candidate once the prerequisite has a single real attempt', () => {
+      // Satisfied by one attempt, not by mastery -- the rule is "don't route
+      // someone here who has never seen two pointers", not "master it first".
+      const mastery = [{ tag: 'two pointers', total_attempts: 1 }];
+      const { isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet } =
+        buildCellDecisionHelpers([], mastery, new Map());
+
+      const ranked = rankAdjacentCells(
+        'array::two pointers', isCellMastered, getNodeCloseness, getEdgeAffinity, prerequisitesMet
+      );
+
+      expect(ranked[0].cell).toBe('array::sliding window');
+    });
+
+    it('leaves candidates whose technique has no prerequisites alone', () => {
+      const { prerequisitesMet } = buildCellDecisionHelpers([], [], new Map());
+
+      expect(prerequisitesMet('array::sliding window')).toBe(false); // needs two pointers
+      expect(prerequisitesMet('array::two pointers')).toBe(true);    // gates nothing
+      expect(prerequisitesMet('string::counting')).toBe(true);
     });
 
     it('bands strengths so small differences do not reorder anything', () => {
