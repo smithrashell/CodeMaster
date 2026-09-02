@@ -166,15 +166,27 @@ describe('updateStabilityFSRS', () => {
       expect(result).toBe(expected);
     });
 
-    it('applies forgetting factor for wrong answer at 90 days ago', () => {
+    it('floors a wrong answer at 90 days ago at MIN_STABILITY rather than decaying past it', () => {
+      // Raw would be 0.7 * exp(-1) = 0.26, but stability is clamped to
+      // [0.5, 4.0] as of 2026-08-14 (see leitnerHelpers.clampStability).
+      // Below the floor the multiplier is small enough that
+      // calculateNextReviewDate's own 1-day minimum dominates anyway.
       const daysAgo = 90;
       const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
-      const rawStability = 1.0 * 0.7; // wrong answer
-      const forgettingFactor = Math.exp(-daysAgo / 90); // exp(-1) ≈ 0.368
-      const expected = parseFloat((rawStability * forgettingFactor).toFixed(2));
 
       const result = updateStabilityFSRS(1.0, false, pastDate);
-      expect(result).toBe(expected);
+
+      expect(result).toBe(0.5);
+    });
+
+    it('still applies the forgetting factor while the result stays above the floor', () => {
+      const daysAgo = 90;
+      const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+      const expected = parseFloat(((1.0 * 1.2 + 0.5) * Math.exp(-daysAgo / 90)).toFixed(2));
+
+      const result = updateStabilityFSRS(1.0, true, pastDate);
+
+      expect(result).toBe(expected); // 0.63 -- decayed, not clamped
     });
 
     it('reduces stability more for 180 days than 60 days', () => {

@@ -82,18 +82,6 @@ jest.mock('../../../services/storage/storageService.js', () => ({
   },
 }));
 
-jest.mock('../../../services/focus/focusCoordinationService.js', () => ({
-  __esModule: true,
-  default: {
-    getFocusDecision: jest.fn(() => ({
-      onboarding: false,
-      activeFocusTags: ['array', 'string'],
-      userPreferences: { tags: ['array'] },
-    })),
-    updateSessionState: jest.fn((state) => ({ ...state })),
-  },
-}));
-
 jest.mock('../../../services/session/interviewService.js', () => ({
   InterviewService: {
     getInterviewInsightsForAdaptiveLearning: jest.fn(() => ({})),
@@ -122,7 +110,6 @@ import {
 import { StorageService } from '../../../services/storage/storageService.js';
 import { applyEscapeHatchLogic, checkForDemotion, analyzePerformanceTrend } from '../sessionEscapeHatchHelpers.js';
 import { getRecentSessionAnalytics } from '../sessionAnalytics.js';
-import FocusCoordinationService from '../../../services/focus/focusCoordinationService.js';
 import { TagService } from '../../../services/attempts/tagServices.js';
 import { applyOnboardingSettings as _applyOnboardingSettings, applyPostOnboardingLogic as _applyPostOnboardingLogic } from '../sessionAdaptiveHelpers.js';
 import { processAttempts, calculateTagStrengths, calculateTimingFeedback, filterSessions } from '../sessionPerformanceHelpers.js';
@@ -925,13 +912,6 @@ describe('sessions.js (real fake-indexeddb)', () => {
       StorageService.setSessionState.mockResolvedValue();
       StorageService.getSettings.mockResolvedValue({ sessionLength: 10 });
 
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: ['array', 'string'],
-        userPreferences: { tags: ['array'] },
-      });
-      FocusCoordinationService.updateSessionState.mockImplementation((state) => ({ ...state }));
-
       getRecentSessionAnalytics.mockResolvedValue([]);
     });
 
@@ -948,10 +928,27 @@ describe('sessions.js (real fake-indexeddb)', () => {
     });
 
     it('uses onboarding settings when onboarding is true', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: true,
-        activeFocusTags: ['array', 'string', 'hash-table'],
-        userPreferences: { tags: ['array'] },
+      // Onboarding is now derived from num_sessions_completed (SessionLimits.isOnboarding)
+      // rather than a mocked focus decision -- 0 completed sessions means onboarding.
+      StorageService.getSessionState.mockResolvedValue({
+        id: 'session_state',
+        num_sessions_completed: 0,
+        current_difficulty_cap: 'Medium',
+        tag_index: 0,
+        difficulty_time_stats: {
+          easy: { problems: 0, total_time: 0, avg_time: 0 },
+          medium: { problems: 0, total_time: 0, avg_time: 0 },
+          hard: { problems: 0, total_time: 0, avg_time: 0 },
+        },
+        last_performance: { accuracy: null, efficiency_score: null },
+        escape_hatches: {
+          sessions_at_current_difficulty: 0,
+          last_difficulty_promotion: null,
+          sessions_without_promotion: 0,
+          activated_escape_hatches: [],
+        },
+        last_session_date: null,
+        _migrated: true,
       });
 
       const result = await buildAdaptiveSessionSettings();
@@ -1094,12 +1091,6 @@ describe('sessions.js (real fake-indexeddb)', () => {
   // =========================================================================
   describe('buildAdaptiveSessionSettings (camelCase migration)', () => {
     beforeEach(() => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: ['array', 'string'],
-        userPreferences: { tags: ['array'] },
-      });
-      FocusCoordinationService.updateSessionState.mockImplementation((state) => ({ ...state }));
       StorageService.getSettings.mockResolvedValue({ sessionLength: 10 });
       StorageService.setSessionState.mockResolvedValue();
       StorageService.migrateSessionStateToIndexedDB.mockResolvedValue(null);
@@ -1176,12 +1167,6 @@ describe('sessions.js (real fake-indexeddb)', () => {
   // =========================================================================
   describe('buildAdaptiveSessionSettings (performance metrics)', () => {
     beforeEach(() => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: ['array', 'string'],
-        userPreferences: { tags: ['array'] },
-      });
-      FocusCoordinationService.updateSessionState.mockImplementation((state) => ({ ...state }));
       StorageService.getSettings.mockResolvedValue({ sessionLength: 10 });
       StorageService.setSessionState.mockResolvedValue();
       StorageService.migrateSessionStateToIndexedDB.mockResolvedValue(null);
@@ -1328,40 +1313,24 @@ describe('sessions.js (real fake-indexeddb)', () => {
         last_session_date: null,
         _migrated: true,
       });
-      FocusCoordinationService.updateSessionState.mockImplementation((state) => ({ ...state }));
       getRecentSessionAnalytics.mockResolvedValue([]);
     });
 
-    it('falls back to focusTags when activeFocusTags is empty', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: [],
-        userPreferences: { tags: [] },
-      });
+    it('uses focusTags when available', async () => {
       TagService.getCurrentTier.mockResolvedValue({ focusTags: ['linked-list', 'tree'] });
 
       const result = await buildAdaptiveSessionSettings();
       expect(result).toBeDefined();
     });
 
-    it('falls back to ["array"] when both activeFocusTags and focusTags are empty', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: [],
-        userPreferences: { tags: [] },
-      });
+    it('falls back to ["array"] when focusTags is empty', async () => {
       TagService.getCurrentTier.mockResolvedValue({ focusTags: [] });
 
       const result = await buildAdaptiveSessionSettings();
       expect(result).toBeDefined();
     });
 
-    it('falls back to ["array"] when activeFocusTags is null', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: null,
-        userPreferences: { tags: [] },
-      });
+    it('falls back to ["array"] when focusTags is null', async () => {
       TagService.getCurrentTier.mockResolvedValue({ focusTags: null });
 
       const result = await buildAdaptiveSessionSettings();
@@ -1505,12 +1474,6 @@ describe('sessions.js (real fake-indexeddb)', () => {
       StorageService.getSessionState.mockResolvedValue(null);
       StorageService.setSessionState.mockResolvedValue();
       StorageService.getSettings.mockResolvedValue({ sessionLength: 10 });
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        onboarding: false,
-        activeFocusTags: ['array'],
-        userPreferences: { tags: ['array'] },
-      });
-      FocusCoordinationService.updateSessionState.mockImplementation((state) => ({ ...state }));
       getRecentSessionAnalytics.mockResolvedValue([]);
       TagService.getCurrentTier.mockResolvedValue({ focusTags: ['array'] });
 

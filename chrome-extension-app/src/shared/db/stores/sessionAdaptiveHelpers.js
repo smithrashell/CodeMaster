@@ -11,7 +11,7 @@ import logger from "../../utils/logging/logger.js";
 /**
  * Apply onboarding mode settings with safety constraints
  */
-export function applyOnboardingSettings(settings, sessionState, allowedTags, focusDecision) {
+export function applyOnboardingSettings(settings, sessionState, allowedTags) {
   logger.info("Onboarding mode: Enforcing session parameters for optimal learning");
 
   const maxOnboardingSessionLength = SessionLimits.getMaxSessionLength(sessionState);
@@ -38,7 +38,7 @@ export function applyOnboardingSettings(settings, sessionState, allowedTags, foc
     logger.info(`User new problems preference applied: ${userMaxNewProblems} → capped at ${numberOfNewProblems} for onboarding`);
   }
 
-  logger.info(`Focus tags from coordination service: [${allowedTags.join(', ')}] (${focusDecision.reasoning})`);
+  logger.info(`Focus tags: [${allowedTags.join(', ')}]`);
 
   return { sessionLength, numberOfNewProblems };
 }

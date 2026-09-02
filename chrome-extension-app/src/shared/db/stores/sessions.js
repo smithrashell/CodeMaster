@@ -1,7 +1,7 @@
 import { dbHelper } from "../index.js";
 import { TagService } from "../../services/attempts/tagServices.js";
 import { StorageService } from "../../services/storage/storageService.js";
-import FocusCoordinationService from "../../services/focus/focusCoordinationService.js";
+import SessionLimits from "../../utils/session/sessionLimits.js";
 import { InterviewService } from "../../services/session/interviewService.js";
 import { getRecentSessionAnalytics } from "./sessionAnalytics.js";
 import logger from "../../utils/logging/logger.js";
@@ -469,39 +469,39 @@ export async function buildAdaptiveSessionSettings() {
   const sessionStateKey = "session_state";
   const now = new Date();
 
-  const { focusDecision, focusTags, settings, userFocusAreas, sessionState } =
+  const { onboarding, focusTags, settings, userFocusAreas, sessionState } =
     await loadSessionContext(sessionStateKey);
 
-  logSessionStateDebug(sessionState, focusDecision);
+  logSessionStateDebug(sessionState, onboarding);
 
   const performanceMetrics = await calculatePerformanceMetrics(sessionState);
 
   const { sessionLength, numberOfNewProblems, allowedTags, updatedSessionState } =
     await determineSessionParameters({
-      focusDecision, settings, sessionState, performanceMetrics, focusTags, now
+      onboarding, settings, sessionState, performanceMetrics, focusTags, now
     });
 
   await StorageService.setSessionState(sessionStateKey, updatedSessionState);
 
   logAdaptiveConfig({
     sessionLength, numberOfNewProblems, allowedTags, performanceMetrics,
-    onboarding: focusDecision.onboarding, sessionState: updatedSessionState
+    onboarding, sessionState: updatedSessionState
   });
 
-  const adaptiveCap = focusDecision.onboarding ? "Easy" : updatedSessionState.current_difficulty_cap;
+  const adaptiveCap = onboarding ? "Easy" : updatedSessionState.current_difficulty_cap;
   const finalDifficultyCap = applyUserDifficultyCeiling(adaptiveCap, settings.maxDifficulty);
 
-  if (!focusDecision.onboarding) {
+  if (!onboarding) {
     await checkNewProblemDifficultyAdjustment(updatedSessionState);
     await StorageService.setSessionState(sessionStateKey, updatedSessionState);
   }
 
-  const newProblemDifficultyCap = focusDecision.onboarding
+  const newProblemDifficultyCap = onboarding
     ? "Easy"
     : applyUserDifficultyCeiling(updatedSessionState.new_problem_difficulty_cap || finalDifficultyCap, settings.maxDifficulty);
 
   const maxHardProblems = calculateMaxHardProblems(
-    performanceMetrics.accuracy, sessionLength, focusDecision.onboarding
+    performanceMetrics.accuracy, sessionLength, onboarding
   );
 
   return {
@@ -512,7 +512,7 @@ export async function buildAdaptiveSessionSettings() {
     newProblemDifficultyCap,
     userFocusAreas,
     sessionState: updatedSessionState,
-    isOnboarding: focusDecision.onboarding,
+    isOnboarding: onboarding,
     maxHardProblems,
     isAutoNewProblems: settings.numberofNewProblemsPerSession === 'auto',
   };
@@ -525,19 +525,19 @@ function applyUserDifficultyCeiling(adaptiveCap, userCap) {
 }
 
 async function loadSessionContext(sessionStateKey) {
-  const focusDecision = await FocusCoordinationService.getFocusDecision(sessionStateKey);
   const { focusTags } = await TagService.getCurrentTier();
   const settings = await StorageService.getSettings();
-  const userFocusAreas = focusDecision.userPreferences;
   const sessionState = await initializeSessionState(sessionStateKey);
+  const userFocusAreas = settings.focusAreas || [];
+  const onboarding = SessionLimits.isOnboarding(sessionState);
 
-  return { focusDecision, focusTags, settings, userFocusAreas, sessionState };
+  return { onboarding, focusTags, settings, userFocusAreas, sessionState };
 }
 
-function logSessionStateDebug(sessionState, focusDecision) {
+function logSessionStateDebug(sessionState, onboarding) {
   console.log(`Session state debug:`, {
     numSessionsCompleted: sessionState.num_sessions_completed,
-    focusDecisionOnboarding: focusDecision.onboarding,
+    onboarding,
     sessionStateKeys: Object.keys(sessionState)
   });
 }
@@ -601,17 +601,11 @@ function calculateAccuracyFromAnalytics(lastSession, currentDifficulty) {
 }
 
 async function determineSessionParameters(context) {
-  const { focusDecision, settings, sessionState, performanceMetrics, focusTags, now } = context;
+  const { onboarding, settings, sessionState, performanceMetrics, focusTags, now } = context;
 
   const interviewInsights = await InterviewService.getInterviewInsightsForAdaptiveLearning();
 
-  let allowedTags = focusDecision.activeFocusTags;
-  if (!allowedTags || allowedTags.length === 0) {
-    allowedTags = focusTags && focusTags.length > 0 ? focusTags.slice(0, 1) : ["array"];
-    logger.warn(`FocusCoordinationService returned empty tags, using fallback: ${allowedTags}`);
-  }
-
-  const onboarding = focusDecision.onboarding;
+  let allowedTags = focusTags && focusTags.length > 0 ? focusTags : ["array"];
 
   let sessionLength, numberOfNewProblems, tag_index;
 
@@ -619,7 +613,7 @@ async function determineSessionParameters(context) {
     const limitedTags = allowedTags.slice(0, 1);
     logger.info(`Onboarding: Limited focus tags to: [${limitedTags.join(', ')}]`);
 
-    const onboardingResult = applyOnboardingSettings(settings, sessionState, limitedTags, focusDecision);
+    const onboardingResult = applyOnboardingSettings(settings, sessionState, limitedTags);
     sessionLength = onboardingResult.sessionLength;
     numberOfNewProblems = onboardingResult.numberOfNewProblems;
     allowedTags = limitedTags;
@@ -644,7 +638,7 @@ async function determineSessionParameters(context) {
     tag_index = adaptiveResult.tag_index;
   }
 
-  const updatedSessionState = FocusCoordinationService.updateSessionState(sessionState, focusDecision);
+  const updatedSessionState = { ...sessionState };
   if (tag_index !== undefined) {
     updatedSessionState.tag_index = tag_index;
   }

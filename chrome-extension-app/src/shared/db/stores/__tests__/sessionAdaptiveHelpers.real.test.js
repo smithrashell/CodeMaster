@@ -197,9 +197,8 @@ describe('applyOnboardingSettings', () => {
     const settings = { sessionLength: 10, numberofNewProblemsPerSession: 3 };
     const sessionState = {};
     const allowedTags = ['array', 'dp'];
-    const focusDecision = { reasoning: 'test' };
 
-    const result = applyOnboardingSettings(settings, sessionState, allowedTags, focusDecision);
+    const result = applyOnboardingSettings(settings, sessionState, allowedTags);
 
     // getMaxSessionLength returns 6, so min(10, 6) = 6
     expect(result.sessionLength).toBeLessThanOrEqual(6);
@@ -209,14 +208,14 @@ describe('applyOnboardingSettings', () => {
 
   it('uses sessionLength when user preference is smaller than onboarding cap', () => {
     const settings = { sessionLength: 3, numberofNewProblemsPerSession: 0 };
-    const result = applyOnboardingSettings(settings, {}, ['array'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['array']);
 
     expect(result.sessionLength).toBe(3);
   });
 
   it('handles auto session length by defaulting', () => {
     const settings = { sessionLength: 'auto', numberofNewProblemsPerSession: 2 };
-    const result = applyOnboardingSettings(settings, {}, ['dp'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['dp']);
 
     // normalizeSessionLengthForCalculation('auto') => 4, min(4, 6) = 4
     expect(result.sessionLength).toBe(4);
@@ -225,7 +224,7 @@ describe('applyOnboardingSettings', () => {
 
   it('does not cap new problems when setting is "auto"', () => {
     const settings = { sessionLength: 5, numberofNewProblemsPerSession: 'auto' };
-    const result = applyOnboardingSettings(settings, {}, ['array'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['array']);
 
     // sessionLength = min(5, 6) = 5, numberOfNewProblems = 5 (no user cap)
     expect(result.sessionLength).toBe(5);
