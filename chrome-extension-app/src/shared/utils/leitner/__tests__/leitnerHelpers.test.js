@@ -4,7 +4,16 @@
  * Verifies time performance scoring based on difficulty and time_spent
  */
 
-import { applyStabilityAdjustment, calculateTimePerformanceScore, calculateNextReviewDate } from "../leitnerHelpers.js";
+import {
+  applyStabilityAdjustment,
+  calculateTimePerformanceScore,
+  calculateNextReviewDate,
+  clampStability,
+  BOX_INTERVALS,
+  MAX_STABILITY,
+  MIN_STABILITY
+} from "../leitnerHelpers.js";
+import { updateStabilityFSRS } from "../../../db/stores/problems.js";
 
 describe("applyStabilityAdjustment", () => {
   const baseProblem = { stability: 2.0, box_level: 3 };
@@ -192,6 +201,78 @@ describe("applyStabilityAdjustment — user_intent handling", () => {
 
     // No penalty for "solving" intent
     expect(result.stability).toBe(1.5);
+  });
+});
+
+describe("box level → base interval mapping", () => {
+  // Box levels are 1-based and index [box_level - 1]. Before 2026-08-14 this
+  // file indexed [box_level] against a different table, so box 1 meant 3 days
+  // and the 1-day rung was unreachable, while leitnerSystem.js's own copy
+  // meant something else again for the same level.
+  const baseDaysFor = (boxLevel) =>
+    calculateNextReviewDate({ box_level: boxLevel, stability: 2.0, cooldown_status: false }, null).nextReviewDays;
+
+  it("maps each box level to its own interval, with stability 2.0 as the neutral multiplier", () => {
+    expect(baseDaysFor(1)).toBe(1);
+    expect(baseDaysFor(2)).toBe(3);
+    expect(baseDaysFor(5)).toBe(30);
+    expect(baseDaysFor(8)).toBe(120);
+  });
+
+  it("clamps out-of-range box levels instead of returning undefined days", () => {
+    expect(baseDaysFor(0)).toBe(1);
+    expect(baseDaysFor(99)).toBe(BOX_INTERVALS[BOX_INTERVALS.length - 1]);
+  });
+
+  it("never schedules further out than the longest interval at maximum stability", () => {
+    const longest = calculateNextReviewDate(
+      { box_level: BOX_INTERVALS.length, stability: MAX_STABILITY, cooldown_status: false },
+      null
+    ).nextReviewDays;
+
+    expect(longest).toBe(240); // 120d x 2.0
+  });
+
+  it("schedules a record carrying a pre-cap legacy stability as if it were capped", () => {
+    // Real records exist at 19+, which used to schedule ~1150 days out.
+    const inflated = calculateNextReviewDate({ box_level: 7, stability: 19.17, cooldown_status: false }, null);
+    const capped = calculateNextReviewDate({ box_level: 7, stability: MAX_STABILITY, cooldown_status: false }, null);
+
+    expect(inflated.nextReviewDays).toBe(capped.nextReviewDays);
+    expect(inflated.nextReviewDays).toBe(180); // 90d x 2.0, not 90d x 9.6
+  });
+});
+
+describe("stability clamping", () => {
+  it("bounds updateStabilityFSRS no matter how long the success streak", () => {
+    let stability = 1.0;
+    for (let i = 0; i < 50; i++) {
+      stability = updateStabilityFSRS(stability, true);
+    }
+    expect(stability).toBe(MAX_STABILITY);
+  });
+
+  it("bounds it from below on a long failure streak", () => {
+    let stability = MAX_STABILITY;
+    for (let i = 0; i < 50; i++) {
+      stability = updateStabilityFSRS(stability, false);
+    }
+    expect(stability).toBe(MIN_STABILITY);
+  });
+
+  it("re-clamps after applyStabilityAdjustment's own multipliers, which run post-update", () => {
+    // updateStabilityFSRS returns at the cap, then the timePerformanceScore
+    // bonus multiplies on top -- without the second clamp this stores 4.8.
+    const atCap = jest.fn().mockReturnValue(MAX_STABILITY);
+    const result = applyStabilityAdjustment({ stability: 4.0, box_level: 3 }, { success: true }, 1.2, atCap);
+
+    expect(result.stability).toBe(MAX_STABILITY);
+  });
+
+  it("falls back to the neutral 2.0 for a missing or corrupt stability value", () => {
+    expect(clampStability(undefined)).toBe(2.0);
+    expect(clampStability(NaN)).toBe(2.0);
+    expect(clampStability("nonsense")).toBe(2.0);
   });
 });
 

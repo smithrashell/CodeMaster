@@ -5,6 +5,7 @@ import {
 // eslint-disable-next-line no-restricted-imports
 import { dbHelper } from "../../db/index.js";
 import {
+  BOX_INTERVALS,
   calculateTimePerformanceScore,
   applyBoxLevelAdjustments,
   applyStabilityAdjustment,
@@ -38,17 +39,20 @@ export async function evaluateAttempts(problem) {
       } else {
         console.info(`evaluateAttempts: Found ${attempts.length} attempts for problem ${problemId}`);
 
-        // Rebuild all stats from complete attempt history
-        let updatedProblem = reassessBoxLevel(problem, attempts);
-
-        // Recalculate stability from all attempts (FSRS model)
-        // Start from initial stability and replay each attempt
+        // Replay stability FIRST: reassessBoxLevel schedules the next review
+        // through calculateNextReviewDate, which multiplies by stability, so
+        // assigning it afterwards (as this used to) scheduled against the
+        // PREVIOUS stability value. Each step is clamped inside
+        // updateStabilityFSRS, so a long history can't run the value away.
         let stability = 1.0;
         for (const attempt of attempts) {
           const isSuccess = attempt.success;
           stability = updateStabilityFSRS(stability, !!isSuccess);
         }
-        updatedProblem.stability = parseFloat(stability.toFixed(2));
+        problem.stability = parseFloat(stability.toFixed(2));
+
+        // Rebuild all stats from complete attempt history
+        const updatedProblem = reassessBoxLevel(problem, attempts);
 
         resolve(updatedProblem);
       }
@@ -78,9 +82,7 @@ function reassessBoxLevel(problem, attempts) {
     unsuccessful_attempts: 0,
   };
 
-  const boxIntervals = [1, 3, 7, 14, 30, 60, 90, 120];
   const FAILURE_THRESHOLD = 3;
-  const COOLDOWN_REVIEW_INTERVAL = 3;
 
   // Start from the problem's existing box level, or default to 1 if not set
   let currentBoxLevel = Math.round(problem.boxLevel || problem.box_level || 1);
@@ -96,7 +98,7 @@ function reassessBoxLevel(problem, attempts) {
 
     if (isSuccess) {
       consecutiveFailures = 0;
-      currentBoxLevel = Math.min(currentBoxLevel + 1, boxIntervals.length);
+      currentBoxLevel = Math.min(currentBoxLevel + 1, BOX_INTERVALS.length);
     } else {
       consecutiveFailures++;
       if (consecutiveFailures >= FAILURE_THRESHOLD) {
@@ -111,25 +113,41 @@ function reassessBoxLevel(problem, attempts) {
   problem.box_level = currentBoxLevel;
   console.info("problem.box_level", problem.box_level);
 
-  let nextReviewDays = boxIntervals[currentBoxLevel - 1];
+  // Restore last_attempt_date from the replayed history. This function exists
+  // to rebuild properties from attempts when a record is corrupt, and the date
+  // is one of them -- the live path writes it in updateProblemStats
+  // (leitnerHelpers.js), so a record that skipped that path has it missing or
+  // stale. The attempts array is already sorted ascending, so the final entry
+  // is the most recent attempt.
+  const lastAttempt = attempts[attempts.length - 1];
+  const scheduledFrom = lastAttempt?.attempt_date || problem.last_attempt_date;
+  if (scheduledFrom) {
+    problem.last_attempt_date = scheduledFrom instanceof Date
+      ? scheduledFrom.toISOString()
+      : scheduledFrom;
+  }
 
+  // Delegated to the same function the per-attempt path uses, rather than
+  // repeating the arithmetic with a second interval table. This path used to
+  // apply NO stability multiplier at all, so running the recompute migration
+  // silently rescheduled every problem on a different formula than the one
+  // that wrote it. It also picks up the cooldown floor, which the old inline
+  // version never applied (it tested `problem.CooldownStatus`, a field that
+  // does not exist -- the real one is `cooldown_status`, set just above).
+  //
+  // Anchored on the real last attempt, not "now". The old code read
+  // `problem.lastAttemptDate`, a camelCase field nothing has ever written, so
+  // it always fell through to the current date -- meaning a full recompute
+  // pushed EVERY problem's next review into the future and silently erased the
+  // whole overdue backlog. A problem last attempted 200 days ago on a 30-day
+  // interval is 170 days overdue and must come back reading that way.
+  const { nextReviewDays, nextReviewDate } = calculateNextReviewDate(
+    problem,
+    { attempt_date: scheduledFrom }
+  );
   console.info("nextReviewDays", nextReviewDays);
-  if (problem.CooldownStatus) {
-    nextReviewDays = Math.max(nextReviewDays, COOLDOWN_REVIEW_INTERVAL);
-  }
 
-  // Ensure lastAttemptDate is valid, fallback to current date if invalid
-  const lastAttemptDate = problem.lastAttemptDate
-    ? new Date(problem.lastAttemptDate)
-    : new Date();
-  if (isNaN(lastAttemptDate.getTime())) {
-    // If still invalid, use current date
-    lastAttemptDate.setTime(Date.now());
-  }
-
-  const nextReviewDate = new Date(lastAttemptDate);
-  nextReviewDate.setDate(nextReviewDate.getDate() + nextReviewDays);
-  problem.review_schedule = nextReviewDate.toISOString();
+  problem.review_schedule = nextReviewDate;
   problem.consecutive_failures = consecutiveFailures;
 
   // Store perceived difficulty as numeric average (preserve original difficulty from standard problems)
@@ -164,7 +182,7 @@ function calculateLeitnerBox(problem, attemptData) {
   console.info("CalculateLeitnerBox - problem.consecutive_failures", problem.consecutive_failures);
   console.info("Enhanced Leitner Calculation Results:", {
     nextReviewDays,
-    stability: problem.Stability,
+    stability: problem.stability,
     boxLevel: problem.box_level,
     timePerformanceScore,
     exceededTimeLimit,
