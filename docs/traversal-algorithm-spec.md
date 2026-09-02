@@ -12,7 +12,7 @@ This spec defines how a learner moves through the DS×Technique cell graph and h
 
 **Per DS node** (14 total — `array`, `hash table`, `matrix`, `string`, `graph`, `binary tree`, `trie`, `heap (priority queue)`, `linked list`, `binary search tree`, `tree`, `queue`, `stack`, `doubly-linked list`):
 - `total_attempts`, `successful_attempts`
-- `recent_results` — ring buffer, size `MASTERY_WINDOW_SIZE = 20` (existing constant, `Utils.js:247`)
+- `recent_results` — ring buffer, sized per node by `getMasteryWindowSize` (`MASTERY_WINDOW_SIZE = 20` in `Utils.js:247` is now the ceiling, not a flat size — see "Per-node accuracy window" in §2)
 - `attempted_problem_ids`
 - `techniques_touched` — set of distinct technique nodes attempted under this DS
 - `mastered`, `mastery_date`
@@ -72,9 +72,11 @@ Reuses `calculateMasteryThreshold` (`tag_relationships.js:317-371`) unchanged fo
 | Gate | DS node | Technique node |
 |---|---|---|
 | Volume | `total_attempts ≥ minAttempts` | `total_attempts ≥ minAttempts` |
-| Unique | `unique_problems ≥ ceil(minAttempts × 0.7)` | same |
-| Accuracy | windowed ratio (last ≤20) `≥ masteryThreshold` | same |
-| **Breadth (new)** | `techniques_touched.size ≥ max(2, ceil(0.25 × techniqueCountForThisDS))` | `ds_touched.size ≥ min(2, availableDsCount)` |
+| Unique | `unique_problems ≥ min(ceil(minAttempts × 0.7), poolSize)` | same |
+| Accuracy | recency-weighted ratio over the last ≤ `getMasteryWindowSize(node)` results `≥ masteryThreshold` | same |
+| **Breadth (new)** | `techniques_touched.size ≥ min(max(2, ceil(0.25 × techniqueCountForThisDS)), availableTechniques)` | `ds_touched.size ≥ min(2, availableDsCount)` |
+
+(The `min(…, poolSize)` on unique and the outer `min(…, availableTechniques)` on breadth are the 2026-08-12 clamps — see "Gates clamped to what actually exists" below.)
 
 The breadth gate is new — `calculateMinimumAttempts` only covers volume and difficulty-tier coverage, nothing about which techniques/DS the attempts were spread across. It has to live alongside these functions' output (in the equivalent of `updateMasteryStatus`/`getMasteryRequirements`), not inside them.
 
@@ -92,7 +94,38 @@ The DS breadth gate started as `ceil(sqrt(n))`, but that scales *sublinearly* �
 
 **`isCellOverdwelled` was left untouched by the volume recalibration above, on purpose — and has since been redesigned separately (2026-07-21, same day).** See "Cell-size-adaptive, dwelling-scoped overdwell" in §1 above for the finished redesign — it no longer reads `getNodeConfig(...).minAttemptsRequired` at all, so it was correctly unaffected by (and independent of) this volume-formula change.
 
-Demotion hysteresis matches the existing `tag_mastery.js` pattern: once mastered, an accuracy dip only un-masters if it falls more than 10 points below threshold. Volume/unique/breadth gates never regress once earned.
+### Gates clamped to what actually exists (decided 2026-08-12)
+
+**Both non-accuracy formulas could demand more than a node's pool contains, producing gates no amount of practice can pass.** Found by working outward from a user question about how the breadth requirement scales, then re-run against the unique gate for the same class of bug:
+
+- **Breadth.** The DS formula's `max(2, …)` floor overshoots any node with a single available partner: `doubly-linked list` is generated with `availableTechniques: 1` but `minRequired: 2`.
+- **Unique.** `ceil(minAttempts × 0.7)` is 5 for every floor-anchored node, but `doubly-linked list`, `memoization` and `monotonic queue` have **2 problems each** — five distinct problems cannot be drawn from a two-problem pool.
+
+Either one alone makes its node permanently unmasterable, and both also pin `computeMasteryCloseness` below 1 forever, skewing the mastery-closeness tiebreak that drives cell selection (§3) toward or away from those nodes for a reason that has nothing to do with the learner.
+
+**Fix:** clamped at read time in `getMasteryRequirements` (`tag_mastery.js`) — breadth to `availableTechniques`/`availableDs`, unique to the summed `problemCounts` — rather than regenerating `node_mastery.json`, which needs the unavailable `generate_node_mastery.py` (same constraint, same workaround as the volume recalibration above). Volume is deliberately **not** clamped: it counts attempts, not distinct problems, so 6 attempts across a 2-problem pool is reachable by re-solving. Clamping to 0 (a node with no partners at all) is treated as "gate with nothing to measure" and passes trivially — `evaluateMasteryGates` short-circuits and `computeMasteryCloseness`'s `progressFraction` returns 1 for a 0 requirement. Synthetic test configs carrying no `available*`/`problemCounts` pass through unclamped, same fallback convention as everything else in that function.
+
+### Per-node accuracy window (decided 2026-08-12)
+
+**Eviction from `recent_results` is positional, so a flat 20-wide window means something very different on a 1392-problem node than on a 2-problem one.** A result leaves the buffer only after 20 *more* attempts on that node, whatever their outcome. `array` (volume requirement 42) turns its window over twice before mastery is even reachable — a genuine recent-form measure. `memoization` (2 problems) would need those same 2 problems re-solved ten times each before one early failure stopped counting, which in practice means never.
+
+**Fix:** `getMasteryWindowSize(nodeId)` returns `clamp(calculateNodeMinimumAttempts(problemCounts), MASTERY_WINDOW_FLOOR, MASTERY_WINDOW_SIZE)` — the node's own volume requirement, bounded to `[10, 20]`. 33 of 42 nodes shorten; the 9 biggest keep the full 20. Threaded through both ring-buffer writers (`updateMasteryCounters` live, `accumulateNodeStat` on full recompute, where it's resolved once per node rather than per replayed attempt) and passed to `calculateMasteryRatio` on the read path, so a record still carrying a longer pre-change buffer is judged over the node's real window immediately instead of waiting for its next attempt to trim it.
+
+**Why the floor is 10, not 6.** A window holds whole attempts, so clearing a threshold really means clearing `ceil(threshold × window) / window` — an effective bar that inflates as the window shrinks. An 0.85 node needs 17/20 (85.0%) at width 20, 9/10 (90.0%) at width 10, and **6/6 (100%)** at width 6. Scaling the window was meant to make failures age out proportionally, not to quietly raise the bar for small nodes, so the floor is set where every node tolerates at least one failure for any threshold up to 0.9 (0.85 is the highest in `node_mastery.json`). Inflation is not fully eliminated and is not monotonic in window size — the worst case across the 42 nodes is width **12** at 0.85, needing 11/12 = 91.7% (+6.7 points), marginally worse than width 10's 9/10. Quantization is inherent to any finite window (it exists at 20 too); the floor bounds the degenerate end, where an 0.85 node at width 6 would have needed a spotless record.
+
+### Recency-weighted accuracy (decided 2026-08-12)
+
+**A flat `successes / length` ignores order, and eviction is positional, so a success that displaces an older success moves the ratio by exactly zero.** Found on a real record, not by inspection: `hash table` sat at 12/20 = 60% with its four *oldest* entries all successes, so the user's next four successes were each going to report an unchanged 60% before the number finally jumped. The same blindness runs the other way — `FFFFFSSSSS` (someone who just figured it out) and `SSSSSFFFFF` (someone who just lost it) are both 50%.
+
+**Fix:** `calculateMasteryRatio` weights each result by `d^(attempts ago)` with `d = 1 − 1/W`, `W` being the node's own window — so a 20-wide node decays at 0.95, a 10-wide node at 0.90, and the effective sample is roughly `0.63W`. Every attempt stays in the denominator; they just count by age. On the real hash table buffer above, the four frozen successes now read 61.2 → 63.2 → 65.0 → 66.8 → 68.4%.
+
+**Two alternatives were rejected as unsound, not merely worse.** Evicting failures preferentially (the intuitive fix) *ratchets*: each success deletes evidence of a past failure, so a strict 50/50 performer converges toward 100% — simulated at 86% after 12 alternating attempts. Decaying by elapsed **time** does nothing at all: scaling successes and failures by the same age factor cancels in `S/T`, so the ratio is invariant and only the effective sample shrinks. The general principle is that any rule willing to drop a failure must be equally willing to drop a success, which leaves "new evidence supersedes old" as the only unbiased mechanism — which is what positional eviction already was. Its real defect was discontinuity, not bias.
+
+**The property this buys is provable.** After a success the ratio becomes `(1 + dS)/(1 + dT)` against the old `S/T`, which is strictly larger exactly when `T > S`. So a success always raises the number unless it is already 1, and a failure always lowers it unless it is already 0 — no frozen stretches, and the "N pts to go" badge on the Node Mastery page becomes an honest countdown rather than a step function.
+
+Knock-on effects, both intended: `ceil()` quantization (see the window floor above) largely dissolves, since the effective denominator is now continuous rather than an integer count; and **demotion is more responsive**, because a cluster of recent failures outweighs older successes instead of averaging against them. `tag_mastery.real.test.js`'s hysteresis fixture had to be resized accordingly — 16 successes followed by 4 failures is 80% flat but 71.1% weighted, which is what now lands in the hysteresis band.
+
+Demotion hysteresis matches the existing `tag_mastery.js` pattern: once mastered, an accuracy dip only un-masters if it falls more than 10 points below threshold. Volume/unique/breadth gates never regress once earned. Note the shorter windows make a single failure worth more (up to 10 points at width 10 vs 5 at width 20), so demotion on small nodes is correspondingly more responsive in both directions.
 
 ### Computed values (from current data)
 
