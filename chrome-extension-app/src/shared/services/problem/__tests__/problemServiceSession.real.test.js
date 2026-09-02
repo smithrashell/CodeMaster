@@ -60,7 +60,7 @@ jest.mock('../../../db/stores/problemSelectionHelpers.js', () => ({
 
 jest.mock('../../../db/stores/cellProblemSelection.js', () => ({
   selectReplacementProblemsForCells: jest.fn().mockResolvedValue([]),
-  rankReviewsByActiveCellAffinity: jest.fn((problems) => Promise.resolve(problems)),
+  rankDueReviews: jest.fn((problems) => Promise.resolve(problems)),
 }));
 
 jest.mock('../problemServiceHelpers.js', () => ({
@@ -94,7 +94,7 @@ import { getTagMastery } from '../../../db/stores/tag_mastery.js';
 import { applySafetyGuardRails } from '../../../utils/session/sessionBalancing.js';
 import { getRecentSessionAnalytics } from '../../../db/stores/sessionAnalytics.js';
 import { enrichReviewProblem, filterValidReviewProblems } from '../problemServiceHelpers.js';
-import { selectReplacementProblemsForCells, rankReviewsByActiveCellAffinity } from '../../../db/stores/cellProblemSelection.js';
+import { selectReplacementProblemsForCells, rankDueReviews } from '../../../db/stores/cellProblemSelection.js';
 
 describe('problemServiceSession', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -203,7 +203,7 @@ describe('problemServiceSession', () => {
       enrichReviewProblem.mockImplementation((p) => Promise.resolve(p));
       filterValidReviewProblems.mockImplementation((probs) => probs.filter(p => p && p.id && p.title && p.difficulty && p.tags));
       // Simulate the active-cell affinity ranking putting the same-cell problem first.
-      rankReviewsByActiveCellAffinity.mockImplementationOnce((problems) =>
+      rankDueReviews.mockImplementationOnce((problems) =>
         Promise.resolve([...problems].sort((a) => (a.cell === 'array::two pointers' ? -1 : 1)))
       );
 
@@ -213,7 +213,7 @@ describe('problemServiceSession', () => {
       const session = [];
       await addReviewProblemsToSession(session, 4, false, []);
 
-      expect(rankReviewsByActiveCellAffinity).toHaveBeenCalledWith(
+      expect(rankDueReviews).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({ cell: 'graph::dfs' }),
           expect.objectContaining({ cell: 'array::two pointers' }),
@@ -229,7 +229,7 @@ describe('problemServiceSession', () => {
       filterValidReviewProblems.mockImplementation((probs) => probs.filter(p => p && p.id && p.title && p.difficulty && p.tags));
       // Even if ranking would push it last among a larger set, a single due
       // review with an open slot must still be added.
-      rankReviewsByActiveCellAffinity.mockImplementationOnce((problems) => Promise.resolve(problems));
+      rankDueReviews.mockImplementationOnce((problems) => Promise.resolve(problems));
 
       const session = [];
       const count = await addReviewProblemsToSession(session, 10, false, []);
@@ -504,7 +504,7 @@ describe('problemServiceSession', () => {
       const session = [];
       await addPassiveMasteredReviews(session, 5, false);
 
-      expect(rankReviewsByActiveCellAffinity).toHaveBeenCalledWith(
+      expect(rankDueReviews).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({ cell: 'graph::dfs' }),
           expect.objectContaining({ cell: 'array::two pointers' }),

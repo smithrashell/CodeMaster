@@ -31,7 +31,7 @@ export async function enrichReviewProblem(reviewProblem, fetchProblemById) {
     slug: reviewProblem.slug || standardProblem.slug,
     title: reviewProblem.title || standardProblem.title,
     // Carried through so review selection can rank by cell-affinity
-    // (problemServiceSession.js's rankReviewsByActiveCellAffinity) without
+    // (cellProblemSelection.js's rankDueReviews) without
     // affecting review *timing* -- see
     // docs/issues/escape-hatch-metadata-and-session-safety.md.
     cell: reviewProblem.cell || standardProblem.cell,

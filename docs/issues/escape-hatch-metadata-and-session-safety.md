@@ -20,6 +20,20 @@ Implemented option (a), scoped down further after user pushback: the escape-hatc
 
 `pattern_ladders` now has a narrower live footprint than before this fix: only review-sourced guardrail replacements still reach it. New-problem-sourced replacements no longer do. See [[cleanup-dead-ladder-selection]].
 
+## Review ranking corrected: urgency band first, primary/secondary split (2026-08-14)
+
+The 2026-07-10 tiebreak above rested on a premise that doesn't hold — "review candidates that are already equally due." They are all *due*; they are not equally *overdue*. `getDailyReviewSchedule` returns the due set sorted most-overdue-first, and the affinity sort discarded that ordering, keeping it only as a within-bucket tiebreak. Since callers take just the first N (learning reviews get ~30% of remaining session slots), a review that came due this morning in the active cell could take the slot ahead of one weeks past due elsewhere, session after session — the exact retention failure `scheduleService.js` refuses to allow at the filtering layer, reintroduced one layer up at the ranking layer.
+
+A second gap surfaced from a user question: with two concurrently active cells, primary and secondary shared a single bucket. `getActiveCells()` returns both and the scorer flattened them with no `role` check, so a secondary-cell review and a primary-cell review were indistinguishable. Two active cells also roughly double the adjacency bucket (for `hash table::counting` + `array::counting`: 28 and 32 neighbors, overlapping in only 5, so 55 of 204 cells — 27% of the map — score as "adjacent"), which blunts the middle tier further.
+
+**Fix:** renamed to `rankDueReviews` (affinity is no longer the primary key, so the old name would mislead) and sorted on three keys:
+
+1. **Urgency band** — `intervalsOverdue >= 1`. Lateness is measured against the problem's *own* box interval (`BOX_REVIEW_INTERVAL_DAYS`, mirroring `leitnerSystem.js`), not in flat days: a box-1 problem two days late is two full intervals late, a box-5 problem two days late is a fourteenth of one. Flat days would have systematically favored low-box problems.
+2. **Affinity tier** — now four levels: primary `0`, secondary `1`, adjacent to either `2`, everything else (including problems with no `cell`) `3`. An active cell keeps its own tier even when it is also in the other active cell's adjacency set, which is the common case for two cells sharing an axis.
+3. **Incoming order** — still most-overdue-first, as the final deterministic tiebreak.
+
+Review *timing* remains untouched: nothing reschedules, delays, or skips a due review. This only orders the due set for slot assignment, in both `addReviewProblemsToSession` (box 1-5) and `addPassiveMasteredReviews` (box 6-8), where the urgency band also earns its keep — a mastered problem months past its 90/120-day interval is the one worth resurfacing first.
+
 ## Problem Summary
 
 Two related issues with the difficulty progression system:
