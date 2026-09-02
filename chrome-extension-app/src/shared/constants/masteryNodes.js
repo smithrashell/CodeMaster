@@ -139,6 +139,25 @@ export function getProblemChain(problem) {
   };
 }
 
+/**
+ * A problem's full ranked solution list, exactly as classified -- every
+ * solution's ds/techniques/time/space/rationale, unfiltered. Unlike
+ * getProblemChain (which keeps only registered nodes, because it feeds mastery
+ * credit), this is the DISPLAY view: a learner should see the real approach
+ * even where part of it isn't a creditable node.
+ *
+ * Note the `rank` field is not unique -- Number of Islands carries two rank-1
+ * entries (DFS and BFS) followed by a rank-3. Callers must treat array order,
+ * not `rank`, as the authority on which solution is the optimal one.
+ * @param {Object} problem - Needs one of: leetcode_id, id, problem_id, slug
+ * @returns {Array<Object>|null} Ranked solutions, or null when unclassified
+ */
+export function getProblemSolutions(problem) {
+  const full = resolveProblemRecord(problem);
+  if (!full?.solutions?.length) return null;
+  return full.solutions;
+}
+
 let compoundProblemsCache = null;
 
 /**

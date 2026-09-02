@@ -1,52 +1,45 @@
-
 import { useCallback } from 'react';
-import { calculatePopoverPosition } from '../components/strategy/floatingHintHelpers.js';
 
+/**
+ * Open/close handlers for the floating hint popover.
+ *
+ * No positioning work here: SmartPopover measures itself against the target and
+ * anchors to the edge it grows away from, so there is nothing to pre-compute.
+ */
 export const useFloatingHintHandlers = ({
   opened,
   setOpened,
   onOpen,
   onClose,
   problemTags,
-  hints,
-  expandedHints,
-  buttonRef,
-  popoverWidth
+  totalRungs,
+  revealedCount
 }) => {
-
   const handlePopoverClose = useCallback(() => {
     setOpened(false);
     if (onClose) {
       onClose({
         problemTags,
-        hintsCount: hints.length,
-        expandedHintsCount: expandedHints.size,
+        totalRungs,
+        revealedCount,
         timestamp: new Date().toISOString(),
       });
     }
-  }, [onClose, problemTags, hints.length, expandedHints.size, setOpened]);
-
+  }, [onClose, problemTags, totalRungs, revealedCount, setOpened]);
 
   const handleButtonClick = useCallback(() => {
     const newOpened = !opened;
     setOpened(newOpened);
 
-
-    if (newOpened) {
-
-      setTimeout(() => {
-        calculatePopoverPosition(buttonRef, popoverWidth, 8);
-      }, 0);
-
-      if (onOpen) {
-        onOpen({
-          problemTags,
-          hintsCount: hints.length,
-          timestamp: new Date().toISOString(),
-        });
-      }
+    if (newOpened && onOpen) {
+      onOpen({
+        problemTags,
+        totalRungs,
+        revealedCount,
+        timestamp: new Date().toISOString(),
+      });
     }
-  }, [opened, onOpen, problemTags, hints.length, setOpened, buttonRef, popoverWidth]);
+  }, [opened, onOpen, problemTags, totalRungs, revealedCount, setOpened]);
 
   return {
     handlePopoverClose,

@@ -3,6 +3,10 @@
  *
  * Uses a real in-memory IndexedDB (via fake-indexeddb) so that DB-accessing
  * functions exercise actual IndexedDB transactions.
+ *
+ * The store is node-keyed as of v56: the lookup half of this module now
+ * re-exports constants/nodePrimers.js (pure, bundled), and the store itself
+ * only holds the seeded mirror.
  */
 
 // -- Mocks (before imports) --------------------------------------------------
@@ -11,22 +15,26 @@ jest.mock('../../index.js', () => ({
   dbHelper: { openDB: jest.fn() },
 }));
 
-jest.mock('../../../constants/strategy_data.json', () => [
-  {
-    tag: 'array',
-    overview: 'Array overview',
-    patterns: ['greedy', 'sorting'],
-    related: ['hash table', 'two pointers'],
-    strategy: 'Use index-based traversal.',
-  },
-  {
-    tag: 'hash table',
-    overview: 'Hash table overview',
-    patterns: ['counting'],
-    related: ['array'],
-    strategy: 'Use hash maps for O(1) lookups.',
-  },
-]);
+// Mocked at the JSON module both this store and constants/nodePrimers.js load.
+jest.mock('../../../constants/strategy_data.json', () => ({
+  generatedFrom: { notes: [] },
+  nodes: [
+    {
+      node: 'array',
+      node_type: 'ds',
+      overview: 'Array overview',
+      strategy: 'Use index-based traversal.',
+      trigger: 'Input is a flat indexed sequence.',
+    },
+    {
+      node: 'hash table',
+      node_type: 'ds',
+      overview: 'Hash table overview',
+      strategy: 'Use hash maps for O(1) lookups.',
+      trigger: 'You are scanning to answer "have I seen this?"',
+    },
+  ],
+}));
 
 // -- Imports -----------------------------------------------------------------
 
@@ -39,11 +47,12 @@ import {
 } from '../../../../../test/testDbHelper.js';
 
 import {
-  getStrategyForTag,
+  getStrategyForNode,
+  getAllStrategyNodes,
   getAllStrategies,
   isStrategyDataLoaded,
   insertStrategyData,
-  getAllStrategyTags,
+  getAllSeededStrategyNodes,
 } from '../strategy_data.js';
 
 // -- Lifecycle ---------------------------------------------------------------
@@ -59,31 +68,38 @@ afterEach(() => {
   closeTestDb(testDb);
 });
 
-// -- getStrategyForTag (pure, no DB) -----------------------------------------
+// -- getStrategyForNode (pure, no DB) ----------------------------------------
 
-describe('getStrategyForTag', () => {
-  it('returns strategy data for a known tag (case-insensitive)', () => {
-    const result = getStrategyForTag('Array');
+describe('getStrategyForNode', () => {
+  it('returns primer content for a known node (case-insensitive)', () => {
+    const result = getStrategyForNode('Array');
     expect(result).toBeDefined();
-    expect(result.tag).toBe('array');
+    expect(result.node).toBe('array');
     expect(result.overview).toBe('Array overview');
   });
 
-  it('returns strategy data for lowercase input', () => {
-    const result = getStrategyForTag('hash table');
-    expect(result).toBeDefined();
-    expect(result.tag).toBe('hash table');
+  it('carries the recognition trigger', () => {
+    expect(getStrategyForNode('hash table').trigger).toBe(
+      'You are scanning to answer "have I seen this?"'
+    );
   });
 
-  it('returns null for an unknown tag', () => {
-    const result = getStrategyForTag('nonexistent');
-    expect(result).toBeNull();
+  it('returns null for an unknown node', () => {
+    expect(getStrategyForNode('nonexistent')).toBeNull();
   });
 
-  it('is case-insensitive for lookups', () => {
-    const result = getStrategyForTag('ARRAY');
-    expect(result).toBeDefined();
-    expect(result.tag).toBe('array');
+  it('returns null for empty input', () => {
+    expect(getStrategyForNode('')).toBeNull();
+  });
+
+  it('trims surrounding whitespace', () => {
+    expect(getStrategyForNode('  ARRAY  ').node).toBe('array');
+  });
+});
+
+describe('getAllStrategyNodes', () => {
+  it('lists every node id with primer content', () => {
+    expect(getAllStrategyNodes()).toEqual(['array', 'hash table']);
   });
 });
 
@@ -92,14 +108,14 @@ describe('getStrategyForTag', () => {
 describe('getAllStrategies', () => {
   it('returns all strategy records from the database', async () => {
     await seedStore(testDb.db, 'strategy_data', [
-      { tag: 'array', overview: 'Array overview' },
-      { tag: 'dp', overview: 'DP overview' },
+      { node: 'array', overview: 'Array overview' },
+      { node: 'dynamic programming', overview: 'DP overview' },
     ]);
 
     const result = await getAllStrategies();
 
     expect(result).toHaveLength(2);
-    expect(result.map(s => s.tag).sort()).toEqual(['array', 'dp']);
+    expect(result.map(s => s.node).sort()).toEqual(['array', 'dynamic programming']);
   });
 
   it('returns empty array when no strategies exist', async () => {
@@ -120,7 +136,7 @@ describe('getAllStrategies', () => {
 describe('isStrategyDataLoaded', () => {
   it('returns true when strategy data exists in the database', async () => {
     await seedStore(testDb.db, 'strategy_data', [
-      { tag: 'array', overview: 'Array overview' },
+      { node: 'array', overview: 'Array overview' },
     ]);
 
     const result = await isStrategyDataLoaded();
@@ -150,19 +166,28 @@ describe('isStrategyDataLoaded', () => {
 // -- insertStrategyData (real DB) --------------------------------------------
 
 describe('insertStrategyData', () => {
-  it('inserts all strategy entries when store is empty', async () => {
+  it('inserts every bundled node entry when the store is empty', async () => {
     const count = await insertStrategyData();
 
-    expect(count).toBe(2); // Two entries in mocked strategy_data.json
+    expect(count).toBe(2); // Two entries in the mocked bundle
 
     const all = await readAll(testDb.db, 'strategy_data');
     expect(all).toHaveLength(2);
-    expect(all.map(s => s.tag).sort()).toEqual(['array', 'hash table']);
+    expect(all.map(s => s.node).sort()).toEqual(['array', 'hash table']);
+  });
+
+  it('seeds records keyed by node, carrying the trigger through', async () => {
+    await insertStrategyData();
+
+    const all = await readAll(testDb.db, 'strategy_data');
+    const array = all.find(s => s.node === 'array');
+    expect(array.trigger).toBe('Input is a flat indexed sequence.');
+    expect(array.node_type).toBe('ds');
   });
 
   it('skips insertion when data already exists and returns existing count', async () => {
     await seedStore(testDb.db, 'strategy_data', [
-      { tag: 'array', overview: 'Existing' },
+      { node: 'array', overview: 'Existing' },
     ]);
 
     const count = await insertStrategyData();
@@ -182,31 +207,29 @@ describe('insertStrategyData', () => {
   });
 });
 
-// -- getAllStrategyTags (real DB) ---------------------------------------------
+// -- getAllSeededStrategyNodes (real DB) --------------------------------------
 
-describe('getAllStrategyTags', () => {
-  it('returns all tag names from the database', async () => {
+describe('getAllSeededStrategyNodes', () => {
+  it('returns all node ids from the database', async () => {
     await seedStore(testDb.db, 'strategy_data', [
-      { tag: 'array', overview: 'Array overview' },
-      { tag: 'dp', overview: 'DP overview' },
-      { tag: 'graph', overview: 'Graph overview' },
+      { node: 'array', overview: 'Array overview' },
+      { node: 'graph', overview: 'Graph overview' },
+      { node: 'trie', overview: 'Trie overview' },
     ]);
 
-    const tags = await getAllStrategyTags();
+    const nodes = await getAllSeededStrategyNodes();
 
-    expect(tags).toHaveLength(3);
-    expect(tags.sort()).toEqual(['array', 'dp', 'graph']);
+    expect(nodes).toHaveLength(3);
+    expect(nodes.sort()).toEqual(['array', 'graph', 'trie']);
   });
 
   it('returns empty array when no strategies exist', async () => {
-    const tags = await getAllStrategyTags();
-    expect(tags).toEqual([]);
+    expect(await getAllSeededStrategyNodes()).toEqual([]);
   });
 
   it('returns empty array when openDB throws', async () => {
     dbHelper.openDB.mockRejectedValueOnce(new Error('DB unavailable'));
 
-    const tags = await getAllStrategyTags();
-    expect(tags).toEqual([]);
+    expect(await getAllSeededStrategyNodes()).toEqual([]);
   });
 });

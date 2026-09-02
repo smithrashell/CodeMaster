@@ -269,24 +269,20 @@ export function createSessionAnalyticsStore(db) {
 export function createStrategyDataStore(db, transaction) {
   if (!db.objectStoreNames.contains("strategy_data")) {
     let strategyDataStore = db.createObjectStore("strategy_data", {
-      keyPath: "tag",
+      keyPath: "node",
     });
 
     // Core indexes for fast lookups
-    ensureIndex(strategyDataStore, "by_tag", "tag");
-    ensureIndex(strategyDataStore, "by_patterns", "patterns", { multiEntry: true });
-    ensureIndex(strategyDataStore, "by_related", "related", { multiEntry: true });
+    ensureIndex(strategyDataStore, "by_node", "node");
+    ensureIndex(strategyDataStore, "by_node_type", "node_type");
 
     console.info("✅ Strategy data store created with optimized indexes!");
   } else {
     // Add new indexes to existing store if they don't exist
     const strategyDataStore = transaction.objectStore("strategy_data");
 
-    if (!strategyDataStore.indexNames.contains("by_patterns")) {
-      strategyDataStore.createIndex("by_patterns", "patterns", { multiEntry: true });
-    }
-    if (!strategyDataStore.indexNames.contains("by_related")) {
-      strategyDataStore.createIndex("by_related", "related", { multiEntry: true });
+    if (!strategyDataStore.indexNames.contains("by_node_type")) {
+      strategyDataStore.createIndex("by_node_type", "node_type");
     }
   }
 }
@@ -452,11 +448,10 @@ export const STORES = [
   },
   {
     name: 'strategy_data',
-    options: { keyPath: 'tag' },
+    options: { keyPath: 'node' },
     indexes: [
-      ['by_tag', 'tag'],
-      ['by_patterns', 'patterns', { multiEntry: true }],
-      ['by_related', 'related', { multiEntry: true }],
+      ['by_node', 'node'],
+      ['by_node_type', 'node_type'],
     ],
   },
   {

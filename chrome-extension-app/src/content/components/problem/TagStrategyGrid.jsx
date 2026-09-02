@@ -3,7 +3,19 @@ import React, { useState, useCallback } from "react";
 import { useStrategy } from "../../../shared/hooks/useStrategy";
 import ChromeAPIErrorHandler from "../../../shared/services/chrome/chromeAPIErrorHandler.js";
 
+/**
+ * Node primer shown before the problem is attempted. Deliberately node-level:
+ * this surface must never touch the problem's own solution chain, because
+ * showing which nodes the answer uses before the learner starts IS the answer.
+ *
+ * The recognition cue leads, ahead of the how-to strategy, because recognizing
+ * that a problem is hash-table-shaped is the association the cell system exists
+ * to build. It sits behind a toggle rather than always-on only because stacking
+ * both texts blew the card up — collapsed, it costs one click.
+ */
 const StrategyHintContent = ({ strategy }) => {
+  const [showTrigger, setShowTrigger] = useState(false);
+
   if (!strategy) {
     return (
       <div className="tag-strategy-hint expanded">
@@ -21,28 +33,31 @@ const StrategyHintContent = ({ strategy }) => {
       <div className="tag-strategy-hint-content">
         <div className="tag-strategy-hint-header">
           <span className="tag-strategy-hint-title">
-            {strategy.tag.charAt(0).toUpperCase() + strategy.tag.slice(1)}{" "}
+            {strategy.node.charAt(0).toUpperCase() + strategy.node.slice(1)}{" "}
             Strategy
           </span>
         </div>
 
-        {strategy.strategy && (
-          <div className="tag-strategy-hint-body">{strategy.strategy}</div>
+        {strategy.trigger && (
+          <>
+            <button
+              type="button"
+              className="tag-strategy-hint-trigger-toggle"
+              onClick={() => setShowTrigger(!showTrigger)}
+              aria-expanded={showTrigger}
+              title={showTrigger ? "Hide when to reach for this" : "Show when to reach for this"}
+            >
+              <span>Reach for it when</span>
+              <span aria-hidden="true">{showTrigger ? "▲" : "▼"}</span>
+            </button>
+            {showTrigger && (
+              <div className="tag-strategy-hint-trigger">{strategy.trigger}</div>
+            )}
+          </>
         )}
 
-        {strategy.patterns && strategy.patterns.length > 0 && (
-          <div className="tag-strategy-hint-patterns">
-            <div className="tag-strategy-hint-patterns-title">
-              Key Patterns:
-            </div>
-            <div className="tag-strategy-hint-patterns-list">
-              {strategy.patterns.slice(0, 3).map((pattern, index) => (
-                <span key={index} className="tag-strategy-hint-pattern">
-                  {pattern}
-                </span>
-              ))}
-            </div>
-          </div>
+        {strategy.strategy && (
+          <div className="tag-strategy-hint-body">{strategy.strategy}</div>
         )}
       </div>
     </div>
@@ -148,14 +163,15 @@ const TagSectionHeader = ({ strategiesCount, isInterviewMode, primersAvailable, 
 );
 
 const useStrategyLoader = (problemTags) => {
-  const { primers, loading } = useStrategy(problemTags);
+  // Primers come from bundled constants, so there is nothing to wait on.
+  const { primers } = useStrategy({ tags: problemTags });
   const strategies = primers.reduce((acc, primer) => {
-    if (primer && primer.tag) {
-      acc[primer.tag] = primer;
+    if (primer && primer.node) {
+      acc[primer.node] = primer;
     }
     return acc;
   }, {});
-  return { strategies, loading };
+  return { strategies };
 };
 
 const useScrollManagement = () => {
@@ -338,7 +354,7 @@ function TagStrategyGrid({
 
   const { isInterviewMode, primersAvailable, primersEncouraged, maxStrategies, strategiesRemaining, canExpandMore } = getInterviewModeConfig(sessionType, interviewConfig, strategiesUsed);
 
-  const { strategies, loading } = useStrategyLoader(problemTags);
+  const { strategies } = useStrategyLoader(problemTags);
   const {
     ensureProblemCardVisibility,
     handleExpandedContainerScrolling,
@@ -413,10 +429,6 @@ function TagStrategyGrid({
             </React.Fragment>
           );
         })}
-
-        {loading && (
-          <div className="tag-strategy-loading">Loading strategies...</div>
-        )}
       </div>
     </div>
   );

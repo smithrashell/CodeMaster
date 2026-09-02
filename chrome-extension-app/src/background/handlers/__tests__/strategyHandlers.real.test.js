@@ -9,7 +9,6 @@
 // 1. Mocks (hoisted)
 // ---------------------------------------------------------------------------
 jest.mock('../../../shared/db/stores/strategy_data.js', () => ({
-  getStrategyForTag: jest.fn(),
   isStrategyDataLoaded: jest.fn(),
 }));
 
@@ -30,7 +29,7 @@ jest.mock('../../../shared/db/stores/relatedProblemSelection.js', () => ({
 // ---------------------------------------------------------------------------
 import { strategyHandlers } from '../strategyHandlers.js';
 
-import { getStrategyForTag, isStrategyDataLoaded } from '../../../shared/db/stores/strategy_data.js';
+import { isStrategyDataLoaded } from '../../../shared/db/stores/strategy_data.js';
 import { getAllFromStore, getRecord, addRecord, updateRecord, deleteRecord } from '../../../shared/db/core/common.js';
 import { getRelatedProblems } from '../../../shared/db/stores/relatedProblemSelection.js';
 
@@ -47,111 +46,6 @@ const noDeps = {};
 // ---------------------------------------------------------------------------
 describe('strategyHandlers', () => {
   afterEach(() => jest.clearAllMocks());
-
-  // -----------------------------------------------------------------------
-  // getStrategyForTag
-  // -----------------------------------------------------------------------
-  describe('getStrategyForTag', () => {
-    it('returns strategy data on success', async () => {
-      const strategy = { tag: 'Array', steps: ['step1'] };
-      getStrategyForTag.mockResolvedValue(strategy);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      const result = strategyHandlers.getStrategyForTag(
-        { tag: 'Array' }, noDeps, sendResponse, finishRequest
-      );
-      expect(result).toBe(true);
-      await flush();
-
-      expect(getStrategyForTag).toHaveBeenCalledWith('Array');
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', data: strategy });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('returns null when strategy not found', async () => {
-      getStrategyForTag.mockResolvedValue(null);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getStrategyForTag({ tag: 'Unknown' }, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', data: null });
-    });
-
-    it('returns error on failure', async () => {
-      getStrategyForTag.mockRejectedValue(new Error('db error'));
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getStrategyForTag({ tag: 'Fail' }, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'error', error: 'db error' });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // getStrategiesForTags
-  // -----------------------------------------------------------------------
-  describe('getStrategiesForTags', () => {
-    it('returns strategies for multiple tags', async () => {
-      getStrategyForTag
-        .mockResolvedValueOnce({ tag: 'Array', steps: [] })
-        .mockResolvedValueOnce(null) // not found
-        .mockResolvedValueOnce({ tag: 'Tree', steps: [] });
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getStrategiesForTags(
-        { tags: ['Array', 'Graph', 'Tree'] }, noDeps, sendResponse, finishRequest
-      );
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        status: 'success',
-        data: {
-          Array: { tag: 'Array', steps: [] },
-          Tree: { tag: 'Tree', steps: [] },
-        },
-      });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('continues when individual tag strategy fails', async () => {
-      getStrategyForTag
-        .mockResolvedValueOnce({ tag: 'A', steps: [] })
-        .mockRejectedValueOnce(new Error('fail'))
-        .mockResolvedValueOnce({ tag: 'C', steps: [] });
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getStrategiesForTags(
-        { tags: ['A', 'B', 'C'] }, noDeps, sendResponse, finishRequest
-      );
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        status: 'success',
-        data: expect.objectContaining({ A: expect.any(Object), C: expect.any(Object) }),
-      });
-    });
-
-    it('returns empty data when all fail individually', async () => {
-      getStrategyForTag.mockRejectedValue(new Error('all fail'));
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      strategyHandlers.getStrategiesForTags(
-        { tags: ['X', 'Y'] }, noDeps, sendResponse, finishRequest
-      );
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', data: {} });
-    });
-  });
 
   // -----------------------------------------------------------------------
   // isStrategyDataLoaded

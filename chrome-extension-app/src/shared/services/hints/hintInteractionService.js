@@ -89,6 +89,16 @@ export const HintInteractionService = {
         relationship_score: interactionData.relationship_score || null,
         session_context: interactionData.session_context || {},
 
+        // Which rung of the hint ladder this was, and how deep the ladder went
+        // (structure -> technique -> cost -> approach). Recorded, deliberately
+        // not scored: being told "reach for a hash table" is the cell system
+        // teaching the association it exists to teach, so it must not weaken
+        // mastery credit. Storing it keeps "solved cold" distinguishable from
+        // "solved after a cue" if that ever becomes worth surfacing.
+        rung_level: interactionData.rung_level ?? null,
+        rung_total: interactionData.rung_total ?? null,
+        ladder_source: interactionData.ladder_source || null,
+
         // Performance tracking
         processing_time: null, // Will be set below
       };

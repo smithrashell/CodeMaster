@@ -1,53 +1,16 @@
 
 
-import { getStrategyForTag, isStrategyDataLoaded } from "../../shared/db/stores/strategy_data.js";
+import { isStrategyDataLoaded } from "../../shared/db/stores/strategy_data.js";
 import { getAllFromStore, getRecord, addRecord, updateRecord, deleteRecord } from "../../shared/db/core/common.js";
 import { getRelatedProblems } from "../../shared/db/stores/relatedProblemSelection.js";
 
+/**
+ * The getStrategyForTag / getStrategiesForTags handlers were removed: hint
+ * content is now bundled constants (constants/solutionChain.js +
+ * constants/nodePrimers.js) that the content script reads directly, so it no
+ * longer spends message round trips fetching static text.
+ */
 export const strategyHandlers = {
-  getStrategyForTag: (request, _dependencies, sendResponse, finishRequest) => {
-    console.log(`Getting strategy for tag "${request.tag}"`);
-    (async () => {
-      try {
-        const strategy = await getStrategyForTag(request.tag);
-        console.log(`Strategy result for "${request.tag}":`, strategy ? "FOUND" : "NOT FOUND");
-        sendResponse({ status: "success", data: strategy });
-      } catch (error) {
-        console.error(`Strategy error for "${request.tag}":`, error);
-        sendResponse({ status: "error", error: error.message });
-      }
-    })().finally(finishRequest);
-    return true;
-  },
-
-  getStrategiesForTags: (request, _dependencies, sendResponse, finishRequest) => {
-    console.log(`Getting strategies for tags:`, request.tags);
-    (async () => {
-      try {
-        const strategies = {};
-        await Promise.all(
-          request.tags.map(async (tag) => {
-            try {
-              const strategy = await getStrategyForTag(tag);
-              if (strategy) {
-                strategies[tag] = strategy;
-              }
-            } catch (error) {
-              console.error(`Error getting strategy for "${tag}":`, error);
-            }
-          })
-        );
-
-        console.log(`Bulk strategies result:`, Object.keys(strategies));
-        sendResponse({ status: "success", data: strategies });
-      } catch (error) {
-        console.error(`Bulk strategies error:`, error);
-        sendResponse({ status: "error", error: error.message });
-      }
-    })().finally(finishRequest);
-    return true;
-  },
-
   isStrategyDataLoaded: (_request, _dependencies, sendResponse, finishRequest) => {
     console.log(`Handling isStrategyDataLoaded request`);
     (async () => {

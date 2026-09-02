@@ -124,9 +124,11 @@ async function loadStandardProblems(testDb, results) {
 async function seedStrategyData(testDb, results) {
   try {
     await testDb.put('strategy_data', {
-      id: 'array',
-      strategies: ['two-pointer', 'sliding-window'],
-      difficulty_levels: ['Easy', 'Medium']
+      node: 'array',
+      node_type: 'ds',
+      overview: 'Indexed sequential storage.',
+      strategy: 'Use index-based traversal.',
+      trigger: 'Input is a flat indexed sequence.'
     });
     results.strategyData = true;
     if (testDb.enableLogging) {

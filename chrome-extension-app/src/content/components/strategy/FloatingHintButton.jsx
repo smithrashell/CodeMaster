@@ -27,16 +27,15 @@ function FloatingHintButton({
   uiMode = 'full-support',
   forceOpen = false,
 }) {
-  // Use the original hooks
   const {
     opened,
     setOpened,
-    expandedHints,
-    setExpandedHints,
-    buttonRef,
+    revealedCount,
+    setRevealedCount,
     hintsUsed,
-    setHintsUsed
-  } = useFloatingHintState();
+    setHintsUsed,
+    buttonRef
+  } = useFloatingHintState(problemId);
 
   // Handle external force open trigger
   useEffect(() => {
@@ -45,28 +44,33 @@ function FloatingHintButton({
       if (onOpen) onOpen();
     }
   }, [forceOpen, opened, setOpened, onOpen]);
-  
+
   const colors = useHintThemeColors();
-  
-  // Use the shared strategy hook
-  const { hints, loading, error } = useStrategy(problemTags);
-  
+
+  // The ladder is derived from this problem's own verified solution chain,
+  // falling back to tag-resolved node cues when it isn't in the classified set.
+  const problem = useMemo(() => ({ leetcode_id: problemId }), [problemId]);
+  const { ladder, rungs, totalRungs, source } = useStrategy({
+    problem,
+    tags: problemTags
+  });
+
   // Calculate interview restrictions
-  const interviewRestrictions = useMemo(() => 
+  const interviewRestrictions = useMemo(() =>
     calculateInterviewRestrictions(interviewConfig, sessionType, hintsUsed),
     [interviewConfig, sessionType, hintsUsed]
   );
-  
-  // Use custom hook for complex business logic
+
   const {
-    contextualHints,
-    generalHints,
-    toggleHintExpansion,
-    getHintId
+    revealedRungs,
+    nextRung,
+    canReveal,
+    revealNextRung
   } = useFloatingHintLogic({
-    hints,
-    expandedHints,
-    setExpandedHints,
+    ladder,
+    rungs,
+    revealedCount,
+    setRevealedCount,
     interviewRestrictions,
     setHintsUsed,
     problemId,
@@ -75,7 +79,6 @@ function FloatingHintButton({
     onHintClick
   });
 
-  // Use custom hook for event handlers
   const {
     handlePopoverClose,
     handleButtonClick
@@ -85,18 +88,18 @@ function FloatingHintButton({
     onOpen,
     onClose,
     problemTags,
-    hints,
-    expandedHints,
-    buttonRef,
-    popoverWidth: uiMode === 'minimal-clean' ? 300 : 350
+    totalRungs,
+    revealedCount
   });
-  
-  const buttonStyles = useMemo(() => 
+
+  const buttonStyles = useMemo(() =>
     getButtonStyles(uiMode, interviewRestrictions),
     [uiMode, interviewRestrictions]
   );
-  const totalHints = hints.length;
 
+  // The badge counts what's still available, not what exists — once a rung is
+  // spent it is no longer a hint the learner can take.
+  const remainingRungs = Math.max(0, totalRungs - revealedCount);
 
   // Don't render if no tags or if hints are completely disabled in interview mode
   if (problemTags.length === 0 || !interviewRestrictions.hintsAllowed) {
@@ -110,32 +113,29 @@ function FloatingHintButton({
         handleButtonClick={handleButtonClick}
         buttonStyles={buttonStyles}
         interviewRestrictions={interviewRestrictions}
-        totalHints={totalHints}
+        totalHints={remainingRungs}
         problemTags={problemTags}
         opened={opened}
       />
-      
+
       <SmartPopover
         opened={opened}
         onClose={handlePopoverClose}
         target={buttonRef.current}
         width={uiMode === 'minimal-clean' ? 300 : 350}
-        maxHeight={400}
         colors={colors}
       >
         <FloatingHintPopoverContent
-          loading={loading}
-          error={error}
-          hints={hints}
           colors={colors}
           problemTags={problemTags}
           interviewRestrictions={interviewRestrictions}
-          generalHints={generalHints}
-          contextualHints={contextualHints}
-          expandedHints={expandedHints}
-          toggleHintExpansion={toggleHintExpansion}
-          onHintClick={onHintClick}
-          getHintId={getHintId}
+          revealedRungs={revealedRungs}
+          nextRung={nextRung}
+          rungs={rungs}
+          totalRungs={totalRungs}
+          source={source}
+          canReveal={canReveal}
+          onReveal={revealNextRung}
         />
       </SmartPopover>
     </>

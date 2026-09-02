@@ -1,8 +1,20 @@
 import React, { useState, useEffect, useRef } from "react";
 import Portal from '../ui/Portal.jsx';
 
+const TARGET_OFFSET = 8; // gap between the target and the popover
+const VIEWPORT_MARGIN = 16; // breathing room at the viewport edge
+const MIN_USABLE_SPACE = 200; // below this, a side isn't worth placing into
+
 /**
- * Calculate optimal positioning for popover based on target and viewport
+ * Calculate optimal positioning for popover based on target and viewport.
+ *
+ * The popover is anchored to the edge it grows AWAY from — `top` for bottom
+ * placement, `bottom` for top placement — so it sizes itself to its content
+ * without this function needing to know its height in advance. The returned
+ * maxHeight is the real distance to the viewport edge, so the popover only
+ * scrolls once it has actually run out of screen, rather than at a fixed
+ * guess. (It previously anchored by `top` in both directions, which forced
+ * hardcoded height guesses of 250/300/350px just to place it.)
  */
 const calculateOptimalPosition = (target, width, maxHeight) => {
   const targetRect = target.getBoundingClientRect();
@@ -11,9 +23,10 @@ const calculateOptimalPosition = (target, width, maxHeight) => {
     height: window.innerHeight,
   };
 
-  // Calculate available space in each direction
-  const spaceBelow = viewport.height - targetRect.bottom;
-  const spaceAbove = targetRect.top;
+  // Usable space in each direction, already discounting the gap and margin.
+  const spaceBelow =
+    viewport.height - targetRect.bottom - TARGET_OFFSET - VIEWPORT_MARGIN;
+  const spaceAbove = targetRect.top - TARGET_OFFSET - VIEWPORT_MARGIN;
   const spaceRight = viewport.width - targetRect.left;
   const spaceLeft = targetRect.right;
 
@@ -23,11 +36,8 @@ const calculateOptimalPosition = (target, width, maxHeight) => {
     Math.max(280, spaceRight - 20, spaceLeft - 20)
   );
 
-  // Determine vertical placement (bottom vs top)
-  const requiredHeight = Math.min(maxHeight, 350);
-  const useBottom =
-    spaceBelow >= requiredHeight + 20 ||
-    (spaceBelow > spaceAbove && spaceBelow >= 200);
+  // Prefer below; only flip above when below is cramped and above is roomier.
+  const useBottom = spaceBelow >= MIN_USABLE_SPACE || spaceBelow >= spaceAbove;
 
   // Determine horizontal placement (start vs end)
   let useStart = spaceRight >= optimalWidth + 10;
@@ -41,44 +51,31 @@ const calculateOptimalPosition = (target, width, maxHeight) => {
     optimalWidth = Math.min(optimalWidth, viewport.width - 40);
   }
 
-  // Calculate actual positions
-  let x, y;
-  let placement;
+  const rawX = useStart ? targetRect.left : targetRect.right - optimalWidth;
+  const x = Math.max(
+    10,
+    Math.min(rawX, viewport.width - optimalWidth - 10)
+  );
 
-  if (useBottom) {
-    y = targetRect.bottom + 8; // 8px offset below target
-    placement = useStart ? "bottom-start" : "bottom-end";
-  } else {
-    y = targetRect.top - Math.min(maxHeight, 250) - 8; // 8px offset above target
-    placement = useStart ? "top-start" : "top-end";
-  }
+  const anchor = useBottom
+    ? { top: targetRect.bottom + TARGET_OFFSET }
+    : { bottom: viewport.height - targetRect.top + TARGET_OFFSET };
 
-  if (useStart) {
-    x = targetRect.left;
-  } else {
-    x = targetRect.right - optimalWidth;
-  }
+  const availableHeight = Math.max(
+    MIN_USABLE_SPACE,
+    useBottom ? spaceBelow : spaceAbove
+  );
 
-  // Ensure popover doesn't go off screen horizontally
-  x = Math.max(10, Math.min(x, viewport.width - optimalWidth - 10));
-
-  // Ensure popover doesn't go off screen vertically
-  if (useBottom) {
-    // For bottom placement, ensure there's enough space for the full popover
-    const availableBottomSpace = viewport.height - y;
-    if (availableBottomSpace < Math.min(maxHeight, 300)) {
-      // Not enough space below, switch to top placement
-      y = targetRect.top - Math.min(maxHeight, 350) - 8;
-      placement = useStart ? "top-start" : "top-end";
-    }
-    // Ensure we don't go below viewport
-    y = Math.min(y, viewport.height - Math.min(maxHeight, 300) - 20);
-  } else {
-    // For top placement, ensure we don't go above viewport
-    y = Math.max(20, y);
-  }
-
-  return { x, y, placement, optimalWidth };
+  return {
+    x,
+    anchor,
+    placement: `${useBottom ? "bottom" : "top"}-${useStart ? "start" : "end"}`,
+    optimalWidth,
+    // The caller's maxHeight is an optional upper bound, never a floor.
+    availableHeight: maxHeight
+      ? Math.min(maxHeight, availableHeight)
+      : availableHeight,
+  };
 };
 
 /**
@@ -142,7 +139,9 @@ const getArrowStyles = (placement, actualWidth) => {
 const getPopoverStyles = (position, actualWidth, maxHeight, colors = {}) => ({
   position: "fixed",
   left: position.x,
-  top: position.y,
+  // `top` for bottom placement, `bottom` for top placement — see
+  // calculateOptimalPosition. Height stays unset so the box fits its content.
+  ...position.anchor,
   width: actualWidth,
   maxHeight: maxHeight,
   backgroundColor: colors.expandedBg || "white",
@@ -157,52 +156,47 @@ const getPopoverStyles = (position, actualWidth, maxHeight, colors = {}) => ({
   scrollbarColor: `${colors.borderColor || "#cccccc"} ${colors.expandedBg || "transparent"}`,
 });
 
-/**
- * SmartPopover - Intelligent popover that never gets cut off at screen edges
- * Calculates optimal positioning based on available viewport space
- */
-const SmartPopover = ({
-  opened,
-  onClose,
-  target,
-  children,
-  width = 350,
-  maxHeight = 400,
-  colors = {},
-}) => {
-  const popoverRef = useRef(null);
-  const [position, setPosition] = useState({
-    x: 0,
-    y: 0,
-    placement: "bottom-start",
+/** Keeps the popover anchored to its target across resize and scroll. */
+const usePopoverPlacement = ({ opened, target, width, maxHeight }) => {
+  const [placement, setPlacement] = useState({
+    position: { x: 0, anchor: { top: 0 }, placement: "bottom-start" },
+    actualWidth: width,
+    availableHeight: maxHeight,
   });
-  const [actualWidth, setActualWidth] = useState(width);
 
   useEffect(() => {
-    if (!opened || !target) return;
+    if (!opened || !target) return undefined;
 
-    const updatePosition = () => {
+    const update = () => {
       const result = calculateOptimalPosition(target, width, maxHeight);
-      setPosition({ x: result.x, y: result.y, placement: result.placement });
-      setActualWidth(result.optimalWidth);
+      setPlacement({
+        position: {
+          x: result.x,
+          anchor: result.anchor,
+          placement: result.placement,
+        },
+        actualWidth: result.optimalWidth,
+        availableHeight: result.availableHeight,
+      });
     };
 
-    // Calculate position immediately
-    updatePosition();
-
-    // Recalculate on window resize
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition);
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update);
 
     return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition);
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update);
     };
   }, [opened, target, width, maxHeight]);
 
-  // Handle click outside to close
+  return placement;
+};
+
+/** Closes the popover on an outside click or Escape. */
+const useDismiss = ({ opened, onClose, target, popoverRef }) => {
   useEffect(() => {
-    if (!opened) return;
+    if (!opened) return undefined;
 
     const handleClickOutside = (event) => {
       if (
@@ -215,28 +209,54 @@ const SmartPopover = ({
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [opened, onClose, target]);
-
-  // Handle escape key
-  useEffect(() => {
-    if (!opened) return;
-
     const handleEscape = (event) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
+      if (event.key === "Escape") onClose();
     };
 
+    document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleEscape);
-    return () => document.removeEventListener("keydown", handleEscape);
-  }, [opened, onClose]);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [opened, onClose, target, popoverRef]);
+};
+
+/**
+ * SmartPopover - Intelligent popover that never gets cut off at screen edges
+ * Calculates optimal positioning based on available viewport space
+ */
+const SmartPopover = ({
+  opened,
+  onClose,
+  target,
+  children,
+  width = 350,
+  // Optional upper bound. Left unset, the popover grows with its content until
+  // it reaches the viewport edge, and only then scrolls.
+  maxHeight = null,
+  colors = {},
+}) => {
+  const popoverRef = useRef(null);
+  const { position, actualWidth, availableHeight } = usePopoverPlacement({
+    opened,
+    target,
+    width,
+    maxHeight,
+  });
+
+  useDismiss({ opened, onClose, target, popoverRef });
 
   if (!opened) return null;
 
   const arrowStyles = getArrowStyles(position.placement, actualWidth);
-  const popoverStyles = getPopoverStyles(position, actualWidth, maxHeight, colors);
+  const popoverStyles = getPopoverStyles(
+    position,
+    actualWidth,
+    availableHeight,
+    colors
+  );
 
   return (
     <Portal>

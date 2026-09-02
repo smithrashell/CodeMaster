@@ -1,346 +1,77 @@
-/**
- * Tests for strategyService.js (180 lines, 0% coverage)
- * Tests the StrategyService class methods by mocking dependencies.
- */
+import StrategyService from "../strategyService.js";
 
-// Must mock before importing
-jest.mock('../../../shared/services/hints/StrategyCacheService.js', () => ({
+jest.mock("../../../shared/utils/logging/logger.js", () => ({
   __esModule: true,
-  default: {
-    get: jest.fn(),
-    set: jest.fn(),
-    clear: jest.fn(),
-  },
+  default: { error: jest.fn(), warn: jest.fn(), info: jest.fn() }
 }));
 
-jest.mock('../chromeMessagingService.js', () => ({
-  __esModule: true,
-  default: {
-    sendMessage: jest.fn(),
-  },
-}));
+describe("StrategyService", () => {
+  describe("getHintLadder", () => {
+    it("returns the verified chain ladder for a classified problem", () => {
+      const ladder = StrategyService.getHintLadder({ id: 3 }, ["Hash Table", "String"]);
 
-jest.mock('../../../shared/utils/logging/logger.js', () => ({
-  __esModule: true,
-  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
-  success: jest.fn(),
-  debug: jest.fn(),
-  data: jest.fn(),
-  system: jest.fn(),
-}));
-
-// Must mock PerformanceMonitor before import triggers side effects
-jest.mock('../../../shared/utils/performance/PerformanceMonitor.js', () => ({
-  __esModule: true,
-  default: {
-    startQuery: jest.fn(() => ({})),
-    endQuery: jest.fn(),
-  },
-}));
-
-import { StrategyService } from '../strategyService.js';
-import chromeMessaging from '../chromeMessagingService.js';
-import { FALLBACK_STRATEGIES } from '../strategyServiceHelpers.js';
-
-describe('StrategyService', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  // -------------------------------------------------------------------
-  // initializeStrategyData
-  // -------------------------------------------------------------------
-  describe('initializeStrategyData', () => {
-    it('returns true when data is already loaded', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(true);
-      const result = await StrategyService.initializeStrategyData();
-      expect(result).toBe(true);
+      expect(ladder.source).toBe("chain");
+      expect(ladder.rungs.map((r) => r.kind)).toEqual([
+        "structure",
+        "technique",
+        "cost",
+        "approach"
+      ]);
     });
 
-    it('returns true when data needs initialization', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(false);
-      const result = await StrategyService.initializeStrategyData();
-      expect(result).toBe(true);
+    it("falls back to tag cues when the problem isn't classified", () => {
+      const ladder = StrategyService.getHintLadder({ id: 99999999 }, ["Two Pointers"]);
+
+      expect(ladder.source).toBe("primer");
+      expect(ladder.rungs[0].nodes).toEqual(["two pointers"]);
     });
 
-    it('returns false on error', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-      const result = await StrategyService.initializeStrategyData();
-      expect(result).toBe(false);
+    it("returns null when nothing resolves", () => {
+      expect(StrategyService.getHintLadder({ id: 99999999 }, [])).toBeNull();
+    });
+
+    it("returns null rather than throwing on a malformed problem", () => {
+      expect(StrategyService.getHintLadder(null, [])).toBeNull();
     });
   });
 
-  // -------------------------------------------------------------------
-  // getStrategyForTag
-  // -------------------------------------------------------------------
-  describe('getStrategyForTag', () => {
-    it('returns strategy data from messaging service', async () => {
-      const strategyData = { strategy: 'Use two pointers', overview: 'Array basics' };
-      chromeMessaging.sendMessage.mockResolvedValue(strategyData);
+  describe("getNodePrimers", () => {
+    it("resolves page tags to node primer content", () => {
+      const primers = StrategyService.getNodePrimers(["Hash Table"]);
 
-      const result = await StrategyService.getStrategyForTag('array');
-      expect(result).toEqual(strategyData);
+      expect(primers).toHaveLength(1);
+      expect(primers[0]).toMatchObject({ node: "hash table", node_type: "ds" });
+      expect(primers[0].trigger).toBeTruthy();
     });
 
-    it('falls back to FALLBACK_STRATEGIES when messaging returns null', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(null);
-
-      const result = await StrategyService.getStrategyForTag('array');
-      expect(result).toEqual(FALLBACK_STRATEGIES['array']);
-    });
-
-    it('returns null when no strategy found anywhere', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(null);
-
-      const result = await StrategyService.getStrategyForTag('nonexistent_tag');
-      expect(result).toBeNull();
-    });
-
-    it('falls back to FALLBACK_STRATEGIES on error', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      const result = await StrategyService.getStrategyForTag('array');
-      expect(result).toEqual(FALLBACK_STRATEGIES['array']);
-    });
-
-    it('returns null on error with unknown tag', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      const result = await StrategyService.getStrategyForTag('unknown_tag_xyz');
-      expect(result).toBeNull();
+    it("returns an empty array for tags with no registered node", () => {
+      expect(StrategyService.getNodePrimers(["Not A Node"])).toEqual([]);
     });
   });
 
-  // -------------------------------------------------------------------
-  // getStrategiesForTags
-  // -------------------------------------------------------------------
-  describe('getStrategiesForTags', () => {
-    it('returns strategies for multiple tags', async () => {
-      chromeMessaging.sendMessage.mockImplementation((msg) => {
-        if (msg.tag === 'array') return Promise.resolve({ strategy: 'array strategy' });
-        if (msg.tag === 'tree') return Promise.resolve({ strategy: 'tree strategy' });
-        return Promise.resolve(null);
-      });
+  describe("getSolutionComparison", () => {
+    it("returns the optimal solution and its alternatives", () => {
+      const comparison = StrategyService.getSolutionComparison({ id: 42 });
 
-      const result = await StrategyService.getStrategiesForTags(['array', 'tree']);
-      expect(result.array).toBeDefined();
-      expect(result.tree).toBeDefined();
+      expect(comparison.optimal.techniques).toEqual(["two pointers"]);
+      expect(comparison.alternatives).toHaveLength(2);
     });
 
-    it('returns empty object on error', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      // Even with errors, individual tag failures are caught
-      // but if the outer promise fails, it returns {}
-      const result = await StrategyService.getStrategiesForTags(['array']);
-      // The result depends on whether getStrategyForTag has a fallback
-      expect(typeof result).toBe('object');
-    });
-
-    it('skips tags without strategies', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(null);
-
-      const result = await StrategyService.getStrategiesForTags(['unknown1', 'unknown2']);
-      expect(Object.keys(result).length).toBe(0);
+    it("returns null for an unclassified problem", () => {
+      expect(StrategyService.getSolutionComparison({ id: 99999999 })).toBeNull();
     });
   });
 
-  // -------------------------------------------------------------------
-  // getContextualHints
-  // -------------------------------------------------------------------
-  describe('getContextualHints', () => {
-    it('returns empty array when no tags provided', async () => {
-      const result = await StrategyService.getContextualHints([]);
-      expect(result).toEqual([]);
-    });
-
-    it('returns empty array when tags is null', async () => {
-      const result = await StrategyService.getContextualHints(null);
-      expect(result).toEqual([]);
-    });
-
-    it('returns hints for valid tags', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue({
-        strategy: 'Use two pointers',
-        strategies: [{ when: 'hash table', tip: 'Combine with hash map' }],
-      });
-
-      const result = await StrategyService.getContextualHints(['array', 'hash table'], 'Medium');
-      expect(Array.isArray(result)).toBe(true);
-    });
-
-    it('handles error gracefully', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      // Should not throw, getStrategiesForTags catches errors
-      const result = await StrategyService.getContextualHints(['array'], 'Medium');
-      expect(Array.isArray(result)).toBe(true);
-    });
-
-    it('deduplicates hints by tip content', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue({
-        strategy: 'Same tip content',
-      });
-
-      const result = await StrategyService.getContextualHints(['array', 'tree'], 'Easy');
-      // All general hints have the same tip, should be deduped
-      const tips = result.map(h => h.tip);
-      const uniqueTips = [...new Set(tips)];
-      expect(tips.length).toBe(uniqueTips.length);
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // buildOptimalHintSelection
-  // -------------------------------------------------------------------
-  describe('buildOptimalHintSelection', () => {
-    it('returns hints with balanced distribution', async () => {
-      chromeMessaging.sendMessage.mockImplementation((msg) => {
-        if (msg.type === 'getStrategyForTag') {
-          return Promise.resolve({
-            strategy: `Strategy for ${msg.tag}`,
-            overview: `Overview of ${msg.tag}`,
-          });
-        }
-        return Promise.resolve(null);
-      });
-
-      const result = await StrategyService.buildOptimalHintSelection(
-        ['array', 'hash table'],
-        'Medium'
-      );
-      expect(Array.isArray(result)).toBe(true);
-    });
-
-    it('returns empty array when strategies data is invalid', async () => {
-      jest.spyOn(StrategyService, 'getStrategiesForTags').mockResolvedValue(null);
-
-      const result = await StrategyService.buildOptimalHintSelection(['array'], 'Medium');
-      expect(result).toEqual([]);
-
-      StrategyService.getStrategiesForTags.mockRestore();
-    });
-
-    it('returns empty array on error', async () => {
-      jest.spyOn(StrategyService, 'getStrategiesForTags').mockRejectedValue(new Error('fail'));
-
-      const result = await StrategyService.buildOptimalHintSelection(['array'], 'Medium');
-      expect(result).toEqual([]);
-
-      StrategyService.getStrategiesForTags.mockRestore();
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // getTagPrimer
-  // -------------------------------------------------------------------
-  describe('getTagPrimer', () => {
-    it('returns primer data for a known tag', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue({
-        strategy: 'Use two pointers',
-        overview: 'Array basics',
-        patterns: ['Two Pointers'],
-        related: ['sorting'],
-      });
-
-      const result = await StrategyService.getTagPrimer('array');
-      expect(result).toEqual({
-        tag: 'array',
-        overview: 'Array basics',
-        strategy: 'Use two pointers',
-        patterns: ['Two Pointers'],
-        related: ['sorting'],
+  describe("getStrategyForNode", () => {
+    it("looks up primer content by node id", () => {
+      expect(StrategyService.getStrategyForNode("sliding window")).toMatchObject({
+        node: "sliding window",
+        node_type: "technique"
       });
     });
 
-    it('returns null when no strategy data found', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(null);
-
-      const result = await StrategyService.getTagPrimer('nonexistent_xyz');
-      expect(result).toBeNull();
-    });
-
-    it('returns null on error', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      const result = await StrategyService.getTagPrimer('unknown_xyz');
-      expect(result).toBeNull();
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // getTagPrimers
-  // -------------------------------------------------------------------
-  describe('getTagPrimers', () => {
-    it('returns primers for multiple tags', async () => {
-      chromeMessaging.sendMessage.mockImplementation((msg) => {
-        if (msg.tag === 'array') return Promise.resolve({ strategy: 'a', overview: 'a', patterns: [], related: [] });
-        if (msg.tag === 'tree') return Promise.resolve({ strategy: 't', overview: 't', patterns: [], related: [] });
-        return Promise.resolve(null);
-      });
-
-      const result = await StrategyService.getTagPrimers(['array', 'tree']);
-      expect(result).toHaveLength(2);
-    });
-
-    it('filters out null primers', async () => {
-      chromeMessaging.sendMessage.mockResolvedValue(null);
-
-      const result = await StrategyService.getTagPrimers(['unknown1', 'unknown2']);
-      expect(result).toHaveLength(0);
-    });
-
-    it('returns empty array on error for unknown tags', async () => {
-      chromeMessaging.sendMessage.mockRejectedValue(new Error('fail'));
-
-      // 'unknown_xyz' has no fallback, so getTagPrimer returns null -> filtered out
-      const result = await StrategyService.getTagPrimers(['unknown_xyz']);
-      expect(result).toEqual([]);
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // isStrategyDataLoaded
-  // -------------------------------------------------------------------
-  describe('isStrategyDataLoaded', () => {
-    it('returns true when background says data is loaded', async () => {
-      chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
-        if (cb) cb({ status: 'success', data: true });
-        return Promise.resolve({ status: 'success', data: true });
-      });
-
-      const result = await StrategyService.isStrategyDataLoaded();
-      expect(result).toBe(true);
-    });
-
-    it('returns false on error response', async () => {
-      chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
-        if (cb) cb({ status: 'error', error: 'not loaded' });
-        return Promise.resolve({ status: 'error', error: 'not loaded' });
-      });
-
-      const result = await StrategyService.isStrategyDataLoaded();
-      expect(result).toBe(false);
-    });
-
-    it('returns false on messaging error', async () => {
-      chrome.runtime.sendMessage.mockImplementation(() => {
-        throw new Error('Extension context invalidated');
-      });
-
-      const result = await StrategyService.isStrategyDataLoaded();
-      expect(result).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------
-  // getAllStrategyTags
-  // -------------------------------------------------------------------
-  describe('getAllStrategyTags', () => {
-    it('returns fallback strategy tags', () => {
-      const tags = StrategyService.getAllStrategyTags();
-      expect(tags).toEqual(Object.keys(FALLBACK_STRATEGIES));
-      expect(tags).toContain('array');
+    it("returns null for an unregistered id", () => {
+      expect(StrategyService.getStrategyForNode("nope")).toBeNull();
     });
   });
 });

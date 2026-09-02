@@ -8,9 +8,7 @@ import { SessionService } from "../shared/services/session/sessionService.js";
 import { AttemptsService } from "../shared/services/attempts/attemptsService.js";
 import { TagService } from "../shared/services/attempts/tagServices.js";
 import { HintInteractionService } from "../shared/services/hints/hintInteractionService.js";
-import { AlertingService } from "../shared/services/monitoring/alertingService.js";
 import { NavigationService } from "../shared/services/chrome/navigationService.js";
-import FocusCoordinationService from "../shared/services/focus/focusCoordinationService.js";
 import AccurateTimer from "../shared/utils/timing/AccurateTimer.js";
 import ChromeAPIErrorHandler from "../shared/services/chrome/chromeAPIErrorHandler.js";
 import { checkAndApplyDecay } from "../shared/services/schedule/recalibrationService.js";
@@ -81,11 +79,9 @@ setupDevTestFunctions({
   AttemptsService,
   TagService,
   HintInteractionService,
-  AlertingService,
   NavigationService,
   AccurateTimer,
   ChromeAPIErrorHandler,
-  FocusCoordinationService,
 });
 
 // Force service worker to stay active with PING handler
@@ -146,10 +142,7 @@ const handleRequest = async (request, sender, sendResponse) => {
   backgroundScriptHealth.recordRequest();
   const requestStartTime = Date.now();
 
-  let requestId = `${request.type}-${sender.tab?.id || "background"}`;
-  if (request.type === "getStrategyForTag" && request.tag) {
-    requestId = `${request.type}-${request.tag}-${sender.tab?.id || "background"}`;
-  }
+  const requestId = `${request.type}-${sender.tab?.id || "background"}`;
 
   if (activeRequests[requestId]) return;
   activeRequests[requestId] = true;

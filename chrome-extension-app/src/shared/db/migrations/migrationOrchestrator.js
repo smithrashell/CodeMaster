@@ -111,6 +111,41 @@ function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion
     console.log("🗑️ Migration v54: Deleted dead tag_taxonomy store");
   }
 
+  // Migration to version 55: three session_state rows -- tier_progress_Core
+  // Concept, tier_progress_Fundamental Technique, tier_progress_Advanced
+  // Technique -- were written by checkTierProgression, deleted alongside the
+  // rest of tier progression (v54 above). Unlike a dead STORE, deleting
+  // tag_taxonomy doesn't touch individual ROWS inside session_state (still a
+  // live store for active_cells/next_cell_override/etc.), so these three
+  // rows are permanently orphaned in any existing user's real database.
+  // Delete them explicitly.
+  if (oldVersion < 55 && newVersion >= 55 && db.objectStoreNames.contains("session_state")) {
+    const sessionStateStore = transaction.objectStore("session_state");
+    for (const staleKey of [
+      "tier_progress_Core Concept",
+      "tier_progress_Fundamental Technique",
+      "tier_progress_Advanced Technique"
+    ]) {
+      sessionStateStore.delete(staleKey);
+    }
+    console.log("🗑️ Migration v55: Deleted orphaned tier_progress_* session_state rows");
+  }
+
+  // Migration to version 56: strategy_data was keyed on LeetCode tags (keyPath
+  // "tag", 68 entries) and carried a `strategies[].when` array of cross-tag
+  // tips. Measured against the 204 live cells that array had a real tip for 58,
+  // filler for 22, and nothing for 110 -- so per-problem strategy moved onto
+  // each problem's own verified solution chain (constants/solutionChain.js) and
+  // this store was re-scoped to NODE-level primer content only (keyPath
+  // "node", 42 entries, see scripts/generate_strategy_data.js). IndexedDB
+  // can't change a keyPath in place, and the old by_patterns/by_related indexes
+  // point at deleted fields, so drop and let createStrategyDataStore recreate
+  // it; onboardingService reseeds the empty store from the bundle.
+  if (oldVersion < 56 && newVersion >= 56 && db.objectStoreNames.contains("strategy_data")) {
+    db.deleteObjectStore("strategy_data");
+    console.log("🗑️ Migration v56: Dropped tag-keyed strategy_data store (re-scoped to node-keyed primer content)");
+  }
+
   // Migration to version 45: Fix attempts store autoIncrement issue
   if (oldVersion < 45 && newVersion >= 45) {
     console.log("🔧 Migration v45: Fixing attempts store schema (removing autoIncrement)");

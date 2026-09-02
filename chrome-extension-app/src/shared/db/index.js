@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 54, // 🆙 Deleted dead tag_taxonomy store (superseded by node_mastery.json + node_relationships + cell mastery-closeness ranking)
+  version: 56, // 🆙 Re-scoped strategy_data from tag-keyed cross-tag tips to node-keyed primer content
   db: null,
   pendingConnection: null, // Track pending database connection promises
 

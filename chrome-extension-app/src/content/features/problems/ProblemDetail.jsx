@@ -13,6 +13,7 @@ import Badge from "../../components/ui/Badge.jsx";
 import Separator from "../../components/ui/Separator.jsx";
 import WhyThisProblem from "../../components/problem/WhyThisProblem";
 import TagStrategyGrid from "../../components/problem/TagStrategyGrid";
+import SolutionApproaches from "../../components/problem/SolutionApproaches.jsx";
 import { usePageTour } from "../../components/onboarding/usePageTour";
 import ChromeAPIErrorHandler from "../../../shared/services/chrome/chromeAPIErrorHandler.js";
 import logger from "../../../shared/utils/logging/logger.js";
@@ -416,6 +417,10 @@ const ProbDetail = ({ isLoading }) => {
           problemId={problemId}
           interviewConfig={interviewConfig}
           sessionType={sessionType}
+        />
+        <SolutionApproaches
+          problemId={problemId}
+          hasSolved={attemptStats.successful > 0}
         />
         {routeState?.problemData?.selectionReason && (
           <WhyThisProblem

@@ -188,7 +188,9 @@ describe('seedProductionLikeData', () => {
 
     const strategies = testDb.getStore('strategy_data');
     expect(strategies.length).toBeGreaterThanOrEqual(1);
-    expect(strategies[0].id).toBe('array');
+    // Node-keyed as of v56 — the store holds primer content per mastery node.
+    expect(strategies[0].node).toBe('array');
+    expect(strategies[0].trigger).toBeTruthy();
   });
 
   it('seeds tag_mastery and settings stores', async () => {

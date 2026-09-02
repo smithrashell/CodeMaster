@@ -29,6 +29,9 @@ strategy_*.json
 strategy_*.js
 !chrome-extension-app/src/shared/db/stores/strategy_data.js
 generate_*.js
+# Committed on purpose: this is the authoring surface for the node primer
+# content in strategy_data.json, not a generated artifact.
+!scripts/generate_strategy_data.js
 tstaus
 lint-*.txt
 batch-*.txt
