@@ -52,12 +52,17 @@ export function findClosestInProgressNode(nodeGates) {
 }
 
 /**
- * One node's status for the Node Mastery page's collapsed-row badge --
- * "mastered" / "not-started" / "close" (at most 2 gates open, named after
- * whichever has the biggest remaining count -- the actual bottleneck) /
- * "far" (more than 2 open). Same convention as Road Ahead's per-cell
- * imminence in cellTraversalService.js, just scoped to 1 node instead of the
- * 2 that back a cell.
+ * One node's status for the collapsed-row summary -- "mastered" /
+ * "not-started" / "close" (at most 2 gates open) / "far" (more than 2 open).
+ * Same convention as Road Ahead's per-cell imminence in
+ * cellTraversalService.js, just scoped to 1 node instead of the 2 that back a
+ * cell.
+ *
+ * Every in-progress level names the same thing: the gate with the biggest
+ * remaining count, i.e. the one gate that will still be blocking after all the
+ * others close. "far" used to report only openCount, which left rows with 3+
+ * open gates with no gate to point a meter at; the count is still returned
+ * alongside so the two levels stay distinguishable.
  */
 export function nodeBottleneck(nodeGate) {
   if (!nodeGate) return { level: "not-started" };
@@ -66,10 +71,29 @@ export function nodeBottleneck(nodeGate) {
 
   const gaps = unmetGatesForNode(nodeGate);
   if (gaps.length === 0) return { level: "mastered" };
-  if (gaps.length > 2) return { level: "far", openCount: gaps.length };
 
   const gap = gaps.reduce((max, g) => (g.remaining > max.remaining ? g : max), gaps[0]);
-  return { level: "close", gateKey: gap.gateKey, remaining: gap.remaining, unit: gap.unit };
+  return {
+    level: gaps.length > 2 ? "far" : "close",
+    openCount: gaps.length,
+    gateKey: gap.gateKey,
+    remaining: gap.remaining,
+    unit: gap.unit,
+  };
+}
+
+/**
+ * How many of a node's gates are cleared, out of how many actually apply to
+ * it -- the "3 of 4 gates" tally in a node row header. Gates marked
+ * applicable:false are excluded from BOTH sides, so a node with no breadth
+ * requirement reads "3 of 3", never a permanently unreachable "3 of 4".
+ */
+export function countPassedGates(nodeGate) {
+  const applicable = Object.keys(GATE_UNITS)
+    .map((gateKey) => nodeGate?.gates?.[gateKey])
+    .filter((gate) => gate && gate.applicable !== false);
+
+  return { passed: applicable.filter((gate) => gate.ok).length, total: applicable.length };
 }
 
 /**
@@ -111,4 +135,28 @@ export function sortNodeIdsUnmasteredFirst(nodeIds, nodeGates) {
     if (masteredA !== masteredB) return masteredA ? 1 : -1;
     return formatNodeName(a).localeCompare(formatNodeName(b));
   });
+}
+
+/**
+ * Unique {nodeId, nodeType} pairs across all active cells' real DS/technique
+ * nodes -- for the Overview page's individual-card-per-node focus display.
+ * Skips the "none" direct-use placeholder axis (not a real node) and any
+ * cell whose stats couldn't be resolved. A node shared by 2 concurrently
+ * active cells (e.g. same DS, different technique) is included once, not
+ * twice -- first cell wins, though nodeType can never actually disagree
+ * between occurrences since a given node id is always the same axis.
+ */
+export function collectActiveFocusNodes(activeCells) {
+  const seen = new Map();
+  for (const cell of activeCells || []) {
+    const stats = cell.cellStats;
+    if (!stats) continue;
+    if (stats.primary_ds && stats.primary_ds !== "none" && !seen.has(stats.primary_ds)) {
+      seen.set(stats.primary_ds, { nodeId: stats.primary_ds, nodeType: "ds" });
+    }
+    if (stats.primary_technique && stats.primary_technique !== "none" && !seen.has(stats.primary_technique)) {
+      seen.set(stats.primary_technique, { nodeId: stats.primary_technique, nodeType: "technique" });
+    }
+  }
+  return Array.from(seen.values());
 }

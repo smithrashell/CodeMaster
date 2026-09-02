@@ -14,8 +14,7 @@ import logger from "../../../shared/utils/logging/logger.js";
 export async function generateMasteryData(learningState) {
   try {
     const settings = await StorageService.getSettings();
-    const sessionState = await StorageService.getSessionState();
-    const focusTags = sessionState?.current_focus_tags || settings.focusAreas || [];
+    const focusTags = settings.focusAreas || [];
 
     const enhancedMasteryData = (learningState.masteryData || []).map(mastery => {
       const totalAttempts = mastery.total_attempts ?? mastery.totalAttempts ?? 0;

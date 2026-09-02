@@ -42,6 +42,14 @@ function GateBreakdown({ nodeGate }) {
  * possible on this page before -- the actual attempted-problems log for this
  * node, via the same getNodeAttemptLog/CellAttemptLog machinery Settings'
  * grid row/column click already uses.
+ *
+ * The Overview page's focus card does NOT use this component -- see
+ * dashboard/FocusNodeRow.jsx. It needs a denser, blocker-first header that
+ * earns its much wider container, and that header would be noise in this
+ * page's long scannable list. The two were briefly shared and the redesign
+ * leaked here by accident. The DS/technique type badge went with it: this
+ * page's tabs already separate the two axes, so the badge only ever rendered
+ * for that other caller.
  */
 export function NodeMasteryRow({ nodeId, nodeType, nodeGate, isExpanded, onToggle }) {
   const bottleneck = nodeBottleneck(nodeGate);
@@ -49,7 +57,7 @@ export function NodeMasteryRow({ nodeId, nodeType, nodeGate, isExpanded, onToggl
 
   return (
     <Card withBorder p={0} style={bottleneck.level === "not-started" ? { borderStyle: "dashed" } : undefined}>
-      <Group justify="space-between" wrap="nowrap" gap="xs" p="sm" onClick={onToggle} style={{ cursor: "pointer" }}>
+      <Group justify="space-between" wrap="wrap" gap="xs" p="sm" onClick={onToggle} style={{ cursor: "pointer" }}>
         <Group gap="xs" wrap="nowrap">
           <ChevronIcon size={13} color="var(--cm-text-dimmed)" />
           <Text fw={600} size="sm">{formatNodeName(nodeId)}</Text>

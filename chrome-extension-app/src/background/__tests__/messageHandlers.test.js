@@ -11,7 +11,6 @@
  */
 
 import { StorageService } from '../../shared/services/storage/storageService.js';
-import FocusCoordinationService from '../../shared/services/focus/focusCoordinationService.js';
 import * as dashboardService from '../../app/services/dashboard/dashboardService.js';
 import { ProblemService } from '../../shared/services/problem/problemService.js';
 import { SessionService } from '../../shared/services/session/sessionService.js';
@@ -19,7 +18,6 @@ import { TagService } from '../../shared/services/attempts/tagServices.js';
 
 // Mock all services
 jest.mock('../../shared/services/storage/storageService.js');
-jest.mock('../../shared/services/focus/focusCoordinationService.js');
 jest.mock('../../app/services/dashboard/dashboardService.js');
 jest.mock('../../shared/services/problem/problemService.js');
 jest.mock('../../shared/services/session/sessionService.js');
@@ -383,26 +381,9 @@ describe('Message Handlers - Focus Area Operations', () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    FocusCoordinationService.getFocusDecision = jest.fn().mockResolvedValue({
-      activeFocusTags: ['array', 'hash-table'],
-      systemRecommendation: ['array', 'hash-table', 'string'],
-      userPreferences: ['array'],
-      onboarding: false
-    });
-
     TagService.graduateFocusAreas = jest.fn().mockResolvedValue({
       graduated: ['array'],
       newFocus: ['hash-table', 'string']
-    });
-  });
-
-  describe('getFocusDecision', () => {
-    it('should return focus coordination decision', async () => {
-      const result = await FocusCoordinationService.getFocusDecision('session_state');
-
-      expect(FocusCoordinationService.getFocusDecision).toHaveBeenCalledWith('session_state');
-      expect(result).toHaveProperty('activeFocusTags');
-      expect(result).toHaveProperty('systemRecommendation');
     });
   });
 
@@ -461,19 +442,6 @@ describe('Message Handlers - Error Handling', () => {
     });
   });
 
-  describe('Malformed Data', () => {
-    it('should handle corrupted focus decision data', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        activeFocusTags: null,
-        systemRecommendation: undefined
-      });
-
-      const result = await FocusCoordinationService.getFocusDecision('session_state');
-
-      expect(result.activeFocusTags).toBeNull();
-      expect(result.systemRecommendation).toBeUndefined();
-    });
-  });
 });
 
 describe('Message Handlers - Concurrent Operations', () => {

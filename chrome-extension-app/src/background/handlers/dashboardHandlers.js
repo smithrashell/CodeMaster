@@ -14,7 +14,6 @@ import { StorageService } from "../../shared/services/storage/storageService.js"
 import { TagService } from "../../shared/services/attempts/tagServices.js";
 import { HabitLearningHelpers } from "../../shared/services/session/sessionHabitLearning.js";
 import { HintInteractionService } from "../../shared/services/hints/hintInteractionService.js";
-import FocusCoordinationService from "../../shared/services/focus/focusCoordinationService.js";
 import { getAllSessions } from "../../shared/db/stores/sessions.js";
 import { calculateTagMastery } from "../../shared/db/stores/tag_mastery.js";
 import { getAllAttempts } from "../../shared/db/stores/attempts.js";
@@ -42,7 +41,6 @@ export const dashboardHandlers = {
   getGoalsData: (request, _dependencies, sendResponse, finishRequest) => {
     (async () => {
       try {
-        const focusDecision = await FocusCoordinationService.getFocusDecision("session_state");
         const settings = await StorageService.getSettings();
 
         const [allSessions, allAttempts, allProblems, hintsUsed] = await Promise.all([
@@ -64,23 +62,8 @@ export const dashboardHandlers = {
           })()
         ]);
 
-        const focusAreas = focusDecision.activeFocusTags;
-        const userFocusAreas = focusDecision.userPreferences;
-        const systemFocusTags = focusDecision.systemRecommendation;
-
-        console.log("Goals data using coordination service:", {
-          focusAreas,
-          userFocusAreas,
-          systemFocusTags,
-          reasoning: focusDecision.algorithmReasoning
-        });
-
         const result = await getGoalsData(request.options || {}, {
           settings,
-          focusAreas,
-          userFocusAreas,
-          systemFocusTags,
-          focusDecision,
           allSessions,
           allAttempts,
           allProblems,

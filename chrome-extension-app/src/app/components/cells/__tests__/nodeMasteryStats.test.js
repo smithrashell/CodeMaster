@@ -1,4 +1,4 @@
-import { findClosestInProgressNode, nodeBottleneck, computeNodeFilterCounts, filterNodeIdsByBucket } from '../nodeMasteryStats.js';
+import { findClosestInProgressNode, nodeBottleneck, countPassedGates, computeNodeFilterCounts, filterNodeIdsByBucket, collectActiveFocusNodes } from '../nodeMasteryStats.js';
 
 function gate(ok, value, required, applicable = true) {
   return { ok, value, required, applicable };
@@ -86,7 +86,44 @@ describe('nodeBottleneck', () => {
 
   it('is "far" with an openCount when more than 2 gates are open', () => {
     const node = { mastered: false, gates: { volume: gate(false, 5, 25), unique: gate(false, 3, 15), accuracy: gate(false, 0.5, 0.7), breadth: gate(false, 0, 3) } };
-    expect(nodeBottleneck(node)).toEqual({ level: 'far', openCount: 4 });
+    expect(nodeBottleneck(node)).toMatchObject({ level: 'far', openCount: 4 });
+  });
+
+  it('names a bottleneck gate in the "far" case too, so the row still has one gate to meter', () => {
+    const node = { mastered: false, gates: { volume: gate(false, 5, 25), unique: gate(false, 3, 15), accuracy: gate(false, 0.5, 0.7), breadth: gate(false, 0, 3) } };
+    expect(nodeBottleneck(node)).toMatchObject({ gateKey: 'volume', remaining: 20, unit: 'attempts' });
+  });
+
+  it('reports openCount on a "close" node as well, so the two levels stay comparable', () => {
+    const node = {
+      mastered: false,
+      gates: { volume: gate(false, 22, 25), unique: gate(true, 15, 15), accuracy: gate(true, 0.8, 0.7), breadth: gate(false, 2, 3) },
+    };
+    expect(nodeBottleneck(node)).toMatchObject({ level: 'close', openCount: 2 });
+  });
+});
+
+describe('countPassedGates', () => {
+  it('counts cleared gates against the applicable total', () => {
+    const node = { mastered: false, gates: { volume: gate(true, 44, 21), unique: gate(false, 12, 15), accuracy: gate(false, 0.65, 0.75), breadth: gate(true, 2, 2) } };
+    expect(countPassedGates(node)).toEqual({ passed: 2, total: 4 });
+  });
+
+  it('is a full tally for a mastered node', () => {
+    const node = { mastered: true, gates: { volume: gate(true, 25, 25), unique: gate(true, 15, 15), accuracy: gate(true, 0.9, 0.7), breadth: gate(true, 6, 6) } };
+    expect(countPassedGates(node)).toEqual({ passed: 4, total: 4 });
+  });
+
+  it('excludes a non-applicable gate from BOTH sides, so the tally never reads as permanently unreachable', () => {
+    const node = {
+      mastered: false,
+      gates: { volume: gate(true, 44, 21), unique: gate(true, 15, 15), accuracy: gate(false, 0.65, 0.75), breadth: gate(false, 0, 0, false) },
+    };
+    expect(countPassedGates(node)).toEqual({ passed: 2, total: 3 });
+  });
+
+  it('is an empty tally for a missing node gate rather than throwing', () => {
+    expect(countPassedGates(undefined)).toEqual({ passed: 0, total: 0 });
   });
 });
 
@@ -117,5 +154,49 @@ describe('computeNodeFilterCounts / filterNodeIdsByBucket', () => {
 
   it('"all" is a no-op that returns every id unchanged', () => {
     expect(filterNodeIdsByBucket(nodeIds, nodeGates, 'all')).toEqual(nodeIds);
+  });
+});
+
+function cellDetail(primaryDs, primaryTechnique) {
+  return { cellStats: { primary_ds: primaryDs, primary_technique: primaryTechnique } };
+}
+
+describe('collectActiveFocusNodes', () => {
+  it('returns both nodes of a normal paired cell', () => {
+    const result = collectActiveFocusNodes([cellDetail('array', 'two pointers')]);
+    expect(result).toEqual([
+      { nodeId: 'array', nodeType: 'ds' },
+      { nodeId: 'two pointers', nodeType: 'technique' },
+    ]);
+  });
+
+  it('skips the "none" placeholder axis for a direct-use cell', () => {
+    expect(collectActiveFocusNodes([cellDetail('array', 'none')])).toEqual([
+      { nodeId: 'array', nodeType: 'ds' },
+    ]);
+    expect(collectActiveFocusNodes([cellDetail('none', 'recursion')])).toEqual([
+      { nodeId: 'recursion', nodeType: 'technique' },
+    ]);
+  });
+
+  it('dedupes a node shared by 2 concurrently active cells', () => {
+    const result = collectActiveFocusNodes([
+      cellDetail('array', 'two pointers'),
+      cellDetail('array', 'greedy'),
+    ]);
+    expect(result).toEqual([
+      { nodeId: 'array', nodeType: 'ds' },
+      { nodeId: 'two pointers', nodeType: 'technique' },
+      { nodeId: 'greedy', nodeType: 'technique' },
+    ]);
+  });
+
+  it('skips a cell whose stats could not be resolved', () => {
+    expect(collectActiveFocusNodes([{ cellStats: null }])).toEqual([]);
+  });
+
+  it('returns an empty list for no active cells', () => {
+    expect(collectActiveFocusNodes([])).toEqual([]);
+    expect(collectActiveFocusNodes(null)).toEqual([]);
   });
 });

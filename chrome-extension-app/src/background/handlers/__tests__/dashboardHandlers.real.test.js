@@ -46,13 +46,6 @@ jest.mock('../../../shared/services/hints/hintInteractionService.js', () => ({
   },
 }));
 
-jest.mock('../../../shared/services/focus/focusCoordinationService.js', () => ({
-  __esModule: true,
-  default: {
-    getFocusDecision: jest.fn(),
-  },
-}));
-
 jest.mock('../../../shared/db/stores/sessions.js', () => ({
   getAllSessions: jest.fn(),
 }));
@@ -94,7 +87,6 @@ import { StorageService } from '../../../shared/services/storage/storageService.
 import { TagService } from '../../../shared/services/attempts/tagServices.js';
 import { HabitLearningHelpers } from '../../../shared/services/session/sessionHabitLearning.js';
 import { HintInteractionService } from '../../../shared/services/hints/hintInteractionService.js';
-import FocusCoordinationService from '../../../shared/services/focus/focusCoordinationService.js';
 import { getAllSessions } from '../../../shared/db/stores/sessions.js';
 import { getAllAttempts } from '../../../shared/db/stores/attempts.js';
 import { fetchAllProblems } from '../../../shared/db/stores/problems.js';
@@ -190,13 +182,7 @@ describe('dashboardHandlers', () => {
   // getGoalsData
   // -----------------------------------------------------------------------
   describe('getGoalsData', () => {
-    it('orchestrates focus decision, settings, sessions, attempts, hints', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        activeFocusTags: ['Array'],
-        userPreferences: ['Array'],
-        systemRecommendation: ['Tree'],
-        algorithmReasoning: 'test',
-      });
+    it('orchestrates settings, sessions, attempts, hints', async () => {
       StorageService.getSettings.mockResolvedValue({ theme: 'dark' });
       getAllSessions.mockResolvedValue([{ id: 's1' }]);
       getAllAttempts.mockResolvedValue([{ id: 'a1' }]);
@@ -211,14 +197,10 @@ describe('dashboardHandlers', () => {
       dashboardHandlers.getGoalsData({ options: { x: 1 } }, noDeps, sendResponse, finishRequest);
       await flush();
 
-      expect(FocusCoordinationService.getFocusDecision).toHaveBeenCalledWith('session_state');
       expect(getGoalsData).toHaveBeenCalledWith(
         { x: 1 },
         expect.objectContaining({
           settings: { theme: 'dark' },
-          focusAreas: ['Array'],
-          userFocusAreas: ['Array'],
-          systemFocusTags: ['Tree'],
           allSessions: [{ id: 's1' }],
           allAttempts: [{ id: 'a1' }],
           allProblems: [{ id: 'p1' }],
@@ -230,12 +212,6 @@ describe('dashboardHandlers', () => {
     });
 
     it('provides fallback hints when analytics fails', async () => {
-      FocusCoordinationService.getFocusDecision.mockResolvedValue({
-        activeFocusTags: [],
-        userPreferences: [],
-        systemRecommendation: [],
-        algorithmReasoning: '',
-      });
       StorageService.getSettings.mockResolvedValue({});
       getAllSessions.mockResolvedValue([]);
       getAllAttempts.mockResolvedValue([]);
@@ -255,14 +231,14 @@ describe('dashboardHandlers', () => {
       );
     });
 
-    it('sends error when focus decision fails', async () => {
-      FocusCoordinationService.getFocusDecision.mockRejectedValue(new Error('focus fail'));
+    it('sends error when settings fetch fails', async () => {
+      StorageService.getSettings.mockRejectedValue(new Error('settings fail'));
 
       const sendResponse = sr();
       dashboardHandlers.getGoalsData({}, noDeps, sendResponse, fr());
       await flush();
 
-      expect(sendResponse).toHaveBeenCalledWith({ error: 'focus fail' });
+      expect(sendResponse).toHaveBeenCalledWith({ error: 'settings fail' });
     });
   });
 
