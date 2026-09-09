@@ -14,6 +14,49 @@ import {
 import { getWelcomeBackStrategy, createDiagnosticSession, processDiagnosticResults, createAdaptiveRecalibrationSession, processAdaptiveSessionCompletion } from "../../shared/services/schedule/recalibrationService.js";
 import { adaptiveLimitsService } from "../../shared/services/attempts/adaptiveLimitsService.js";
 
+/** Focus areas compared as a set — reordering the same cells is not a change. */
+function sameFocusAreas(a, b) {
+  const left = [...(a || [])].sort();
+  const right = [...(b || [])].sort();
+  return left.length === right.length && left.every((value, i) => value === right[i]);
+}
+
+/**
+ * Records WHEN the user last changed their focus areas, so
+ * checkSessionStaleness can offer to regenerate a session whose problems were
+ * picked for the old ones.
+ *
+ * `focusAreasLastChanged` was previously declared in the default settings and
+ * cleared after a regeneration, but never actually written by anything — so
+ * that half of the staleness check could never fire and changing focus areas
+ * mid-session silently kept serving the old selection.
+ *
+ * Stamped here rather than inside StorageService.setSettings because the
+ * SYSTEM also rewrites focusAreas (tagServicesHelpers graduates mastered nodes
+ * and auto-adds new ones). Stamping those would flag the running session as
+ * stale immediately after an attempt. Only writes arriving over Chrome
+ * messaging — i.e. from a settings UI — count as the user changing their mind.
+ *
+ * @param {Object} incoming - settings as submitted by the UI
+ * @returns {Promise<Object>} the settings to persist
+ */
+async function stampFocusAreaChange(incoming) {
+  if (!Array.isArray(incoming?.focusAreas)) return incoming;
+
+  try {
+    const current = await StorageService.getSettings();
+    if (sameFocusAreas(current?.focusAreas, incoming.focusAreas)) return incoming;
+
+    console.log("🎯 Focus areas changed by user - flagging existing sessions as stale");
+    return { ...incoming, focusAreasLastChanged: new Date().toISOString() };
+  } catch (error) {
+    // Never block a settings save on this; worst case the user isn't offered
+    // a regeneration they could have used.
+    console.warn("Could not compare focus areas, leaving change flag untouched:", error);
+    return incoming;
+  }
+}
+
 export const storageHandlers = {
   backupIndexedDB: (_request, _dependencies, sendResponse, _finishRequest) => {
     console.log("Starting backup process...");
@@ -97,9 +140,19 @@ export const storageHandlers = {
     return true;
   },
 
+  /**
+   * Settings written from a settings UI. This is the only path a USER-initiated
+   * settings change takes — the system's own focus-area rotation
+   * (tagServicesHelpers' auto-add/graduation) calls StorageService.setSettings
+   * directly and deliberately bypasses this, so it never marks sessions stale
+   * mid-session.
+   */
   setSettings: (request, _dependencies, sendResponse, finishRequest) => {
-    StorageService.setSettings(request.message)
-      .then((result) => {
+    stampFocusAreaChange(request.message)
+      .then((settings) =>
+        StorageService.setSettings(settings).then((result) => ({ result, settings }))
+      )
+      .then(({ result, settings: newSettings }) => {
         // Clear adaptiveLimitsService cache so new settings take effect immediately
         // This fixes the bug where timer limit changes weren't being applied
         adaptiveLimitsService.clearCache();
@@ -107,7 +160,7 @@ export const storageHandlers = {
 
         if (chrome.storage && chrome.storage.local) {
           chrome.storage.local.set({
-            settings: request.message
+            settings: newSettings
           }, () => {
             if (chrome.runtime.lastError) {
               console.warn("Failed to sync settings to Chrome storage:", chrome.runtime.lastError.message);
@@ -116,7 +169,6 @@ export const storageHandlers = {
 
           // Update currentInterviewMode when interview settings change
           // This ensures Timer and ProblemDetail pages reflect the correct mode
-          const newSettings = request.message;
           if (newSettings?.interviewMode) {
             const isInterviewEnabled = newSettings.interviewMode !== 'disabled';
             const interviewInfo = {

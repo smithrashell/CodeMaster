@@ -330,6 +330,94 @@ describe('storageHandlers', () => {
       );
     });
 
+    // focusAreasLastChanged is what lets checkSessionStaleness offer to
+    // regenerate a session whose problems were chosen for focus areas the user
+    // has since changed. It was declared and cleared but never written, so that
+    // half of the staleness check could never fire.
+    describe('focusAreasLastChanged', () => {
+      it('stamps the change when focus areas differ from what is stored', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockResolvedValue({ focusAreas: ['array::two pointers'] });
+
+        storageHandlers.setSettings(
+          { message: { focusAreas: ['array::sliding window'] } }, noDeps, sr(), fr()
+        );
+        await flush();
+
+        expect(StorageService.setSettings).toHaveBeenCalledWith(
+          expect.objectContaining({
+            focusAreas: ['array::sliding window'],
+            focusAreasLastChanged: expect.any(String),
+          })
+        );
+      });
+
+      it('does not stamp when the same areas are saved again', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockResolvedValue({ focusAreas: ['a', 'b'] });
+
+        storageHandlers.setSettings(
+          { message: { focusAreas: ['a', 'b'] } }, noDeps, sr(), fr()
+        );
+        await flush();
+
+        expect(StorageService.setSettings).toHaveBeenCalledWith({ focusAreas: ['a', 'b'] });
+      });
+
+      it('treats reordering as no change', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockResolvedValue({ focusAreas: ['a', 'b'] });
+
+        storageHandlers.setSettings(
+          { message: { focusAreas: ['b', 'a'] } }, noDeps, sr(), fr()
+        );
+        await flush();
+
+        expect(StorageService.setSettings).toHaveBeenCalledWith({ focusAreas: ['b', 'a'] });
+      });
+
+      it('ignores settings writes that carry no focus areas', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockResolvedValue({ focusAreas: ['a'] });
+
+        storageHandlers.setSettings(
+          { message: { theme: 'dark' } }, noDeps, sr(), fr()
+        );
+        await flush();
+
+        expect(StorageService.setSettings).toHaveBeenCalledWith({ theme: 'dark' });
+      });
+
+      it('saves anyway if the comparison read fails', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockRejectedValue(new Error('db down'));
+
+        const sendResponse = sr();
+        storageHandlers.setSettings(
+          { message: { focusAreas: ['a'] } }, noDeps, sendResponse, fr()
+        );
+        await flush();
+
+        expect(StorageService.setSettings).toHaveBeenCalledWith({ focusAreas: ['a'] });
+        expect(sendResponse).toHaveBeenCalledWith({ status: 'ok' });
+      });
+
+      it('syncs the stamped settings to chrome.storage, not the unstamped input', async () => {
+        StorageService.setSettings.mockResolvedValue({ status: 'ok' });
+        StorageService.getSettings.mockResolvedValue({ focusAreas: [] });
+
+        storageHandlers.setSettings(
+          { message: { focusAreas: ['a'] } }, noDeps, sr(), fr()
+        );
+        await flush();
+
+        expect(chrome.storage.local.set).toHaveBeenCalledWith(
+          { settings: expect.objectContaining({ focusAreasLastChanged: expect.any(String) }) },
+          expect.any(Function)
+        );
+      });
+    });
+
     it('sends error on failure', async () => {
       StorageService.setSettings.mockRejectedValue(new Error('save fail'));
 

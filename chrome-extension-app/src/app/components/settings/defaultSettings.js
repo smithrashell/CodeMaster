@@ -4,7 +4,15 @@ export const DEFAULT_SETTINGS = {
   sessionLength: 'auto', // Auto mode lets algorithm decide (3-12 problems based on performance)
   numberofNewProblemsPerSession: 2,
   limit: "off",
-  reminder: { value: false, label: "6" },
+  // Shape must match what sessionHabitLearning.checkConsistencyAlerts reads —
+  // it gates on `enabled` then each named reminder type.
+  reminder: {
+    enabled: false,
+    streakAlerts: false,
+    cadenceNudges: false,
+    weeklyGoals: false,
+    reEngagement: false
+  },
   theme: "light",
   focusAreas: [],
   timerDisplay: "mm:ss",
