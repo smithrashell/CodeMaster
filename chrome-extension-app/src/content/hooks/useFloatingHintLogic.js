@@ -40,8 +40,10 @@ export const useFloatingHintLogic = ({
       problem_id: problemId || 'unknown',
       hint_id: `rung-${rung.kind}-${rung.level}`,
       hint_type: rung.kind,
-      primary_tag: rung.nodes?.[0] || null,
-      related_tag: rung.nodes?.[1] || null,
+      // Node ids off the rung — these fields were always node ids, they were
+      // just named primary_tag/related_tag.
+      primary_node: rung.nodes?.[0] || null,
+      related_node: rung.nodes?.[1] || null,
       content: rung.text,
       problem_tags: problemTags || [],
       action: 'reveal',

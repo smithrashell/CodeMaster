@@ -2,13 +2,24 @@
  * Helper functions for FloatingHintButton component
  */
 
-// Helper function to calculate interview restrictions
+import { DEFAULT_HINT_LIMITS } from '../problem/revealBudget.js';
+
+/**
+ * Hint-ladder allowance for the current session.
+ *
+ * The mode name is authoritative; interviewConfig only refines it. The guard
+ * used to bail out on `!interviewConfig` and return an UNLIMITED allowance —
+ * so a full-interview session whose config never reached the client got a
+ * hint ladder with no cap at all, in the one mode defined by having none.
+ * Only a genuinely non-interview session short-circuits now; anything else
+ * falls back to what its mode permits.
+ */
 export const calculateInterviewRestrictions = (interviewConfig, sessionType, hintsUsed) => {
-  if (!interviewConfig || !sessionType || sessionType === 'standard') {
+  if (!sessionType || sessionType === 'standard') {
     return { hintsAllowed: true, maxHints: null, hintsAvailable: true };
   }
 
-  const maxHints = interviewConfig.hints?.max ?? null;
+  const maxHints = interviewConfig?.hints?.max ?? DEFAULT_HINT_LIMITS[sessionType] ?? null;
   const hintsAllowed = maxHints === null || maxHints > 0;
   const hintsAvailable = hintsAllowed && (maxHints === null || hintsUsed < maxHints);
 

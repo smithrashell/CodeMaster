@@ -8,10 +8,27 @@ import {
   deleteOldInteractions,
 } from "../../db/stores/hint_interactions.js";
 import { SessionService } from "../session/sessionService.js";
+import {
+  attributeHintToCell,
+  calculateCellHintReliance,
+  calculateNodeHintReliance
+} from "./hintAttribution.js";
 
 /**
  * Service for managing hint interactions and analytics
  * Handles persistence, session context, and privacy-compliant analytics
+ *
+ * **Field vocabulary.** Records carry `primary_node`/`related_node`, not the
+ * old `primary_tag`/`related_tag`. The rename is honest rather than cosmetic:
+ * the floating hint ladder has always written `rung.nodes[0]`/`[1]` into those
+ * fields, i.e. DS/technique node ids, so the `_tag` names described a
+ * vocabulary the data had already left. `relationship_score` is gone with
+ * them — it held a tag-similarity graph score that nothing has written since
+ * the ladder replaced the cross-tag tip table.
+ *
+ * Every record is also attributed to its DS×Technique cell and solution-chain
+ * nodes at save time (hintAttribution.js), which is what lets hint reliance be
+ * asked in the same vocabulary as mastery.
  */
 export const HintInteractionService = {
   /**
@@ -65,28 +82,42 @@ export const HintInteractionService = {
         problemDifficulty = sessionContext.problem_difficulty;
       }
 
+      // Cell/node attribution. Pure bundled lookups, so this costs no DB read
+      // and works identically in the content script and the background.
+      const problemId = interactionData.problem_id || "unknown";
+      const attribution = attributeHintToCell(problemId);
+
       // Build the complete interaction record (all snake_case to match database schema)
       const completeInteraction = {
         id: interactionId,
-        problem_id: interactionData.problem_id || "unknown",
+        problem_id: problemId,
         hint_type: interactionData.hint_type || "general",
         hint_id:
           interactionData.hint_id ||
-          `${interactionData.hint_type}_${interactionData.primary_tag}_${Date.now()}`,
+          `${interactionData.hint_type}_${interactionData.primary_node}_${Date.now()}`,
         timestamp: new Date().toISOString(),
         session_id: sessionId,
         box_level: boxLevel,
         user_action:
           interactionData.action || interactionData.user_action || "clicked",
-        problem_difficulty: problemDifficulty,
+        // The bundled classification is authoritative; the enriched/session
+        // value is only a fallback for a problem outside the classified corpus.
+        problem_difficulty: attribution.problem_difficulty || problemDifficulty,
         tags_combination:
           interactionData.problem_tags || interactionData.tags_combination || [],
 
+        // DS×Technique attribution — which cell and which chain nodes this hint
+        // was actually spent on (hintAttribution.js). Null/empty for a problem
+        // outside the classified corpus or one classified as fallback.
+        cell: attribution.cell,
+        primary_ds: attribution.primary_ds,
+        primary_technique: attribution.primary_technique,
+        chain_nodes: attribution.chain_nodes,
+
         // Additional context for analytics
-        primary_tag: interactionData.primary_tag,
-        related_tag: interactionData.related_tag,
+        primary_node: interactionData.primary_node,
+        related_node: interactionData.related_node,
         content: interactionData.content || interactionData.tip,
-        relationship_score: interactionData.relationship_score || null,
         session_context: interactionData.session_context || {},
 
         // Which rung of the hint ladder this was, and how deep the ladder went
@@ -163,8 +194,8 @@ export const HintInteractionService = {
           (analytics.byHintType[interaction.hint_type] || 0) + 1;
 
         // Track hint popularity
-        const hintKey = `${interaction.hint_type}-${interaction.primary_tag}${
-          interaction.related_tag ? "-" + interaction.related_tag : ""
+        const hintKey = `${interaction.hint_type}-${interaction.primary_node}${
+          interaction.related_node ? "-" + interaction.related_node : ""
         }`;
         analytics.mostPopularHints[hintKey] =
           (analytics.mostPopularHints[hintKey] || 0) + 1;
@@ -283,6 +314,10 @@ export const HintInteractionService = {
         );
       }
 
+      if (filters.cell) {
+        interactions = interactions.filter((i) => i.cell === filters.cell);
+      }
+
       // Get basic stats
       const stats = await getInteractionStats();
       const effectiveness = await getHintEffectiveness();
@@ -295,6 +330,15 @@ export const HintInteractionService = {
           dailyInteractions: this._calculateDailyTrends(interactions),
           hintTypePopularity: this._calculateHintTypePopularity(interactions),
           difficultyBreakdown: this._calculateDifficultyBreakdown(interactions),
+        },
+        // Where hints are actually being spent, in the DS×Technique vocabulary
+        // the rest of the app reasons in. Previously the only breakdowns were
+        // day, hint type and difficulty — none of which can answer "which
+        // pattern can't I enter unaided yet".
+        reliance: {
+          byCell: calculateCellHintReliance(interactions),
+          byNode: calculateNodeHintReliance(interactions),
+          unattributed: interactions.filter((i) => !i.cell).length,
         },
         insights: this._generateInsights(interactions, effectiveness),
       };
@@ -410,6 +454,17 @@ export const HintInteractionService = {
     if (recentInteractions.length > 0) {
       insights.push(
         `${recentInteractions.length} hint interactions in the past week`
+      );
+    }
+
+    // The cell a learner reaches deepest down the ladder in is the one they
+    // can least enter unaided — a more actionable statement than any
+    // difficulty- or hint-type-level aggregate.
+    const [heaviestCell] = calculateCellHintReliance(interactions);
+    if (heaviestCell) {
+      insights.push(
+        `Most hints spent in ${heaviestCell.cell}: ${heaviestCell.interactions} across ${heaviestCell.problems} problem${heaviestCell.problems === 1 ? "" : "s"}` +
+          (heaviestCell.deepestRung > 0 ? ` (reached rung ${heaviestCell.deepestRung})` : "")
       );
     }
 
