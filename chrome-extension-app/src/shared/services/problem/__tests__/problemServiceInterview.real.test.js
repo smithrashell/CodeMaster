@@ -91,46 +91,112 @@ describe('problemServiceInterview', () => {
   // applyProblemMix
   // -------------------------------------------------------------------
   describe('applyProblemMix', () => {
-    const shuffleFn = (arr) => arr; // identity for deterministic tests
+    const problem = (id, cell, difficulty = 'easy') => ({ id, leetcode_id: id, _cell: cell, _difficulty: difficulty });
 
-    it('distributes problems by mix ratios', () => {
+    it('draws each bucket from its own cells', () => {
       const problems = [
-        { id: 1, _cell: 'array::counting' },
-        { id: 2, _cell: 'array::greedy' },
-        { id: 3, _cell: 'binary tree::depth-first search' },
+        problem(1, 'array::counting'),
+        problem(2, 'array::greedy'),
+        problem(3, 'binary tree::depth-first search'),
       ];
       const criteria = {
-        problemMix: { mastered: 0.3, nearMastery: 0.3 },
+        problemMix: { mastered: 0.34, nearMastery: 0.34, challenging: 0.32 },
         masteredCells: ['array::counting'],
         nearMasteryCells: ['array::greedy'],
+        stretchCells: ['binary tree::depth-first search'],
       };
-      const result = applyProblemMix(problems, criteria, 3, shuffleFn);
-      expect(result.length).toBeGreaterThan(0);
-      expect(result.length).toBeLessThanOrEqual(3);
+
+      const result = applyProblemMix(problems, criteria, 3);
+
+      expect(result.map((p) => p.id).sort()).toEqual([1, 2, 3]);
     });
 
-    it('handles empty mastered/nearMastery cells', () => {
-      const problems = [{ id: 1, _cell: 'array::counting' }, { id: 2, _cell: 'array::greedy' }];
-      const criteria = {
-        problemMix: { mastered: 0.5, nearMastery: 0.5 },
-      };
-      const result = applyProblemMix(problems, criteria, 2, shuffleFn);
-      // When no masteredCells/nearMasteryCells, only challenging fill works
-      expect(result.length).toBeGreaterThanOrEqual(0);
-    });
-
-    it('fills remaining with challenging problems', () => {
+    it('sources the stretch bucket from stretchCells, never from leftovers', () => {
+      // An unrelated cell is present in the pool but is NOT a stretch cell.
+      // The old implementation filled the challenging slice with "anything
+      // not already picked", which would have served it.
       const problems = [
-        { id: 1, _cell: 'binary tree::depth-first search' },
-        { id: 2, _cell: 'array::backtracking' },
+        problem(1, 'array::counting'),
+        problem(2, 'string::rolling hash'),
       ];
       const criteria = {
-        problemMix: { mastered: 0, nearMastery: 0 },
-        masteredCells: [],
+        problemMix: { mastered: 0.5, nearMastery: 0, challenging: 0.5 },
+        masteredCells: ['array::counting'],
         nearMasteryCells: [],
+        stretchCells: [],
       };
-      const result = applyProblemMix(problems, criteria, 2, shuffleFn);
-      expect(result).toHaveLength(2);
+
+      const result = applyProblemMix(problems, criteria, 2);
+
+      expect(result.map((p) => p.id)).toEqual([1]);
+    });
+
+    it('prefers problems at the cell current difficulty', () => {
+      const problems = [
+        problem(1, 'array::counting', 'easy'),
+        problem(2, 'array::counting', 'medium'),
+      ];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'medium']]),
+      };
+
+      const result = applyProblemMix(problems, criteria, 1);
+
+      expect(result[0].id).toBe(2);
+    });
+
+    it('still serves an off-target problem when nothing on-target exists', () => {
+      // Difficulty targeting is a preference, not a filter — the house style
+      // everywhere else in cell selection.
+      const problems = [problem(1, 'array::counting', 'easy')];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'hard']]),
+      };
+
+      expect(applyProblemMix(problems, criteria, 1)).toHaveLength(1);
+    });
+
+    it('prefers chain-ready problems within a difficulty tier', () => {
+      const problems = [
+        problem(1, 'array::counting', 'easy'),
+        problem(2, 'array::counting', 'easy'),
+      ];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'easy']]),
+      };
+
+      const result = applyProblemMix(problems, criteria, 1, (p) => p.id === 2);
+
+      expect(result[0].id).toBe(2);
+    });
+
+    it('never serves the same problem in two buckets', () => {
+      const shared = problem(1, 'array::counting');
+      const criteria = {
+        problemMix: { mastered: 0.5, nearMastery: 0.5, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: ['array::counting'],
+        stretchCells: [],
+      };
+
+      expect(applyProblemMix([shared], criteria, 2)).toHaveLength(1);
+    });
+
+    it('returns nothing when no bucket has cells to draw from', () => {
+      const criteria = { problemMix: { mastered: 0.5, nearMastery: 0.5 } };
+      expect(applyProblemMix([problem(1, 'array::counting')], criteria, 2)).toEqual([]);
     });
   });
 
@@ -172,11 +238,10 @@ describe('problemServiceInterview', () => {
   // ensureSufficientProblems
   // -------------------------------------------------------------------
   describe('ensureSufficientProblems', () => {
-    it('adds problems until session length met', () => {
-      const selected = [{ id: 1 }];
-      const available = [{ id: 1 }, { id: 2 }, { id: 3 }];
-      const result = ensureSufficientProblems(selected, available, 3);
-      expect(result.length).toBeLessThanOrEqual(3);
+    it('tops the session up to the requested length', () => {
+      const result = ensureSufficientProblems([{ id: 1 }], [{ id: 1 }, { id: 2 }, { id: 3 }], 3);
+      expect(result).toHaveLength(3);
+      expect(result.map((p) => p.id).sort()).toEqual([1, 2, 3]);
     });
 
     it('returns selected when already sufficient', () => {
@@ -185,9 +250,20 @@ describe('problemServiceInterview', () => {
       expect(result).toHaveLength(2);
     });
 
+    it('dedups on id, not object identity', () => {
+      // The buckets re-map their candidates, so an identity check would let a
+      // structurally identical copy of an already-picked problem back in.
+      const result = ensureSufficientProblems(
+        [{ id: 1, leetcode_id: 1 }],
+        [{ id: 1, leetcode_id: 1 }, { id: 2, leetcode_id: 2 }],
+        2
+      );
+
+      expect(result.map((p) => p.leetcode_id).sort()).toEqual([1, 2]);
+    });
+
     it('handles empty available', () => {
-      const result = ensureSufficientProblems([{ id: 1 }], [], 3);
-      expect(result).toHaveLength(1);
+      expect(ensureSufficientProblems([{ id: 1 }], [], 3)).toHaveLength(1);
     });
   });
 

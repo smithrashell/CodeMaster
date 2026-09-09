@@ -106,6 +106,13 @@ function createAnalyticsRecord(sessionSummary) {
       medium: sessionSummary.performance?.medium || sessionSummary.performance?.Medium || { attempts: 0, correct: 0, time: 0, avg_time: 0 },
       hard: sessionSummary.performance?.hard || sessionSummary.performance?.Hard || { attempts: 0, correct: 0, time: 0, avg_time: 0 },
     },
+    // Present only for interview sessions (sessionInterviewHelpers.js's
+    // summarizeInterviewPerformance). Persisted here rather than in
+    // chrome.storage.local, which is where interview results used to be
+    // written: analytics kept outside the database can't be queried
+    // alongside the sessions that produced them, and the dashboard reads
+    // session_analytics for everything else already.
+    interview_analysis: sessionSummary.interview_analysis || null,
   };
 }
 

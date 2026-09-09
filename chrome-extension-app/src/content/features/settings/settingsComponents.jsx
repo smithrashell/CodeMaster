@@ -73,7 +73,11 @@ export function InterviewModeControls({ settings, updateSettings, interviewReadi
       )}
 
       {currentMode !== "disabled" && (
-        <InterviewFrequencyControls settings={settings} updateSettings={updateSettings} />
+        <InterviewFrequencyControls
+          settings={settings}
+          updateSettings={updateSettings}
+          interviewReadiness={interviewReadiness}
+        />
       )}
     </div>
   );
@@ -94,7 +98,7 @@ export const InterviewModeLoadingState = () => (
 );
 
 // Helper component for interview frequency controls
-export const InterviewFrequencyControls = ({ settings, updateSettings }) => (
+export const InterviewFrequencyControls = ({ settings, updateSettings, interviewReadiness }) => (
   <>
     <div style={{ marginTop: '12px', paddingTop: '8px', borderTop: '1px solid #e0e0e0' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '13px', fontWeight: '500' }}>
@@ -115,7 +119,7 @@ export const InterviewFrequencyControls = ({ settings, updateSettings }) => (
         data={[
           { label: "Manual", value: "manual", description: "You decide when" },
           { label: "Weekly", value: "weekly", description: "Auto-suggest weekly" },
-          { label: "Level Up", value: "level-up", description: "On mastery progress" }
+          { label: "Level Up", value: "level-up", description: "On new cell mastery" }
         ]}
         size="xs"
         style={{ width: '100%', cursor: 'pointer' }}
@@ -123,50 +127,78 @@ export const InterviewFrequencyControls = ({ settings, updateSettings }) => (
 
       <div style={{ fontSize: '10px', color: 'var(--cm-text)', marginTop: '4px' }}>
         {settings?.interviewFrequency === "manual" && "Interview sessions available on demand"}
-        {settings?.interviewFrequency === "weekly" && "System will suggest interview sessions every 7-10 days"}
-        {settings?.interviewFrequency === "level-up" && "Interview sessions suggested after tag mastery improvements"}
+        {settings?.interviewFrequency === "weekly" && "An interview session is suggested once 7 days pass without one"}
+        {settings?.interviewFrequency === "level-up" && "An interview session is suggested each time you master a new DS×technique cell"}
       </div>
     </div>
 
     {settings?.interviewFrequency === "level-up" && (
-      <ReadinessThresholdControl settings={settings} updateSettings={updateSettings} />
+      <ReadinessThresholdControl
+        settings={settings}
+        updateSettings={updateSettings}
+        interviewReadiness={interviewReadiness}
+      />
     )}
   </>
 );
 
-// Readiness Threshold Control
-const ReadinessThresholdControl = ({ settings, updateSettings }) => (
-  <div style={{ marginTop: '12px' }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '13px', fontWeight: '500' }}>
-      🎯 Readiness Threshold
-      <Tooltip label="Minimum performance score needed before suggesting Full Interview mode" withArrow position="top" styles={{ tooltip: { zIndex: 9700, fontSize: '11px' } }}>
-        <IconInfoCircle size={12} style={{ cursor: "help", opacity: 0.7 }} />
-      </Tooltip>
-    </div>
+/**
+ * Readiness Threshold Control.
+ *
+ * The bar it sets is paired with the current values behind it — a lone
+ * "unlocks at 85%" said nothing about how close you actually are, and the
+ * percentage was never wired to anything at all until interviewService started
+ * reading interviewReadinessThreshold. Floor is 70%, Interview-Like's own bar,
+ * which the service clamps to anyway.
+ */
+const ReadinessThresholdControl = ({ settings, updateSettings, interviewReadiness }) => {
+  const threshold = settings?.interviewReadinessThreshold || 0.8;
+  const thresholdPct = Math.round(threshold * 100);
+  const metrics = interviewReadiness?.metrics;
+  const required = metrics?.masteredCellsRequired ?? 2;
+  const asPct = (value) => (Number.isFinite(value) ? Math.round(value * 100) : "—");
 
-    <div style={{ padding: '8px', background: '#f8f9fa', borderRadius: '4px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-        <span style={{ fontSize: '11px', color: 'var(--cm-text)' }}>Conservative</span>
-        <span style={{ fontSize: '12px', fontWeight: '500' }}>{Math.round((settings?.interviewReadinessThreshold || 0.7) * 100)}%</span>
-        <span style={{ fontSize: '11px', color: 'var(--cm-text)' }}>Confident</span>
+  return (
+    <div style={{ marginTop: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '13px', fontWeight: '500' }}>
+        🎯 Readiness Threshold
+        <Tooltip label="How strict the unlock for Full Interview mode is. Applies to recent accuracy and transfer readiness; Interview-Like keeps its own fixed bar." withArrow position="top" styles={{ tooltip: { zIndex: 9700, fontSize: '11px' } }}>
+          <IconInfoCircle size={12} style={{ cursor: "help", opacity: 0.7 }} />
+        </Tooltip>
       </div>
 
-      <input
-        type="range"
-        min="0.5"
-        max="1.0"
-        step="0.05"
-        value={settings?.interviewReadinessThreshold || 0.7}
-        onChange={(e) => updateSettings({ ...settings, interviewReadinessThreshold: parseFloat(e.target.value) })}
-        style={{ width: '100%', height: '4px', borderRadius: '2px', background: '#ddd', outline: 'none', cursor: 'pointer' }}
-      />
+      <div style={{ padding: '8px', background: 'var(--cm-bg-secondary)', borderRadius: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+          <span style={{ fontSize: '11px', color: 'var(--cm-text)' }}>Unlock earlier</span>
+          <span style={{ fontSize: '12px', fontWeight: '500' }}>{thresholdPct}%</span>
+          <span style={{ fontSize: '11px', color: 'var(--cm-text)' }}>Strictest</span>
+        </div>
 
-      <div style={{ fontSize: '10px', color: 'var(--cm-text)', marginTop: '4px', textAlign: 'center' }}>
-        Full Interview mode unlocks at {Math.round((settings?.interviewReadinessThreshold || 0.7) * 100)}% mastery
+        <input
+          type="range"
+          min="0.7"
+          max="1.0"
+          step="0.05"
+          value={threshold}
+          onChange={(e) => updateSettings({ ...settings, interviewReadinessThreshold: parseFloat(e.target.value) })}
+          style={{ width: '100%', height: '4px', borderRadius: '2px', background: '#ddd', outline: 'none', cursor: 'pointer' }}
+        />
+
+        <div style={{ fontSize: '10px', color: 'var(--cm-text)', marginTop: '6px' }}>
+          Full Interview unlocks at {thresholdPct}% recent accuracy and {thresholdPct}% transfer readiness,
+          with at least {required} mastered DS×technique cells.
+        </div>
+
+        {metrics && (
+          <div style={{ fontSize: '10px', color: 'var(--cm-text-secondary)', marginTop: '4px' }}>
+            Now: {asPct(metrics.accuracy)}% accuracy · {asPct(metrics.transferReadinessScore)}% transfer ·{' '}
+            {metrics.masteredCellCount ?? 0} of {required} mastered cells
+          </div>
+        )}
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 // Learning Progress Display Component
 export const LearningProgressDisplay = ({ learningStatus }) => {

@@ -124,6 +124,11 @@ import {
   logSessionAnalytics,
   updateSessionStateWithPerformance
 } from "./sessionAnalyticsHelpers.js";
+import { summarizeInterviewPerformance } from "./sessionInterviewHelpers.js";
+import {
+  classifySessionState,
+  getRecommendedAction
+} from "./sessionClassificationHelpers.js";
 // Note: Classification, Tracking, Interview, and HabitLearning helpers should be imported
 // directly by callers - see sessionClassificationHelpers.js, sessionTrackingHelpers.js,
 // sessionInterviewHelpers.js, and sessionHabitLearning.js
@@ -284,7 +289,7 @@ export const SessionService = {
       }
 
       // Create comprehensive summary
-      const sessionSummary = {
+      const baseSummary = {
         session_id: session.id,
         completed_at: new Date().toISOString(),
         performance: performanceMetrics,
@@ -298,6 +303,12 @@ export const SessionService = {
         new_problem_accuracy: session.newProblemAccuracy ?? null,
         review_accuracy: session.reviewAccuracy ?? null,
       };
+
+      // Interview sessions carry a transfer analysis alongside the standard
+      // summary — scored from this session's own attempts against the
+      // learner's non-interview node baselines (sessionInterviewHelpers.js).
+      // Passes through unchanged for standard sessions.
+      const sessionSummary = await summarizeInterviewPerformance(session, baseSummary);
 
       // Update session state with performance data
       try {
@@ -657,7 +668,10 @@ export const SessionService = {
         ...(sessionType !== 'standard' && sessionData.interviewConfig && {
           interviewConfig: sessionData.interviewConfig,
           interviewMetrics: sessionData.interviewMetrics,
-          createdAt: sessionData.createdAt
+          createdAt: sessionData.createdAt,
+          // Mastered-cell count at the moment this interview ran — the baseline
+          // the "level up" cadence measures new cell mastery against.
+          mastered_cell_count: sessionData.masteredCellCount
         })
       };
 
@@ -717,6 +731,46 @@ export const SessionService = {
     return await this._doGetOrCreateSession(sessionType);
   },
 
+  /**
+   * Retires an in-progress session the classifier says should not be resumed,
+   * so the caller creates a fresh one instead.
+   *
+   * Only classifications whose recommended action is 'expire' are retired —
+   * today `interview_abandoned` (an interview left untouched for 6+ hours) and
+   * `abandoned_at_start` / `draft_expired`. Anything the classifier wants to
+   * ask the user about (`interview_stale`, `stalled_with_progress`) is left
+   * alone and still surfaces the regeneration banner, so a session with real
+   * progress in it is never silently discarded.
+   *
+   * This closes a hole where getOrCreateSessionAtomic matched purely on
+   * (session_type, 'in_progress') with no age check: an interview started
+   * months ago and never attempted stayed in_progress forever, was returned on
+   * every interview request, and classified as abandoned each time — so the
+   * user got the same dead session plus a staleness banner, over and over.
+   * getRecommendedAction already said 'expire'; nothing consulted it here.
+   *
+   * @param {Object} session
+   * @returns {Promise<boolean>} true when the session was expired
+   */
+  async expireIfAbandoned(session) {
+    const classification = classifySessionState(session);
+    if (getRecommendedAction(classification) !== 'expire') return false;
+
+    logger.info(
+      `🗑️ Expiring ${classification} session ${session.id} instead of resuming it`
+    );
+
+    try {
+      // Status only — `date` and `last_activity_time` stay as they were, since
+      // storageCleanup ages expired sessions out by their original date.
+      await updateSessionInDB({ ...session, status: 'expired' });
+      return true;
+    } catch (error) {
+      logger.error(`Failed to expire session ${session.id}, resuming it instead:`, error);
+      return false;
+    }
+  },
+
   async _doGetOrCreateSession(sessionType = 'standard') {
     logger.info(`🔍 _doGetOrCreateSession ENTRY: sessionType=${sessionType}`);
 
@@ -746,6 +800,14 @@ export const SessionService = {
 
       // First try to find existing in_progress sessions using atomic operation
       let session = await getOrCreateSessionAtomic(sessionType, 'in_progress', null);
+
+      // An in_progress record is not automatically resumable — see
+      // expireIfAbandoned. Without this an abandoned session is handed back
+      // forever, because nothing else ever moves it out of in_progress.
+      if (session && await this.expireIfAbandoned(session)) {
+        session = null;
+      }
+
       if (session) {
         logger.info("✅ Found existing in_progress session:", session.id);
         resolveCreation(session);

@@ -104,7 +104,7 @@ export const getWorkingSettings = (settings) => {
       reEngagement: false
     },
     interviewMode: "disabled",
-    interviewReadinessThreshold: 0.7,
+    interviewReadinessThreshold: 0.8,
     interviewFrequency: "manual"
   };
 };

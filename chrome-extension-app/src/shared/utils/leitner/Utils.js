@@ -87,12 +87,13 @@ export function createAttemptRecord(attemptData) {
     baseRecord.user_intent = attemptData.user_intent;
   }
 
-  // Add interview signals if present
+  // Add interview signals if present. Raw signals only — transferAccuracy,
+  // speedDelta and hintPressure are derived from these plus the attempt's
+  // success/time_spent at scoring time (interviewTransferMetrics.js), not
+  // frozen at capture. Records written before that change may still carry the
+  // three old keys; nothing reads them.
   if (attemptData.interviewSignals) {
     baseRecord.interviewSignals = {
-      transferAccuracy: attemptData.interviewSignals.transferAccuracy,
-      speedDelta: attemptData.interviewSignals.speedDelta,
-      hintPressure: attemptData.interviewSignals.hintPressure,
       timeToFirstPlanMs: attemptData.interviewSignals.timeToFirstPlanMs,
       timeToFirstKeystroke: attemptData.interviewSignals.timeToFirstKeystroke,
       hintsUsed: attemptData.interviewSignals.hintsUsed,

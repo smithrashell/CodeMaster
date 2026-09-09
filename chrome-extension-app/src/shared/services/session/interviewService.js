@@ -1,13 +1,70 @@
 import { StorageService } from "../storage/storageService.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
+import { getAllCellProgress } from "../../db/stores/cell_progress.js";
 import { getSessionPerformance } from "../../db/stores/sessions.js";
 import { getInterviewAnalyticsData } from "../../../app/services/dashboard/dashboardService.js";
-import { getCellMasteryBuckets } from "./interviewCellHelpers.js";
+import {
+  getCellMasteryBuckets,
+  rankInterviewStretchCells,
+  buildCellDifficultyTargets,
+  MIN_MASTERED_CELLS_FOR_FULL
+} from "./interviewCellHelpers.js";
+import {
+  calculateTransferMetrics,
+  emptyInterviewMetrics,
+  identifyWeakInterviewNodes
+} from "./interviewTransferMetrics.js";
 
 /**
  * Interview Service - Handles all interview simulation logic
  * Provides progressive interview modes and transfer testing capabilities
+ *
+ * Everything here works in the DS×Technique vocabulary: readiness is measured
+ * over cells (interviewCellHelpers' mastered/near-mastery buckets derived from
+ * node mastery records), problem selection targets each cell's own
+ * cell_progress difficulty against pattern_stats' population, and weak-area
+ * feedback names DS/technique nodes. The flat-LeetCode-tag versions of all
+ * three are gone — tag_mastery now stores 40 node records, so counting
+ * "mastered tags" over it measured nothing.
  */
+
+/**
+ * Cells the learner has actually practiced in before an interview is
+ * meaningful. Interview-like draws 3-5 problems across a 60/30/10
+ * mastered/near/stretch mix; with fewer than three practiced cells the whole
+ * session collapses onto one or two patterns, which tests recall of a
+ * specific problem set rather than transfer.
+ *
+ * Counted from cell_progress — records exist only for cells with real
+ * attempts — NOT from getCellMasteryBuckets' near-mastery bucket. That bucket
+ * marks a cell near-mastery when EITHER axis is mastered, so mastering the
+ * single "array" node marks 27 cells near-mastery at once, nearly all of them
+ * never attempted. Gating on it would unlock interviews off one mastered node.
+ */
+const MIN_PRACTICED_CELLS_FOR_INTERVIEW = 3;
+
+/** Recent-session accuracy needed to unlock interview-like mode. */
+const INTERVIEW_LIKE_MIN_ACCURACY = 0.7;
+
+/** Applied when settings carry no interviewReadinessThreshold. */
+const DEFAULT_READINESS_THRESHOLD = 0.8;
+
+/**
+ * The user-facing "Readiness Threshold" is a single strictness dial for FULL
+ * interview only (interview-like keeps its own fixed bar). Floored at
+ * interview-like's bar so the two can never invert, and capped at 1.0.
+ * @param {Object} settings
+ * @returns {number}
+ */
+function resolveReadinessThreshold(settings) {
+  const raw = Number(settings?.interviewReadinessThreshold);
+  const threshold = Number.isFinite(raw) ? raw : DEFAULT_READINESS_THRESHOLD;
+  return Math.min(1, Math.max(INTERVIEW_LIKE_MIN_ACCURACY, threshold));
+}
+
+/** Distinct problems attempted at which experience stops adding to transfer readiness. */
+const TRANSFER_EXPERIENCE_TARGET = 50;
+
 export class InterviewService {
   // Interview mode configurations
   static INTERVIEW_CONFIGS = {
@@ -56,56 +113,52 @@ export class InterviewService {
   }
 
   /**
-   * Assess user's interview readiness based on recent performance
+   * Assess the learner's interview readiness.
+   *
+   * Gated on how many DS×Technique CELLS they have genuinely practiced in,
+   * not on a count of mastered tag records. Under node mastery, tag_mastery
+   * holds one record per registered node — including zero-filled records for
+   * nodes never practiced (see calculateTagMastery's recompute) — so the old
+   * "at least 3 mastered tags out of totalTags" bar counted rows in a fixed
+   * 40-row table and reported a denominator that never moved.
    * @returns {Promise<Object>} Interview readiness assessment
    */
   static async assessInterviewReadiness() {
     try {
-      // Get recent session performance
-      const recentPerformance = await getSessionPerformance({
-        recentSessionsLimit: 5
-      });
+      const settings = await StorageService.getSettings();
+      const recentPerformance = await getSessionPerformance({ recentSessionsLimit: 5 });
+      const [tagMastery, cellProgress] = await Promise.all([getTagMastery(), getAllCellProgress()]);
+      const { masteredCells } = getCellMasteryBuckets(tagMastery || []);
 
-      // Get tag mastery data
-      const tagMastery = await getTagMastery();
-      const masteredTagsCount = (tagMastery || []).filter(tm => tm.mastered).length;
-      const totalTags = (tagMastery || []).length;
-
-      // Calculate readiness metrics
       const accuracy = recentPerformance?.accuracy || 0;
-      const consistentPerformance = accuracy >= 0.7;
-      const hasMasteredTags = masteredTagsCount >= 3; // Need at least 3 mastered tags
-      
-      // Calculate transfer readiness score (if available from previous interview sessions)
-      const transferReadinessScore = await this.calculateCurrentTransferReadiness(tagMastery);
+      const practicedCellCount = (cellProgress || []).filter((c) => (c?.total_attempts ?? 0) > 0).length;
+      const transferReadinessScore = this.calculateCurrentTransferReadiness(tagMastery || []);
+      const readinessThreshold = resolveReadinessThreshold(settings);
 
-      // Determine unlock status
-      const interviewLikeUnlocked = consistentPerformance && hasMasteredTags;
-      const fullInterviewUnlocked = interviewLikeUnlocked && 
-        transferReadinessScore >= 0.7 && 
-        accuracy >= 0.8;
-
-      // Generate reasoning
-      let reasoning = "";
-      if (!consistentPerformance) {
-        reasoning = `Need 70%+ accuracy in recent sessions (current: ${(accuracy * 100).toFixed(1)}%)`;
-      } else if (!hasMasteredTags) {
-        reasoning = `Need at least 3 mastered tags (current: ${masteredTagsCount})`;
-      } else if (!fullInterviewUnlocked && transferReadinessScore < 0.7) {
-        reasoning = `Need better transfer performance in Interview-Like mode`;
-      } else {
-        reasoning = "All interview modes available based on performance";
-      }
+      const consistentPerformance = accuracy >= INTERVIEW_LIKE_MIN_ACCURACY;
+      const hasTestableCells = practicedCellCount >= MIN_PRACTICED_CELLS_FOR_INTERVIEW;
+      const interviewLikeUnlocked = consistentPerformance && hasTestableCells;
+      const fullInterviewUnlocked =
+        interviewLikeUnlocked &&
+        masteredCells.length >= MIN_MASTERED_CELLS_FOR_FULL &&
+        transferReadinessScore >= readinessThreshold &&
+        accuracy >= readinessThreshold;
 
       return {
         interviewLikeUnlocked,
         fullInterviewUnlocked,
-        reasoning,
+        reasoning: this.buildReadinessReasoning({
+          consistentPerformance, hasTestableCells, fullInterviewUnlocked, readinessThreshold,
+          accuracy, practicedCellCount, masteredCellCount: masteredCells.length, transferReadinessScore
+        }),
         metrics: {
           accuracy,
-          masteredTagsCount,
-          totalTags,
-          transferReadinessScore
+          masteredCellCount: masteredCells.length,
+          masteredCellsRequired: MIN_MASTERED_CELLS_FOR_FULL,
+          practicedCellCount,
+          practicedCellsRequired: MIN_PRACTICED_CELLS_FOR_INTERVIEW,
+          transferReadinessScore,
+          readinessThreshold
         }
       };
     } catch (error) {
@@ -115,28 +168,88 @@ export class InterviewService {
         interviewLikeUnlocked: true,
         fullInterviewUnlocked: true,
         reasoning: "Fallback mode - interview features available",
-        metrics: { accuracy: 0, masteredTagsCount: 0, totalTags: 0, transferReadinessScore: 0 }
+        metrics: {
+          accuracy: 0, masteredCellCount: 0, practicedCellCount: 0, transferReadinessScore: 0
+        }
       };
     }
   }
 
   /**
-   * Calculate current transfer readiness based on tag mastery and past interview performance
-   * @param {Array} tagMastery - Tag mastery data
-   * @returns {Promise<number>} Transfer readiness score (0-1)
+   * The single most blocking reason a mode is still locked, stated with the
+   * real numbers behind it so the UI never shows a bare threshold.
+   * @param {Object} state
+   * @returns {string}
    */
-  static calculateCurrentTransferReadiness(tagMastery = []) {
+  static buildReadinessReasoning(state) {
+    const thresholdPct = Math.round((state.readinessThreshold ?? DEFAULT_READINESS_THRESHOLD) * 100);
+
+    if (!state.consistentPerformance) {
+      return `Need ${Math.round(INTERVIEW_LIKE_MIN_ACCURACY * 100)}%+ accuracy in recent sessions (current: ${(state.accuracy * 100).toFixed(1)}%)`;
+    }
+    if (!state.hasTestableCells) {
+      return `Need ${MIN_PRACTICED_CELLS_FOR_INTERVIEW} practiced DS×technique cells to draw from (current: ${state.practicedCellCount})`;
+    }
+    if (!state.fullInterviewUnlocked) {
+      if (state.masteredCellCount < MIN_MASTERED_CELLS_FOR_FULL) {
+        return `Full Interview needs ${MIN_MASTERED_CELLS_FOR_FULL} mastered cells (current: ${state.masteredCellCount})`;
+      }
+      if (state.accuracy < (state.readinessThreshold ?? DEFAULT_READINESS_THRESHOLD)) {
+        return `Full Interview needs ${thresholdPct}%+ recent accuracy (current: ${(state.accuracy * 100).toFixed(1)}%)`;
+      }
+      return `Full Interview needs ${thresholdPct}%+ transfer readiness (current: ${(state.transferReadinessScore * 100).toFixed(0)}%)`;
+    }
+    return "All interview modes available based on performance";
+  }
+
+  /**
+   * Transfer readiness from node mastery state alone — the standing estimate
+   * used to gate Full Interview before any interview session exists to
+   * measure (interviewTransferMetrics computes the measured score afterward).
+   *
+   * Two things changed from the old version, both of which pinned it low or
+   * at exactly 0:
+   *  - It read `tm.totalAttempts`; tag_mastery writes `total_attempts`. The
+   *    sum was therefore always 0 and the function returned 0 every time,
+   *    which alone made fullInterviewUnlocked unreachable.
+   *  - Its mastery ratio was masteredTags / allTagRecords. That denominator is
+   *    now a fixed 40 registered nodes, most of them zero-filled, so the ratio
+   *    was pinned low no matter how well the learner did in what they had
+   *    actually practiced.
+   *
+   * The ratio is now mastered nodes over ENGAGED nodes — nodes with at least
+   * one real attempt. A cell-level ratio was tried first and is wrong in an
+   * instructive way: getCellMasteryBuckets marks a cell near-mastery when
+   * either axis is mastered, so mastering one more node drags in dozens of
+   * never-attempted cells and the ratio goes DOWN as the learner improves.
+   * Nodes have no such fan-out — mastering a node moves this monotonically up.
+   *
+   * Experience counts DISTINCT problems attempted, unioned across node
+   * records, rather than summed total_attempts. Attempts fan out across every
+   * node in a problem's solution chain (tag_mastery.js's buildCreditNodes), so
+   * summing them counts one compound problem two or three times.
+   * @param {Array} tagMasteryRecords - tag_mastery node records
+   * @returns {number} Transfer readiness score (0-1)
+   */
+  static calculateCurrentTransferReadiness(tagMasteryRecords = []) {
     try {
-      // This is a simplified calculation - would be enhanced with actual interview data
-      const masteredTags = tagMastery.filter(tm => tm.mastered);
-      const totalAttempts = tagMastery.reduce((sum, tm) => sum + (tm.totalAttempts || 0), 0);
-      
-      if (totalAttempts === 0) return 0;
-      
-      // Base score on mastery ratio and attempt consistency
-      const masteryRatio = masteredTags.length / Math.max(tagMastery.length, 1);
-      const experienceScore = Math.min(totalAttempts / 50, 1); // Normalize to 50 attempts
-      
+      const records = tagMasteryRecords || [];
+      const uniqueProblems = new Set();
+      let engagedNodes = 0;
+      let masteredNodes = 0;
+
+      for (const record of records) {
+        for (const id of record?.attempted_problem_ids || []) uniqueProblems.add(id);
+        if ((record?.total_attempts ?? 0) > 0) {
+          engagedNodes += 1;
+          if (record.mastered) masteredNodes += 1;
+        }
+      }
+      if (uniqueProblems.size === 0) return 0;
+
+      const masteryRatio = engagedNodes > 0 ? masteredNodes / engagedNodes : 0;
+      const experienceScore = Math.min(uniqueProblems.size / TRANSFER_EXPERIENCE_TARGET, 1);
+
       return (masteryRatio * 0.7) + (experienceScore * 0.3);
     } catch (error) {
       console.warn("Error calculating transfer readiness:", error);
@@ -153,36 +266,39 @@ export class InterviewService {
   static async createInterviewSession(mode, _options = {}) {
     const config = this.getInterviewConfig(mode);
     const settings = await StorageService.getSettings();
-    
+
     try {
       // Determine session length based on mode
       let sessionLength;
       if (config.sessionLength) {
-        sessionLength = Math.floor(Math.random() * 
-          (config.sessionLength.max - config.sessionLength.min + 1)) + 
+        sessionLength = Math.floor(Math.random() *
+          (config.sessionLength.max - config.sessionLength.min + 1)) +
           config.sessionLength.min;
       } else {
         // Use standard adaptive length for normal mode
         sessionLength = settings.sessionLength || 5;
       }
 
-      // Get tag mastery for problem selection with timeout protection
-      console.log("🔍 InterviewService: Getting tag mastery data...");
-      const tagMasteryStart = Date.now();
-      
+      console.log("🔍 InterviewService: Getting node mastery and cell progress...");
+      const stateStart = Date.now();
+
       // Add additional timeout wrapper in case the database operation hangs
       const INTERVIEW_TIMEOUT = 8000; // 8 seconds for interview service operations
       const timeoutPromise = new Promise((_, reject) => {
         setTimeout(() => reject(new Error(`InterviewService.createInterviewSession timed out after ${INTERVIEW_TIMEOUT}ms`)), INTERVIEW_TIMEOUT);
       });
-      
-      const tagMastery = await Promise.race([getTagMastery(), timeoutPromise]);
-      const tagMasteryDuration = Date.now() - tagMasteryStart;
-      console.log(`✅ InterviewService: Got tag mastery data in ${tagMasteryDuration}ms`);
-      
-      // Generate problem selection criteria based on interview mode
-      const selectionCriteria = this.buildInterviewProblemCriteria(mode, config, tagMastery);
-      
+
+      // cell_progress is read alongside node mastery because difficulty
+      // targeting needs both: the buckets come from node mastery, the tier to
+      // test each bucket's cells at comes from that cell's own progress record.
+      const [tagMastery, cellProgress] = await Promise.race([
+        Promise.all([getTagMastery(), getAllCellProgress()]),
+        timeoutPromise
+      ]);
+      console.log(`✅ InterviewService: Got interview state in ${Date.now() - stateStart}ms`);
+
+      const selectionCriteria = this.buildInterviewProblemCriteria(mode, config, tagMastery, cellProgress);
+
       return {
         sessionType: mode,
         sessionLength,
@@ -193,13 +309,13 @@ export class InterviewService {
       };
     } catch (error) {
       console.error("❌ InterviewService.createInterviewSession failed:", error);
-      
+
       // Provide more specific error information
       if (error.message.includes('timed out')) {
         console.error("🕐 Interview session creation timed out - possible database hang");
         throw new Error(`Interview session creation timed out: ${error.message}`);
       }
-      
+
       // For other errors, provide fallback behavior
       console.warn("🔄 Attempting fallback interview session configuration");
       return {
@@ -208,6 +324,7 @@ export class InterviewService {
         config: this.getInterviewConfig(mode),
         selectionCriteria: {
           allowedCells: [],
+          difficultyTargets: new Map(),
           difficulty: 'adaptive',
           reviewRatio: 0.3
         },
@@ -220,19 +337,30 @@ export class InterviewService {
 
   /**
    * Build problem selection criteria for interview modes.
-   * Mastered/near-mastery are computed at cell (DS×technique) granularity,
-   * not flat tags — see interviewCellHelpers.js's getCellMasteryBuckets.
+   *
+   * Three cell buckets, all derived from the DS×Technique model rather than
+   * from leftovers: mastered and near-mastery come from node mastery
+   * (getCellMasteryBuckets), and the "challenging"/"wildcard" slice comes from
+   * pattern_stats adjacency (rankInterviewStretchCells) so a stretch problem
+   * is one step off known ground instead of an arbitrary unrelated cell.
+   *
+   * `difficultyTargets` carries each cell's own current tier so selection can
+   * test the learner where they actually are — previously interview selection
+   * ignored difficulty entirely and shuffled.
    * @param {string} mode - Interview mode
    * @param {Object} config - Interview configuration
    * @param {Array} tagMastery - DS/technique node mastery records (tag_mastery store)
+   * @param {Array} cellProgress - cell_progress records
    * @returns {Object} Problem selection criteria
    */
-  static buildInterviewProblemCriteria(mode, config, tagMastery = []) {
+  static buildInterviewProblemCriteria(mode, config, tagMastery = [], cellProgress = []) {
     const { masteredCells, nearMasteryCells } = getCellMasteryBuckets(tagMastery);
 
     if (mode === 'standard') {
+      const allowedCells = masteredCells.concat(nearMasteryCells);
       return {
-        allowedCells: masteredCells.concat(nearMasteryCells),
+        allowedCells,
+        difficultyTargets: buildCellDifficultyTargets(allowedCells, cellProgress),
         difficulty: 'adaptive',
         reviewRatio: 0.4
       };
@@ -240,12 +368,16 @@ export class InterviewService {
 
     // Interview modes use specific problem mixes
     const problemMix = config.problemMix || { mastered: 0.6, nearMastery: 0.3, challenging: 0.1 };
+    const stretchCells = rankInterviewStretchCells(masteredCells, nearMasteryCells);
+    const allowedCells = masteredCells.concat(nearMasteryCells, stretchCells);
 
     return {
       problemMix,
       masteredCells,
       nearMasteryCells,
-      allowedCells: masteredCells.concat(nearMasteryCells),
+      stretchCells,
+      allowedCells,
+      difficultyTargets: buildCellDifficultyTargets(allowedCells, cellProgress),
       difficulty: 'balanced',
       reviewRatio: 0 // No spaced repetition in interviews
     };
@@ -256,270 +388,26 @@ export class InterviewService {
    * @returns {Object} Empty interview metrics
    */
   static initializeInterviewMetrics() {
-    return {
-      transferReadinessScore: null,
-      interventionNeedScore: null,
-      tagPerformance: new Map(),
-      overallMetrics: {
-        transferAccuracy: null,
-        speedDelta: null,
-        hintPressure: null,
-        approachLatency: null
-      },
-      feedbackGenerated: {
-        strengths: [],
-        improvements: [],
-        nextActions: []
-      }
-    };
+    return emptyInterviewMetrics();
   }
 
   /**
-   * Calculate transfer metrics from interview session attempts
-   * @param {Array} attempts - Session attempts
-   * @param {Object} tagBaselines - Tag performance baselines
+   * Calculate transfer metrics from interview session attempts.
+   *
+   * `nodeBaselines` is the learner's own non-interview pace per DS/technique
+   * node (interviewBaselines.js) — speed is only meaningful as a delta
+   * against it. This replaced a `tagBaselines` parameter that was accepted,
+   * named `_tagBaselines`, and never read.
+   * @param {Array} attempts - Session attempts (attempts store records)
+   * @param {Map} nodeBaselines - From interviewBaselines.getNodeBaselines()
    * @returns {Object} Transfer metrics
    */
-  static calculateTransferMetrics(attempts = [], tagBaselines = {}) {
-    if (!attempts || attempts.length === 0) {
-      return this.initializeInterviewMetrics();
-    }
-
+  static calculateTransferMetrics(attempts = [], nodeBaselines = new Map()) {
     try {
-      const metrics = {
-        transferAccuracy: this.calculateTransferAccuracy(attempts),
-        speedDelta: this.calculateSpeedDelta(attempts, tagBaselines),
-        hintPressure: this.calculateHintPressure(attempts),
-        approachLatency: this.calculateApproachLatency(attempts)
-      };
-
-      // Calculate composite Transfer Readiness Score (TRS)
-      const transferReadinessScore = this.calculateTransferReadinessScore(metrics);
-      
-      // Calculate Intervention Need Score (INS)
-      const interventionNeedScore = 1 - transferReadinessScore;
-
-      return {
-        transferReadinessScore,
-        interventionNeedScore,
-        tagPerformance: this.analyzeTagInterviewPerformance(attempts),
-        overallMetrics: metrics,
-        feedbackGenerated: this.generateInterviewFeedback(metrics, transferReadinessScore)
-      };
+      return calculateTransferMetrics(attempts, nodeBaselines);
     } catch (error) {
       console.error("Error calculating transfer metrics:", error);
-      return this.initializeInterviewMetrics();
-    }
-  }
-
-  /**
-   * Calculate Transfer Accuracy (TA) - first attempt correctness
-   * @param {Array} attempts - Session attempts
-   * @returns {number} Transfer accuracy score (0-1)
-   */
-  static calculateTransferAccuracy(attempts) {
-    const transferAttempts = attempts.filter(attempt => 
-      attempt.interviewSignals && 
-      typeof attempt.interviewSignals.transferAccuracy === 'boolean'
-    );
-    
-    if (transferAttempts.length === 0) return 0;
-    
-    const successfulTransfers = transferAttempts.filter(a => 
-      a.interviewSignals.transferAccuracy
-    ).length;
-    
-    return successfulTransfers / transferAttempts.length;
-  }
-
-  /**
-   * Calculate Speed Delta - performance vs baseline
-   * @param {Array} attempts - Session attempts  
-   * @param {Object} tagBaselines - Tag performance baselines
-   * @returns {number} Speed delta (negative = faster, positive = slower)
-   */
-  static calculateSpeedDelta(attempts, _tagBaselines) {
-    const validAttempts = attempts.filter(a => 
-      a.timeSpent && 
-      a.interviewSignals && 
-      typeof a.interviewSignals.speedDelta === 'number'
-    );
-    
-    if (validAttempts.length === 0) return 0;
-    
-    const avgSpeedDelta = validAttempts.reduce((sum, a) => 
-      sum + a.interviewSignals.speedDelta, 0
-    ) / validAttempts.length;
-    
-    return avgSpeedDelta;
-  }
-
-  /**
-   * Calculate Hint Pressure - hints used per time unit
-   * @param {Array} attempts - Session attempts
-   * @returns {number} Hint pressure score
-   */
-  static calculateHintPressure(attempts) {
-    const hintAttempts = attempts.filter(a => 
-      a.interviewSignals && 
-      typeof a.interviewSignals.hintPressure === 'number'
-    );
-    
-    if (hintAttempts.length === 0) return 0;
-    
-    return hintAttempts.reduce((sum, a) => 
-      sum + a.interviewSignals.hintPressure, 0
-    ) / hintAttempts.length;
-  }
-
-  /**
-   * Calculate Approach Latency - time to first structured plan
-   * @param {Array} attempts - Session attempts
-   * @returns {number} Average approach latency in milliseconds
-   */
-  static calculateApproachLatency(attempts) {
-    const latencyAttempts = attempts.filter(a => 
-      a.interviewSignals && 
-      typeof a.interviewSignals.timeToFirstPlanMs === 'number'
-    );
-    
-    if (latencyAttempts.length === 0) return 0;
-    
-    return latencyAttempts.reduce((sum, a) => 
-      sum + a.interviewSignals.timeToFirstPlanMs, 0
-    ) / latencyAttempts.length;
-  }
-
-  /**
-   * Calculate composite Transfer Readiness Score (TRS)
-   * @param {Object} metrics - Individual transfer metrics
-   * @returns {number} Transfer readiness score (0-1)
-   */
-  static calculateTransferReadinessScore(metrics) {
-    // Weights: TA=35%, Speed=25%, Hints=20%, Approach=20%
-    const normalizedSpeed = Math.max(0, 1 - Math.max(0, metrics.speedDelta));
-    const normalizedHints = Math.max(0, 1 - (metrics.hintPressure / 2)); // Normalize assuming max 2 hints/min
-    const normalizedLatency = Math.max(0, 1 - (metrics.approachLatency / (5 * 60000))); // Normalize to 5 minutes
-    
-    return (
-      (metrics.transferAccuracy * 0.35) +
-      (normalizedSpeed * 0.25) +
-      (normalizedHints * 0.20) +
-      (normalizedLatency * 0.20)
-    );
-  }
-
-  /**
-   * Analyze per-tag interview performance
-   * @param {Array} attempts - Session attempts
-   * @returns {Map} Tag-specific performance metrics
-   */
-  static analyzeTagInterviewPerformance(attempts) {
-    const tagPerformance = new Map();
-    
-    attempts.forEach(attempt => {
-      const problemTags = attempt.tags || [];
-      problemTags.forEach(tag => {
-        if (!tagPerformance.has(tag)) {
-          tagPerformance.set(tag, {
-            attempts: 0,
-            successes: 0,
-            totalTime: 0,
-            hintUses: 0,
-            transferAccuracies: []
-          });
-        }
-        
-        const perf = tagPerformance.get(tag);
-        perf.attempts++;
-        if (attempt.success) perf.successes++;
-        perf.totalTime += attempt.timeSpent || 0;
-        perf.hintUses += attempt.hintsUsed || 0;
-        
-        if (attempt.interviewSignals?.transferAccuracy !== undefined) {
-          perf.transferAccuracies.push(attempt.interviewSignals.transferAccuracy);
-        }
-      });
-    });
-    
-    return tagPerformance;
-  }
-
-  /**
-   * Generate actionable feedback from interview performance
-   * @param {Object} metrics - Transfer metrics
-   * @param {number} transferReadinessScore - Overall TRS
-   * @returns {Object} Structured feedback
-   */
-  static generateInterviewFeedback(metrics, transferReadinessScore) {
-    const feedback = {
-      strengths: [],
-      improvements: [],
-      nextActions: []
-    };
-
-    // Analyze strengths
-    if (metrics.transferAccuracy >= 0.8) {
-      feedback.strengths.push("Excellent first-attempt accuracy under pressure");
-    }
-    if (metrics.speedDelta <= 0) {
-      feedback.strengths.push("Maintained or improved speed in interview conditions");
-    }
-    if (metrics.hintPressure <= 0.2) {
-      feedback.strengths.push("Low dependency on hints during problem solving");
-    }
-    if (metrics.approachLatency <= 2 * 60000) {
-      feedback.strengths.push("Quick problem approach identification");
-    }
-
-    // Analyze improvements needed
-    if (metrics.transferAccuracy < 0.6) {
-      feedback.improvements.push("Practice pattern transfer without hints");
-    }
-    if (metrics.speedDelta > 0.3) {
-      feedback.improvements.push("Work on speed optimization for mastered patterns");
-    }
-    if (metrics.hintPressure > 0.5) {
-      feedback.improvements.push("Build independence from hint system");
-    }
-    if (metrics.approachLatency > 3 * 60000) {
-      feedback.improvements.push("Practice quick problem categorization skills");
-    }
-
-    // Generate next actions
-    if (transferReadinessScore < 0.5) {
-      feedback.nextActions.push("Focus on mastering fundamental patterns before interview practice");
-    } else if (transferReadinessScore < 0.7) {
-      feedback.nextActions.push("Continue Interview-Like mode to build confidence");
-    } else {
-      feedback.nextActions.push("Ready for Full Interview mode or real interviews");
-    }
-
-    return feedback;
-  }
-
-  /**
-   * Update adaptive learning based on interview insights
-   * @param {Object} interviewResults - Interview session results
-   * @returns {Promise<void>}
-   */
-  static updateAdaptiveLearning(interviewResults) {
-    try {
-      // This would integrate with existing adaptive systems
-      // For now, just log the insights
-      console.log("Interview insights for adaptive learning:", {
-        interventionNeeded: interviewResults.interventionNeedScore > 0.5,
-        tagPerformance: Array.from(interviewResults.tagPerformance.entries()),
-        overallReadiness: interviewResults.transferReadinessScore
-      });
-      
-      // Future integration points:
-      // - Update focus area selection based on weak interview tags
-      // - Adjust difficulty progression for poor transfer performance  
-      // - Trigger speed drill sessions for slow transfer
-      // - Modify hint availability based on hint pressure
-    } catch (error) {
-      console.error("Error updating adaptive learning with interview insights:", error);
+      return emptyInterviewMetrics();
     }
   }
 
@@ -533,60 +421,22 @@ export class InterviewService {
       // Get recent interview sessions (last 30 days)
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-      
-      const settings = await StorageService.getSettings();
-      const isInterviewEnabled = settings?.interviewMode?.enabled;
-      
-      if (!isInterviewEnabled) {
-        return {
-          hasInterviewData: false,
-          recommendations: {
-            sessionLengthAdjustment: 0,
-            difficultyAdjustment: 0,
-            newProblemsAdjustment: 0,
-            focusTagsWeight: 1.0,
-            needsSpeedFocus: false,
-            needsHintReduction: false
-          }
-        };
-      }
 
-      // Get interview analytics data (reuse existing dashboard function)
+      const settings = await StorageService.getSettings();
+      if (!settings?.interviewMode?.enabled) return this.emptyInterviewInsights();
+
       const analyticsData = await getInterviewAnalyticsData({
         dateRange: { start: thirtyDaysAgo.toISOString() }
       });
 
-      const { metrics, analytics } = analyticsData;
-      
-      if (!metrics || analytics.length === 0) {
-        return {
-          hasInterviewData: false,
-          recommendations: {
-            sessionLengthAdjustment: 0,
-            difficultyAdjustment: 0,
-            newProblemsAdjustment: 0,
-            focusTagsWeight: 1.0,
-            needsSpeedFocus: false,
-            needsHintReduction: false
-          }
-        };
-      }
+      const metrics = analyticsData?.metrics;
+      const analytics = analyticsData?.analytics || [];
+      if (!metrics || analytics.length === 0) return this.emptyInterviewInsights();
 
-      // Analyze performance deltas between standard and interview sessions
       const transferAccuracy = metrics.transferAccuracy || 0;
       const speedDelta = metrics.avgSpeedDelta || 0;
       const hintPressure = metrics.avgHintPressure || 0;
-
-      // Generate adaptive learning recommendations based on interview performance
-      const recommendations = {
-        sessionLengthAdjustment: this.calculateSessionLengthAdjustment(transferAccuracy, speedDelta),
-        difficultyAdjustment: this.calculateDifficultyAdjustment(transferAccuracy),
-        newProblemsAdjustment: this.calculateNewProblemsAdjustment(transferAccuracy, speedDelta),
-        focusTagsWeight: this.calculateFocusTagsWeight(metrics.tagPerformance || []),
-        needsSpeedFocus: speedDelta > 0.3, // 30% slower in interviews
-        needsHintReduction: hintPressure > 1.5, // Using >1.5 hints per minute in interviews
-        weakTags: this.identifyWeakInterviewTags(metrics.tagPerformance || [])
-      };
+      const nodePerformance = metrics.nodePerformance || [];
 
       return {
         hasInterviewData: true,
@@ -594,24 +444,36 @@ export class InterviewService {
         transferAccuracy,
         speedDelta,
         hintPressure,
-        recommendations
-      };
-
-    } catch (error) {
-      console.error("Error getting interview insights for adaptive learning:", error);
-      return {
-        hasInterviewData: false,
-        error: error.message,
         recommendations: {
-          sessionLengthAdjustment: 0,
-          difficultyAdjustment: 0,
-          newProblemsAdjustment: 0,
-          focusTagsWeight: 1.0,
-          needsSpeedFocus: false,
-          needsHintReduction: false
+          sessionLengthAdjustment: this.calculateSessionLengthAdjustment(transferAccuracy, speedDelta),
+          difficultyAdjustment: this.calculateDifficultyAdjustment(transferAccuracy),
+          newProblemsAdjustment: this.calculateNewProblemsAdjustment(transferAccuracy, speedDelta),
+          focusNodesWeight: this.calculateFocusNodesWeight(nodePerformance),
+          needsSpeedFocus: speedDelta > 0.3, // 30% slower than the learner's own baseline
+          needsHintReduction: hintPressure > 1.5, // more than 1.5 hints per minute
+          weakNodes: identifyWeakInterviewNodes(nodePerformance)
         }
       };
+    } catch (error) {
+      console.error("Error getting interview insights for adaptive learning:", error);
+      return { ...this.emptyInterviewInsights(), error: error.message };
     }
+  }
+
+  /** The no-signal insights shape — adaptive learning proceeds unmodified. */
+  static emptyInterviewInsights() {
+    return {
+      hasInterviewData: false,
+      recommendations: {
+        sessionLengthAdjustment: 0,
+        difficultyAdjustment: 0,
+        newProblemsAdjustment: 0,
+        focusNodesWeight: 1.0,
+        needsSpeedFocus: false,
+        needsHintReduction: false,
+        weakNodes: []
+      }
+    };
   }
 
   /**
@@ -625,17 +487,17 @@ export class InterviewService {
     if (transferAccuracy < 0.6) {
       return 1; // +1 problem per session
     }
-    
+
     // Slow interview performance suggests sessions are too challenging
     if (speedDelta > 0.4) {
       return -1; // -1 problem per session
     }
-    
+
     // Good transfer performance allows normal session lengths
     if (transferAccuracy > 0.8 && speedDelta < 0.2) {
       return 1; // Can handle slightly longer sessions
     }
-    
+
     return 0; // No adjustment needed
   }
 
@@ -649,18 +511,18 @@ export class InterviewService {
     if (transferAccuracy < 0.5) {
       return -1; // Reduce difficulty temporarily
     }
-    
+
     // Excellent interview performance suggests can handle more challenge
     if (transferAccuracy > 0.9) {
       return 1; // Increase difficulty progression
     }
-    
+
     return 0; // Keep current difficulty
   }
 
   /**
    * Calculate new problems adjustment based on interview performance
-   * @param {number} transferAccuracy - Transfer accuracy (0-1)  
+   * @param {number} transferAccuracy - Transfer accuracy (0-1)
    * @param {number} speedDelta - Speed difference in interviews
    * @returns {number} New problems adjustment (-2 to +1)
    */
@@ -669,51 +531,37 @@ export class InterviewService {
     if (transferAccuracy < 0.6) {
       return -1; // Reduce new problems, increase review
     }
-    
+
     // Slow transfer suggests too much cognitive load
     if (speedDelta > 0.4) {
       return -1; // Focus on consolidation
     }
-    
+
     // Good transfer performance allows normal new problem introduction
     return 0;
   }
 
   /**
-   * Calculate focus tags weight based on tag-specific interview performance
-   * @param {Array} tagPerformance - Per-tag performance data
-   * @returns {number} Focus weight multiplier (0.5 to 2.0)
+   * Focus-area breadth multiplier from per-NODE interview transfer. Focus
+   * areas are selected in node-id vocabulary (docs/traversal-algorithm-spec.md
+   * §2), so this reads the same node performance records
+   * identifyWeakInterviewNodes does — the old version averaged a
+   * `tagPerformance` array of flat tags that nothing produced.
+   * @param {Array<{transferAccuracy:number}>} nodePerformance
+   * @returns {number} Focus weight multiplier (0.7 to 1.3)
    */
-  static calculateFocusTagsWeight(tagPerformance) {
-    if (tagPerformance.length === 0) return 1.0;
-    
-    // Calculate average tag transfer performance
-    const avgTransferAccuracy = tagPerformance.reduce((sum, tag) => 
-      sum + (tag.transferAccuracy || 0), 0) / tagPerformance.length;
-    
-    // Poor tag transfer suggests need for more focused practice
-    if (avgTransferAccuracy < 0.6) {
-      return 0.7; // Reduce tag diversity, focus on weak areas
-    }
-    
-    // Good tag transfer allows broader exploration
-    if (avgTransferAccuracy > 0.8) {
-      return 1.3; // Increase tag diversity
-    }
-    
-    return 1.0;
-  }
+  static calculateFocusNodesWeight(nodePerformance = []) {
+    if (nodePerformance.length === 0) return 1.0;
 
-  /**
-   * Identify tags with poor interview performance
-   * @param {Array} tagPerformance - Per-tag performance data
-   * @returns {Array} Tags that need focus based on interview performance
-   */
-  static identifyWeakInterviewTags(tagPerformance) {
-    return tagPerformance
-      .filter(tag => (tag.transferAccuracy || 0) < 0.6)
-      .map(tag => tag.tagName)
-      .slice(0, 3); // Return top 3 weak tags
+    const avgTransferAccuracy = nodePerformance.reduce(
+      (sum, node) => sum + (node.transferAccuracy || 0), 0
+    ) / nodePerformance.length;
+
+    // Poor transfer suggests narrowing onto weak areas; strong transfer allows
+    // broader exploration.
+    if (avgTransferAccuracy < 0.6) return 0.7;
+    if (avgTransferAccuracy > 0.8) return 1.3;
+    return 1.0;
   }
 }
 

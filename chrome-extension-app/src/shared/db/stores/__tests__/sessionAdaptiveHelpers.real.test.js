@@ -58,8 +58,8 @@ function noInterviewInsights() {
       sessionLengthAdjustment: 0,
       difficultyAdjustment: 0,
       newProblemsAdjustment: 0,
-      focusTagsWeight: 1.0,
-      weakTags: [],
+      focusNodesWeight: 1.0,
+      weakNodes: [],
     },
   };
 }
@@ -318,8 +318,8 @@ describe('calculateNewProblems', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: -1,
-        focusTagsWeight: 1.0,
-        weakTags: [],
+        focusNodesWeight: 1.0,
+        weakNodes: [],
       },
     };
 
@@ -345,7 +345,7 @@ describe('applyInterviewInsightsToTags', () => {
     expect(result.tag_index).toBe(2);
   });
 
-  it('narrows to weak tags when focusWeight < 1.0', () => {
+  it('narrows to weak nodes when focusWeight < 1.0', () => {
     const insights = {
       hasInterviewData: true,
       transferAccuracy: 0.3,
@@ -353,8 +353,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 0.5,
-        weakTags: ['dp', 'graph'],
+        focusNodesWeight: 0.5,
+        weakNodes: ['dp', 'graph'],
       },
     };
 
@@ -365,7 +365,7 @@ describe('applyInterviewInsightsToTags', () => {
       0.5
     );
 
-    // weakTagsInFocus = ['dp', 'graph'], sliced to max(2, ceil(3*0.5)) = max(2,2) = 2
+    // weakNodesInFocus = ['dp', 'graph'], sliced to max(2, ceil(3*0.5)) = max(2,2) = 2
     expect(result.allowedTags).toEqual(['dp', 'graph']);
     expect(result.tag_index).toBe(1);
   });
@@ -378,8 +378,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 2.0,
-        weakTags: [],
+        focusNodesWeight: 2.0,
+        weakNodes: [],
       },
     };
 
@@ -404,8 +404,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 2.0,
-        weakTags: [],
+        focusNodesWeight: 2.0,
+        weakNodes: [],
       },
     };
 

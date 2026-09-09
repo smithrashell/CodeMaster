@@ -57,7 +57,7 @@ export function routeMessage(request, sendResponse, finishRequest, dependencies 
             interviewLikeUnlocked: true,
             fullInterviewUnlocked: true,
             reasoning: "Fallback mode - all modes available",
-            metrics: { accuracy: 0, masteredTagsCount: 0, totalTags: 0, transferReadinessScore: 0 }
+            metrics: { accuracy: 0, masteredCellCount: 0, practicedCellCount: 0, transferReadinessScore: 0 }
           });
         })
         .finally(finishRequest);

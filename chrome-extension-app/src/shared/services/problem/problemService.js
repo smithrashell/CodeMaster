@@ -27,6 +27,8 @@ import { fetchAllProblems, updateProblemsWithRatings as updateProblemsWithRating
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions.js";
 import { generateSessionReasons } from "../../../content/services/problemReasoningService.js";
 import { attachInterviewCellClassification } from "../session/interviewCellHelpers.js";
+import { buildChainReadinessCheck } from "../../db/stores/cellProblemSelection.js";
+import { getAllTagMastery } from "../../db/stores/tag_mastery.js";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import logger from "../../utils/logging/logger.js";
 import { normalizeProblems } from "./problemNormalizer.js";
@@ -403,7 +405,13 @@ export const ProblemService = {
 
       let selectedProblems = [];
       if (selectionCriteria && selectionCriteria.problemMix) {
-        selectedProblems = applyProblemMix(availableProblems, selectionCriteria, sessionLength, shuffleArray);
+        // Same chain-readiness rule the ordinary cell-based selection path
+        // applies (cellProblemSelection.js): a problem whose optimal solution
+        // leans on a node the learner has never touched is deprioritized,
+        // which matters more under interview conditions where there are no
+        // hints to fall back on.
+        const isChainReady = buildChainReadinessCheck(await getAllTagMastery());
+        selectedProblems = applyProblemMix(availableProblems, selectionCriteria, sessionLength, isChainReady);
       } else {
         logger.info("Using simple random selection");
         selectedProblems = shuffleArray(availableProblems).slice(0, sessionLength);

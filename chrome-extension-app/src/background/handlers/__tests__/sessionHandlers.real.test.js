@@ -182,7 +182,7 @@ describe('sessionHandlers', () => {
         id: 'abcdefgh-1234',
         status: 'in_progress',
         sessionType: 'standard',
-        created_at: '2024-01-01T00:00:00Z',
+        date: '2024-01-01T00:00:00Z',
       };
       const deps = makeDeps();
       deps.withTimeout.mockImplementation((promise) => promise);
@@ -199,12 +199,11 @@ describe('sessionHandlers', () => {
 
       expect(SessionService.getOrCreateSession).toHaveBeenCalledWith('standard');
       expect(classifySessionState).toHaveBeenCalledWith(session);
-      // When focusAreasLastChanged is not set, focusChangeStale is null
-      // classificationStale=false || focusChangeStale=null => null
+      // An active session with no focus-area change is simply not stale.
       expect(sendResponse).toHaveBeenCalledWith(
         expect.objectContaining({
           session,
-          isSessionStale: null,
+          isSessionStale: false,
         })
       );
       expect(finishRequest).toHaveBeenCalled();
@@ -215,7 +214,7 @@ describe('sessionHandlers', () => {
         id: 'abcdefgh-1234',
         status: 'in_progress',
         sessionType: 'standard',
-        created_at: '2024-01-01T00:00:00Z',
+        date: '2024-01-01T00:00:00Z',
       };
       const deps = makeDeps();
       deps.withTimeout.mockImplementation((promise) => promise);
@@ -239,7 +238,7 @@ describe('sessionHandlers', () => {
         id: 'abcdefgh-1234',
         status: 'in_progress',
         sessionType: 'standard',
-        created_at: '2024-01-01T00:00:00Z',
+        date: '2024-01-01T00:00:00Z',
       };
       const deps = makeDeps();
       deps.withTimeout.mockImplementation((promise) => promise);

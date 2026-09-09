@@ -147,23 +147,29 @@ export function calculateNewProblems(accuracy, sessionLength, settings, intervie
 }
 
 /**
- * Apply interview insights to focus tag selection
+ * Apply interview insights to focus area selection.
+ *
+ * `allowedTags` here are DS/technique NODE ids (see sessions.js's
+ * determineSessionParameters, whose fallback is "array"), which is why the
+ * insights now supply `weakNodes` rather than the old `weakTags`: those were
+ * flat LeetCode tag names, so the `includes` check below never matched and
+ * the weak-area redirect silently did nothing every time it fired.
  */
 export function applyInterviewInsightsToTags(allowedTags, focusTags, interviewInsights, accuracy) {
   let tagCount = allowedTags.length;
 
   if (interviewInsights.hasInterviewData) {
     const recs = interviewInsights.recommendations;
-    const focusWeight = recs.focusTagsWeight;
+    const focusWeight = recs.focusNodesWeight;
 
     if (focusWeight < 1.0) {
-      const weakTags = recs.weakTags || [];
-      if (weakTags.length > 0) {
-        const weakTagsInFocus = allowedTags.filter(tag => weakTags.includes(tag));
-        if (weakTagsInFocus.length > 0) {
+      const weakNodes = recs.weakNodes || [];
+      if (weakNodes.length > 0) {
+        const weakNodesInFocus = allowedTags.filter(nodeId => weakNodes.includes(nodeId));
+        if (weakNodesInFocus.length > 0) {
           const originalTags = [...allowedTags];
-          allowedTags = weakTagsInFocus.slice(0, Math.max(2, Math.ceil(tagCount * focusWeight)));
-          logger.info(`Interview insight: Focusing on weak tags [${allowedTags.join(', ')}] (was [${originalTags.join(', ')}]) due to poor transfer`);
+          allowedTags = weakNodesInFocus.slice(0, Math.max(2, Math.ceil(tagCount * focusWeight)));
+          logger.info(`Interview insight: Focusing on weak nodes [${allowedTags.join(', ')}] (was [${originalTags.join(', ')}]) due to poor transfer`);
         }
       }
     } else if (focusWeight > 1.0) {

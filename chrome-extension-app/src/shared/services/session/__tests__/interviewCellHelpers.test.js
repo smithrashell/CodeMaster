@@ -1,4 +1,10 @@
-import { getCellMasteryBuckets, attachInterviewCellClassification } from "../interviewCellHelpers.js";
+import {
+  getCellMasteryBuckets,
+  rankInterviewStretchCells,
+  buildCellDifficultyTargets,
+  attachInterviewCellClassification,
+} from "../interviewCellHelpers.js";
+import { getAdjacentCells, getCellProblemCounts } from "../../../constants/cellStats.js";
 
 // A sentinel id, never a real problem: the ground-truth pass classified every
 // real problem into a real cell (0 fallback remain), so "fallback" is only
@@ -77,11 +83,112 @@ describe("getCellMasteryBuckets", () => {
   });
 });
 
+describe("rankInterviewStretchCells", () => {
+  const KNOWN = "array::two pointers";
+
+  it("returns real pattern_stats neighbours of the known cells", () => {
+    const stretch = rankInterviewStretchCells([KNOWN], []);
+    const neighbourIds = getAdjacentCells(KNOWN).map((edge) => edge.cell);
+
+    expect(stretch.length).toBeGreaterThan(0);
+    stretch.forEach((cell) => expect(neighbourIds).toContain(cell));
+  });
+
+  it("never returns a cell that is already mastered or near-mastery", () => {
+    const neighbour = getAdjacentCells(KNOWN)[0].cell;
+
+    expect(rankInterviewStretchCells([KNOWN], [])).toContain(neighbour);
+    expect(rankInterviewStretchCells([KNOWN], [neighbour])).not.toContain(neighbour);
+    expect(rankInterviewStretchCells([KNOWN, neighbour], [])).not.toContain(neighbour);
+  });
+
+  it("ranks by friction ascending, then population descending", () => {
+    const stretch = rankInterviewStretchCells([KNOWN], []);
+    const edgeByCell = new Map(getAdjacentCells(KNOWN).map((edge) => [edge.cell, edge]));
+
+    for (let i = 1; i < stretch.length; i++) {
+      const previous = edgeByCell.get(stretch[i - 1]);
+      const current = edgeByCell.get(stretch[i]);
+      if (!previous || !current) continue;
+      expect(previous.friction).toBeLessThanOrEqual(current.friction);
+      if (previous.friction === current.friction) {
+        expect(previous.totalProblems).toBeGreaterThanOrEqual(current.totalProblems);
+      }
+    }
+  });
+
+  it("dedups a cell reachable from two known cells, keeping its cheapest route", () => {
+    const stretch = rankInterviewStretchCells(["array::two pointers", "array::sorting"], []);
+    expect(new Set(stretch).size).toBe(stretch.length);
+  });
+
+  it("returns nothing when there is no known ground to stretch from", () => {
+    expect(rankInterviewStretchCells([], [])).toEqual([]);
+    expect(rankInterviewStretchCells()).toEqual([]);
+  });
+});
+
+describe("buildCellDifficultyTargets", () => {
+  it("uses the cell's own current_difficulty when it has been visited", () => {
+    const targets = buildCellDifficultyTargets(
+      ["array::two pointers"],
+      [{ cell: "array::two pointers", current_difficulty: "hard" }]
+    );
+
+    expect(targets.get("array::two pointers")).toBe("hard");
+  });
+
+  it("falls back to the lowest tier the cell actually has problems for", () => {
+    // Not a hardcoded "easy" — array::memoization is Hard-only, so targeting
+    // Easy there would ask for a problem that does not exist.
+    const counts = getCellProblemCounts("array::memoization");
+    expect(counts.easy).toBe(0);
+    expect(counts.medium).toBe(0);
+
+    expect(buildCellDifficultyTargets(["array::memoization"], []).get("array::memoization")).toBe("hard");
+  });
+
+  it("floors at medium for a cell with no easy problems but plenty of medium ones", () => {
+    expect(getCellProblemCounts("array::backtracking").easy).toBe(0);
+    expect(buildCellDifficultyTargets(["array::backtracking"], []).get("array::backtracking")).toBe("medium");
+  });
+
+  it("targets easy for an unvisited cell that does have easy problems", () => {
+    expect(buildCellDifficultyTargets(["array::two pointers"], []).get("array::two pointers")).toBe("easy");
+  });
+
+  it("ignores progress records for cells it was not asked about", () => {
+    const targets = buildCellDifficultyTargets(
+      ["array::two pointers"],
+      [{ cell: "array::sorting", current_difficulty: "hard" }]
+    );
+
+    expect(targets.size).toBe(1);
+    expect(targets.get("array::two pointers")).toBe("easy");
+  });
+
+  it("returns an empty map for no cells", () => {
+    expect(buildCellDifficultyTargets().size).toBe(0);
+  });
+});
+
 describe("attachInterviewCellClassification", () => {
   it("attaches _cell to a cleanly classified problem", () => {
     const [result] = attachInterviewCellClassification([{ leetcode_id: 1 }]);
     expect(result._cell).toBe("hash table::none");
     expect(result.leetcode_id).toBe(1);
+  });
+
+  it("attaches a lowercase _difficulty from the bundled classification", () => {
+    const [result] = attachInterviewCellClassification([{ leetcode_id: 1 }]);
+    expect(result._difficulty).toBe("easy");
+  });
+
+  it("prefers the bundled difficulty over whatever the user's record carries", () => {
+    // The problems store and pattern_stats must agree, or difficulty targeting
+    // is comparing against counts derived from a different source.
+    const [result] = attachInterviewCellClassification([{ leetcode_id: 1, difficulty: "Hard" }]);
+    expect(result._difficulty).toBe("easy");
   });
 
   it("drops fallback-classified problems", () => {

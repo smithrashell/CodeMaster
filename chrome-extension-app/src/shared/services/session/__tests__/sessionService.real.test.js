@@ -549,6 +549,107 @@ describe('SessionService', () => {
       expect(result).toBeDefined();
       expect(result.session_type).toBe('standard');
     });
+
+    // getOrCreateSessionAtomic matches on (session_type, 'in_progress') with no
+    // age check, so without this an abandoned session is handed back forever —
+    // nothing else ever moves it out of in_progress.
+    describe('abandoned sessions', () => {
+      const hoursAgo = (n) => new Date(Date.now() - n * 60 * 60 * 1000).toISOString();
+
+      const abandonedInterview = {
+        id: 'zombie-123',
+        session_type: 'interview-like',
+        status: 'in_progress',
+        origin: 'generator',
+        date: hoursAgo(200),
+        last_activity_time: hoursAgo(200),
+        attempts: [],
+        problems: [{ leetcode_id: 1 }],
+      };
+
+      it('expires an untouched old interview instead of resuming it', async () => {
+        getOrCreateSessionAtomic
+          .mockResolvedValueOnce(abandonedInterview)
+          .mockImplementation((_type, _status, data) => Promise.resolve(data));
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+        ProblemService.createInterviewSession.mockResolvedValue({
+          problems: [{ leetcode_id: 2, title: 'P2' }],
+          session_type: 'interview-like',
+          interviewConfig: { hints: { max: 2 } },
+        });
+
+        const result = await SessionService.getOrCreateSession('interview-like');
+
+        expect(updateSessionInDB).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'zombie-123', status: 'expired' })
+        );
+        expect(result.id).not.toBe('zombie-123');
+      });
+
+      it('leaves the original timestamps alone when expiring', async () => {
+        // storageCleanup ages expired sessions out by their original date.
+        getOrCreateSessionAtomic
+          .mockResolvedValueOnce(abandonedInterview)
+          .mockImplementation((_type, _status, data) => Promise.resolve(data));
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+        ProblemService.createInterviewSession.mockResolvedValue({
+          problems: [{ leetcode_id: 2, title: 'P2' }],
+          session_type: 'interview-like',
+          interviewConfig: { hints: { max: 2 } },
+        });
+
+        await SessionService.getOrCreateSession('interview-like');
+
+        expect(updateSessionInDB).toHaveBeenCalledWith(
+          expect.objectContaining({ date: abandonedInterview.date })
+        );
+      });
+
+      it('resumes a session the classifier only wants to flag, rather than expiring it', async () => {
+        // interview_stale (4h, with progress) maps to flag_for_user_choice, so
+        // the session survives and the regeneration banner asks the user.
+        const staleWithProgress = {
+          ...abandonedInterview,
+          id: 'has-progress',
+          date: hoursAgo(4),
+          last_activity_time: hoursAgo(4),
+          attempts: [{ problemId: 1 }],
+        };
+        getOrCreateSessionAtomic.mockResolvedValue(staleWithProgress);
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+
+        const result = await SessionService.getOrCreateSession('interview-like');
+
+        expect(updateSessionInDB).not.toHaveBeenCalled();
+        expect(result.id).toBe('has-progress');
+      });
+
+      it('resumes a live session untouched', async () => {
+        const active = {
+          ...abandonedInterview,
+          id: 'active-1',
+          date: new Date().toISOString(),
+          last_activity_time: new Date().toISOString(),
+        };
+        getOrCreateSessionAtomic.mockResolvedValue(active);
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+
+        const result = await SessionService.getOrCreateSession('interview-like');
+
+        expect(updateSessionInDB).not.toHaveBeenCalled();
+        expect(result.id).toBe('active-1');
+      });
+
+      it('falls back to resuming when the expiry write fails', async () => {
+        updateSessionInDB.mockRejectedValueOnce(new Error('db down'));
+        getOrCreateSessionAtomic.mockResolvedValue(abandonedInterview);
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+
+        const result = await SessionService.getOrCreateSession('interview-like');
+
+        expect(result.id).toBe('zombie-123');
+      });
+    });
   });
 
   // ========================================================================

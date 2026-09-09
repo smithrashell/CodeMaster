@@ -21,15 +21,29 @@ import {
 } from "../../shared/services/session/sessionClassificationHelpers.js";
 import { checkAndGenerateFromTracking } from "../../shared/services/session/sessionTrackingHelpers.js";
 import { shouldCreateInterviewSession } from "../../shared/services/session/sessionInterviewHelpers.js";
+import { resolveAutoSessionType } from "./sessionTypeResolver.js";
 
+/**
+ * Whether the session should offer the user a regeneration: either it has gone
+ * inactive, or its problems were picked for focus areas the user has since
+ * changed.
+ * @returns {Promise<boolean>}
+ */
 async function checkSessionStaleness(session) {
   const classification = classifySessionState(session);
   const classificationStale = !['active', 'unclear'].includes(classification);
+
+  // `date` is the creation stamp — session records have no `created_at`, which
+  // the previous reference relied on falling through. (Interview sessions also
+  // carry a camelCase `createdAt` from their config, ~1s earlier; `date` is the
+  // one every session has.)
+  const sessionCreated = new Date(session.date);
+
   const settings = await StorageService.getSettings();
   const focusAreasChanged = settings?.focusAreasLastChanged;
-  const sessionCreated = new Date(session.created_at || session.date);
   const focusAreasChangedDate = focusAreasChanged ? new Date(focusAreasChanged) : null;
-  const focusChangeStale = focusAreasChangedDate && focusAreasChangedDate > sessionCreated;
+  const focusChangeStale = !!focusAreasChangedDate && focusAreasChangedDate > sessionCreated;
+
   return classificationStale || focusChangeStale;
 }
 
@@ -59,7 +73,7 @@ export function handleGetActiveSession(request, dependencies, sendResponse, fini
 
 /**
  * Handler: getOrCreateSession
- * Gets or creates a session with interview banner logic and timeout monitoring
+ * Gets or creates a session with interview cadence logic and timeout monitoring
  *
  * CRITICAL BEHAVIORS PRESERVED:
  * - Interview banner logic: Returns null for manual interview mode
@@ -73,40 +87,26 @@ export async function handleGetOrCreateSession(request, dependencies, sendRespon
   // Normalize session type parameter (accept both camelCase and snake_case)
   const requestedSessionType = request.sessionType || request.session_type;
 
-  // Check if we should show interview banner instead of auto-creating session
-  // Only show banner if NO session type was explicitly requested
-  if (!requestedSessionType) {
+  // An explicit session type is the user's own choice and always wins; only an
+  // unqualified request goes through the cadence.
+  let resolvedSessionType = requestedSessionType;
+  if (!resolvedSessionType) {
     try {
-      const settings = await StorageService.getSettings();
-      if (settings?.interviewMode &&
-          settings.interviewMode !== 'disabled' &&
-          settings.interviewFrequency === 'manual') {
-        // Only show banner if session is completed or has no attempts
-        // Don't interrupt users actively working on a session with attempts
-        const existingSession = await SessionService.resumeSession('standard');
-        const sessionCompleted = !existingSession || existingSession.status === 'completed';
-        const sessionHasNoAttempts = existingSession &&
-          existingSession.status === 'in_progress' &&
-          (!existingSession.attempts || existingSession.attempts.length === 0);
-
-        if (sessionCompleted || sessionHasNoAttempts) {
-          // Return null to trigger banner display
-          console.log('📋 Showing interview banner - session completed or no attempts yet');
-          sendResponse({ session: null });
-          finishRequest();
-          return true;
-        }
-        // User has active session with attempts - don't show banner, continue to session
-        console.log('📋 Skipping interview banner - user has active session with attempts');
+      const resolution = await resolveAutoSessionType();
+      if (resolution.showBanner) {
+        console.log('📋 Showing interview banner - session completed or no attempts yet');
+        sendResponse({ session: null });
+        finishRequest();
+        return true;
       }
+      resolvedSessionType = resolution.sessionType;
     } catch (error) {
-      console.error('Error checking settings for banner logic:', error);
-      // Continue with fallback behavior
+      console.error('Error resolving session type from settings:', error);
+      // Fall through to standard - never block session creation on this
     }
   }
 
-  // Use explicit sessionType or default to standard (DO NOT auto-trigger interview sessions)
-  const sessionType = requestedSessionType || 'standard';
+  const sessionType = resolvedSessionType || 'standard';
 
   // Add timeout monitoring
   const timeoutId = setTimeout(() => {
