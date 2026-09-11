@@ -3,7 +3,7 @@
  * Extracted from sessionService.js - streak tracking and habit analysis
  */
 
-import { getLatestSession } from "../../db/stores/sessions.js";
+import { getLatestSession, getAllSessions } from "../../db/stores/sessions.js";
 import { openDatabase } from "../../db/core/connectionUtils.js";
 import { roundToPrecision } from "../../utils/leitner/Utils.js";
 import logger from "../../utils/logging/logger.js";
@@ -140,6 +140,45 @@ export const HabitLearningHelpers = {
       },
       "cadence-analysis"
     );
+  },
+
+  /**
+   * Whether the learner has practiced long enough for personalized reminders
+   * to unlock, and how long — read from the FULL completed-session history,
+   * not the rolling 30-day window getTypicalCadence() uses for pattern
+   * detection.
+   *
+   * That window's own "insufficient recent data" fallbacks (fewer than 5
+   * sessions in the last 30 days, or no gap under 14 days between any of
+   * them) report `learningPhase: true` with no `dataSpanDays` at all — so a
+   * learner who has practiced for months but recently settled into a slower
+   * or less regular cadence (exactly the kind of pattern a months-long user
+   * is likely to have) got told "practice for 14 more days" every time.
+   * @returns {Promise<{totalSessions: number, dataSpanDays: number, learningPhase: boolean}>}
+   */
+  async getPracticeHistoryStatus() {
+    try {
+      const sessions = await getAllSessions();
+      const completed = (sessions || [])
+        .filter((s) => s.status === "completed" && s.date)
+        .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      if (completed.length === 0) {
+        return { totalSessions: 0, dataSpanDays: 0, learningPhase: true };
+      }
+
+      const firstSession = new Date(completed[0].date);
+      const dataSpanDays = Math.round((Date.now() - firstSession.getTime()) / (1000 * 60 * 60 * 24));
+
+      return {
+        totalSessions: completed.length,
+        dataSpanDays,
+        learningPhase: completed.length < 5 || dataSpanDays < 14
+      };
+    } catch (error) {
+      logger.error("Error calculating practice history status:", error);
+      return { totalSessions: 0, dataSpanDays: 0, learningPhase: true };
+    }
   },
 
   async _getSessionsFromPeriod(days) {

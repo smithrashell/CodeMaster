@@ -119,20 +119,22 @@ export const dashboardHandlers = {
   getLearningStatus: (_request, _dependencies, sendResponse, finishRequest) => {
     (async () => {
       try {
-        const cadenceData = await HabitLearningHelpers.getTypicalCadence();
+        // Full completed-session history, not getTypicalCadence()'s rolling
+        // 30-day window -- see getPracticeHistoryStatus's own docs for why
+        // that window's fallbacks made this page tell long-time users to
+        // "practice for 14 more days".
+        const status = await HabitLearningHelpers.getPracticeHistoryStatus();
 
         sendResponse({
-          totalSessions: cadenceData.totalSessions || 0,
-          learningPhase: cadenceData.learningPhase ?? true,
-          confidenceScore: cadenceData.confidenceScore || 0,
-          dataSpanDays: cadenceData.dataSpanDays || 0
+          totalSessions: status.totalSessions || 0,
+          learningPhase: status.learningPhase ?? true,
+          dataSpanDays: status.dataSpanDays || 0
         });
       } catch (error) {
         console.error("Error in getLearningStatus handler:", error);
         sendResponse({
           totalSessions: 0,
           learningPhase: true,
-          confidenceScore: 0,
           dataSpanDays: 0
         });
       }

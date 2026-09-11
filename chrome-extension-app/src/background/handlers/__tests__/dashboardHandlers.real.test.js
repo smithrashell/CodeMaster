@@ -37,6 +37,7 @@ jest.mock('../../../shared/services/attempts/tagServices.js', () => ({
 jest.mock('../../../shared/services/session/sessionHabitLearning.js', () => ({
   HabitLearningHelpers: {
     getTypicalCadence: jest.fn(),
+    getPracticeHistoryStatus: jest.fn(),
   },
 }));
 
@@ -321,12 +322,11 @@ describe('dashboardHandlers', () => {
   // getLearningStatus
   // -----------------------------------------------------------------------
   describe('getLearningStatus', () => {
-    it('returns learning status from cadence data', async () => {
-      HabitLearningHelpers.getTypicalCadence.mockResolvedValue({
-        totalSessions: 10,
+    it('returns learning status from full practice history', async () => {
+      HabitLearningHelpers.getPracticeHistoryStatus.mockResolvedValue({
+        totalSessions: 40,
         learningPhase: false,
-        confidenceScore: 0.85,
-        dataSpanDays: 30,
+        dataSpanDays: 90,
       });
 
       const sendResponse = sr();
@@ -335,16 +335,15 @@ describe('dashboardHandlers', () => {
       await flush();
 
       expect(sendResponse).toHaveBeenCalledWith({
-        totalSessions: 10,
+        totalSessions: 40,
         learningPhase: false,
-        confidenceScore: 0.85,
-        dataSpanDays: 30,
+        dataSpanDays: 90,
       });
       expect(finishRequest).toHaveBeenCalled();
     });
 
-    it('returns defaults when cadence data has missing fields', async () => {
-      HabitLearningHelpers.getTypicalCadence.mockResolvedValue({});
+    it('returns defaults when practice history has missing fields', async () => {
+      HabitLearningHelpers.getPracticeHistoryStatus.mockResolvedValue({});
 
       const sendResponse = sr();
       dashboardHandlers.getLearningStatus({}, noDeps, sendResponse, fr());
@@ -353,13 +352,12 @@ describe('dashboardHandlers', () => {
       expect(sendResponse).toHaveBeenCalledWith({
         totalSessions: 0,
         learningPhase: true,
-        confidenceScore: 0,
         dataSpanDays: 0,
       });
     });
 
     it('returns fallback values on error', async () => {
-      HabitLearningHelpers.getTypicalCadence.mockRejectedValue(new Error('cadence fail'));
+      HabitLearningHelpers.getPracticeHistoryStatus.mockRejectedValue(new Error('history fail'));
 
       const sendResponse = sr();
       dashboardHandlers.getLearningStatus({}, noDeps, sendResponse, fr());
@@ -368,7 +366,6 @@ describe('dashboardHandlers', () => {
       expect(sendResponse).toHaveBeenCalledWith({
         totalSessions: 0,
         learningPhase: true,
-        confidenceScore: 0,
         dataSpanDays: 0,
       });
     });
