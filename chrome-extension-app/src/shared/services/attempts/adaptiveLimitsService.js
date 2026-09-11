@@ -410,11 +410,12 @@ export class AdaptiveLimitsService {
       // Use existing StorageService to get settings
       const settings = await StorageService.getSettings();
 
+      // Scoped to what limit calculations actually read; reminder settings
+      // (a different shape and never read from here) don't belong in it.
       this.userSettings = {
         limit: settings.limit || LIMIT_MODES.OFF,
         adaptive: settings.adaptive || true,
         sessionLength: settings.sessionLength || 5,
-        reminder: settings.reminder || { value: false, label: "6" },
         lastUpdated: new Date().toISOString(),
       };
 
@@ -425,7 +426,6 @@ export class AdaptiveLimitsService {
         limit: LIMIT_MODES.OFF,
         adaptive: true,
         sessionLength: 5,
-        reminder: { value: false, label: "6" },
         lastUpdated: new Date().toISOString(),
       };
     }

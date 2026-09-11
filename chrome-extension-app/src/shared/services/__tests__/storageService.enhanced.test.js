@@ -311,11 +311,12 @@ describe('StorageService._createDefaultSettings', () => {
     expect(defaults.notifications.visual).toBe(true);
   });
 
-  it('returns reminder as an object with value and label', () => {
+  it('returns reminder as an object with a boolean per type, all off by default', () => {
     const defaults = StorageService._createDefaultSettings();
     expect(typeof defaults.reminder).toBe('object');
-    expect(typeof defaults.reminder.value).toBe('boolean');
-    expect(typeof defaults.reminder.label).toBe('string');
+    for (const key of ['enabled', 'streakAlerts', 'cadenceNudges', 'weeklyGoals', 'reEngagement']) {
+      expect(defaults.reminder[key]).toBe(false);
+    }
   });
 
   it('returns numberofNewProblemsPerSession as "auto" or a positive number', () => {

@@ -118,7 +118,15 @@ export const StorageService = {
       theme: "light",
       sessionLength: 'auto', // Auto mode lets algorithm decide (3-12 problems based on performance)
       limit: "off",
-      reminder: { value: false, label: "6" },
+      // Shape must match what sessionHabitLearning.checkConsistencyAlerts
+      // reads -- it gates on `enabled` then each named reminder type.
+      reminder: {
+        enabled: false,
+        streakAlerts: false,
+        cadenceNudges: false,
+        weeklyGoals: false,
+        reEngagement: false
+      },
       numberofNewProblemsPerSession: 'auto',
       adaptive: true,
       maxDifficulty: 'all',
