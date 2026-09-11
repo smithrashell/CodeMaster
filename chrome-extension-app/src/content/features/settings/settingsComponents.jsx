@@ -223,6 +223,18 @@ export const LearningProgressDisplay = ({ learningStatus }) => {
   );
 };
 
+// Unstyled, these render with Chrome's own dark form-control palette whenever
+// the host LeetCode page is in dark mode (its cascade reaches injected content
+// script DOM) -- a gray-filled box even though the extension's own theme is
+// light. `colorScheme: 'light'` pins them to Chrome's light-mode checkbox
+// rendering (white box) regardless of the page around them; accentColor swaps
+// the checked-state fill from Chrome's default blue to the app's own.
+const reminderCheckboxStyle = {
+  marginRight: '8px',
+  colorScheme: 'light',
+  accentColor: 'var(--cm-active-blue)'
+};
+
 // Reminder Type Checkboxes Component
 export const ReminderTypeCheckboxes = ({ settings, handleReminderTypeChange }) => (
   <div style={{ marginTop: '12px', marginLeft: '8px' }}>
@@ -231,22 +243,22 @@ export const ReminderTypeCheckboxes = ({ settings, handleReminderTypeChange }) =
     </div>
 
     <div style={{ display: 'flex', alignItems: 'center', marginBottom: '8px' }}>
-      <input type="checkbox" id="streakAlerts" checked={settings.reminder?.streakAlerts || false} onChange={(e) => handleReminderTypeChange('streakAlerts', e.target.checked)} style={{ marginRight: '8px' }} />
+      <input type="checkbox" id="streakAlerts" checked={settings.reminder?.streakAlerts || false} onChange={(e) => handleReminderTypeChange('streakAlerts', e.target.checked)} style={reminderCheckboxStyle} />
       <label htmlFor="streakAlerts" style={{ fontSize: '12px', color: 'var(--cm-text)' }}>🔥 Streak alerts (protect practice streaks)</label>
     </div>
 
     <div style={{ display: 'flex', alignItems: 'center', marginBottom: '8px' }}>
-      <input type="checkbox" id="cadenceNudges" checked={settings.reminder?.cadenceNudges || false} onChange={(e) => handleReminderTypeChange('cadenceNudges', e.target.checked)} style={{ marginRight: '8px' }} />
+      <input type="checkbox" id="cadenceNudges" checked={settings.reminder?.cadenceNudges || false} onChange={(e) => handleReminderTypeChange('cadenceNudges', e.target.checked)} style={reminderCheckboxStyle} />
       <label htmlFor="cadenceNudges" style={{ fontSize: '12px', color: 'var(--cm-text)' }}>📅 Cadence reminders (based on your practice rhythm)</label>
     </div>
 
     <div style={{ display: 'flex', alignItems: 'center', marginBottom: '8px' }}>
-      <input type="checkbox" id="weeklyGoals" checked={settings.reminder?.weeklyGoals || false} onChange={(e) => handleReminderTypeChange('weeklyGoals', e.target.checked)} style={{ marginRight: '8px' }} />
+      <input type="checkbox" id="weeklyGoals" checked={settings.reminder?.weeklyGoals || false} onChange={(e) => handleReminderTypeChange('weeklyGoals', e.target.checked)} style={reminderCheckboxStyle} />
       <label htmlFor="weeklyGoals" style={{ fontSize: '12px', color: 'var(--cm-text)' }}>🎯 Weekly goal notifications (mid-week & weekend check-ins)</label>
     </div>
 
     <div style={{ display: 'flex', alignItems: 'center' }}>
-      <input type="checkbox" id="reEngagement" checked={settings.reminder?.reEngagement || false} onChange={(e) => handleReminderTypeChange('reEngagement', e.target.checked)} style={{ marginRight: '8px' }} />
+      <input type="checkbox" id="reEngagement" checked={settings.reminder?.reEngagement || false} onChange={(e) => handleReminderTypeChange('reEngagement', e.target.checked)} style={reminderCheckboxStyle} />
       <label htmlFor="reEngagement" style={{ fontSize: '12px', color: 'var(--cm-text)' }}>👋 Re-engagement prompts (gentle return after breaks)</label>
     </div>
   </div>
