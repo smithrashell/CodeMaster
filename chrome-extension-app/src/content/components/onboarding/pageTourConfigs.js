@@ -106,8 +106,8 @@ export const PAGE_TOURS = {
       },
       {
         id: "strategy-tags-overview",
-        title: "Strategy Tag System",
-        content: "Each problem has tags that reveal specific solving strategies. This is CodeMaster's core learning system - let's explore how it works!",
+        title: "Concept Primers",
+        content: "Each problem shows the data structures and techniques it draws on. This is CodeMaster's core learning system - let's explore how it works!",
         target: ".tag-strategy-simple-grid, .tag-strategy-container",
         position: "auto",
         highlightType: "outline",
@@ -115,8 +115,8 @@ export const PAGE_TOURS = {
       },
       {
         id: "individual-tag-focus",
-        title: "Individual Strategy Tags",
-        content: "Each tag button contains tailored strategies for that problem type. These buttons reveal detailed strategy content when clicked.",
+        title: "Individual Concept Primers",
+        content: "Each button reveals a tailored primer for that concept. Click one to see the recognition cue and strategy behind it.",
         target: ".tag-strategy-simple-grid .tag-strategy-button:first-child",
         position: "auto",
         highlightType: "spotlight",
@@ -124,8 +124,8 @@ export const PAGE_TOURS = {
       },
       {
         id: "expand-tag-demo",
-        title: "Strategy Section Overview",
-        content: "This entire strategy section provides detailed analysis and approach suggestions for each problem type. Click any tag button to see specific strategies and patterns.",
+        title: "Concepts Section Overview",
+        content: "This section previews the concepts each problem draws on. Click any button to see its primer before you start solving.",
         target: "#tour-tag-strategy-section",
         position: "auto",
         highlightType: "outline",

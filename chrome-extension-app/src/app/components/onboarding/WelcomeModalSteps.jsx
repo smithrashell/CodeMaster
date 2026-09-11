@@ -51,7 +51,7 @@ export function WelcomeStep() {
                 Adaptive sessions that learn from your mistakes
               </List.Item>
               <List.Item>
-                Pattern ladder progression to build strong foundations
+                Data structure &amp; technique progression to build strong foundations
               </List.Item>
               <List.Item>Pattern recognition training for interviews</List.Item>
               <List.Item>Real-time strategy hints and explanations</List.Item>
