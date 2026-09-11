@@ -102,7 +102,7 @@ npm install
 
 ### Getting Help
 
-- [Common Issues Guide](../troubleshooting/common-issues.md)
+- [Common Issues Guide](../troubleshooting.md)
 - [GitHub Issues](https://github.com/smithrashell/CodeMaster/issues) for bug reports
 - [Contributing Guide](../development/contributing.md) for development questions
 
