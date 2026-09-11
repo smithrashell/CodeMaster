@@ -107,11 +107,10 @@ dbHelper.ensureIndex(store, indexName, keyPath);
 
 **Purpose**: Algorithm pattern mastery tracking
 
-- `calculateTagMastery()` - Recalculates mastery scores across all tags
-- `getTagMastery(tag?)` - Retrieves mastery data for specific tag or all tags
-- `updateTagMasteryScore(tag, delta)` - Adjusts mastery score
-- `getMasteredTags()` - Gets list of mastered algorithm patterns
-- `getWeakTags()` - Identifies struggling patterns needing focus
+- `calculateTagMastery()` - Recalculates mastery for all DS/technique nodes (windowed success rate + hysteresis, not a flat tag score)
+- `getTagMastery(tag?)` - Retrieves mastery data for a specific node id or all nodes
+- `getAllTagMastery()` - Retrieves every node mastery record
+- (`updateTagMasteryScore()`, `getMasteredTags()`, `getWeakTags()` no longer exist — mastery is derived from `total_attempts`/`successful_attempts`/`recent_results` on each node record, not adjusted via a separate score-delta call)
 
 ### 🪜 **pattern_ladder.js**
 

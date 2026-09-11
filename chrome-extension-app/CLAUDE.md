@@ -74,15 +74,16 @@ This is a Chrome extension with multiple entry points:
 ### Core Architecture Components
 
 **Database Layer** (`src/shared/db/`):
-- Uses IndexedDB with version 22 for local storage
-- Key stores: `problems`, `sessions`, `attempts`, `tag_mastery`, `standard_problems`, `pattern_ladders`
+- Uses IndexedDB, currently at version 56 — check `src/shared/db/index.js`'s `version` field before quoting a number here, it moves often
+- Key stores: `problems`, `sessions`, `attempts`, `tag_mastery` (now holds DS/technique **node** mastery records, not flat LeetCode tags), `standard_problems`, `cell_progress`, `node_relationships`, `hint_interactions`, `session_analytics`
+- `pattern_ladders` and `tag_taxonomy` (formerly `tag_relationships`) were both deleted (migrations v51 and v54) — see `docs/traversal-algorithm-spec.md` for what replaced them
 - Central database helper in `index.js` manages schema and connections
 
 **Service Layer** (`src/shared/services/`):
 - `ProblemService`: Problem fetching, session creation, adaptive algorithms
 - `SessionService`: Session lifecycle management and completion tracking
 - `AttemptsService`: Problem attempt tracking and statistics
-- `TagService`: Tag mastery and learning state management
+- `TagService`: Node/cell mastery and learning state management (name predates the node-mastery migration; still keyed by `tag` internally)
 - `ScheduleService`: Spaced repetition scheduling logic
 
 **Dashboard Service Layer** (`src/app/services/`):
@@ -92,16 +93,16 @@ This is a Chrome extension with multiple entry points:
 
 **Key Business Logic**:
 - **Leitner System**: Spaced repetition using box levels and cooldown periods
-- **Pattern Ladders**: Tag-aware difficulty progression system
+- **DS×Technique Cell System**: Problem selection and progression tracked over a data-structure × technique grid, not flat tags — see `docs/traversal-algorithm-spec.md`. Replaced the old tag-based Pattern Ladders system (deleted).
 - **Adaptive Sessions**: Dynamic session length and content based on performance
-- **Tag Mastery Engine**: Tracks ladder completion and decay scores
+- **Node Mastery Engine**: Tracks per-node windowed success rate (ring buffer + hysteresis), not ladder completion
 
 ### Data Flow
 
 1. Problems are fetched from LeetCode via content scripts
-2. Session problems are selected using adaptive algorithms
+2. Session problems are selected using adaptive algorithms over DS×technique cells
 3. Attempts are tracked and analyzed for performance metrics
-4. Tag mastery is calculated based on success rates and patterns
+4. Node/cell mastery is recalculated based on windowed success rates
 5. Future sessions are adapted based on historical performance
 
 ### UI Architecture
@@ -140,23 +141,27 @@ The dashboard uses a unified data service that returns a flattened structure for
   
   // Structured data sections
   sessions: { allSessions, sessionAnalytics, productivityMetrics },
-  mastery: { currentTier, masteredTags, focusTags, masteryData },
+  // No currentTier -- the tier system was deleted (tag_taxonomy removal).
+  // masteredTags/focusTags/mastery.tag are legacy field names that now hold
+  // DS/technique node ids, not LeetCode tags -- see dashboardMasteryHelpers.js.
+  mastery: { masteredTags, focusTags, unmasteredTags, masteryData, allTagsData, learningState },
   goals: { learningPlan: { cadence, focus, guardrails, missions } }
 }
 ```
 
 ### Background Script Endpoints
 
-Dashboard pages communicate with the background script via Chrome messaging:
+Dashboard pages communicate with the background script via Chrome messaging. Current handlers live in `dashboardHandlers.js` -- confirm against that file before relying on a name here, several of the ones this doc used to list (`getTagMasteryData`, `getLearningPathData`, `getMistakeAnalysisData`) no longer exist:
 
 - `getStatsData`: Overview page statistics and metrics
-- `getLearningProgressData`: Progress tracking and box level data  
+- `getLearningProgressData`: Progress tracking and box level data
 - `getGoalsData`: Learning plan configuration and missions
 - `getSessionHistoryData`: Session history and analytics
 - `getProductivityInsightsData`: Productivity metrics and insights
-- `getTagMasteryData`: Tag mastery progression and focus areas
-- `getLearningPathData`: Learning path visualization data
-- `getMistakeAnalysisData`: Error analysis and recommendations
+- `getLearningEfficiencyData`: Learning efficiency analytics
+- `getFocusAreaAnalytics` / `getAvailableTagsForFocus`: Focus-area selection data
+- `getInterviewAnalytics`: Interview-mode transfer/readiness analytics
+- `getLearningStatus`: Onboarding/practice-history status (used to gate the Reminders UI)
 
 ### Dashboard Pages
 

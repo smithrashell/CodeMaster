@@ -133,25 +133,27 @@ Services should follow consistent patterns:
 
 ```javascript
 // ✅ Good: Service with error handling and clear interface
+// (getPatternLadders()/pattern_ladders no longer exist -- deleted along with
+// the tag-ladder progression system; this example keeps the error-handling
+// shape but drops the dead call. See docs/issues/dead-tag-ladder-selection-code.md.)
 export const TagService = {
   async getCurrentLearningState() {
     try {
       const mastery = await getTagMastery();
-      const ladders = await getPatternLadders();
-      
-      return this.analyzeLearningState(mastery, ladders);
+
+      return this.analyzeLearningState(mastery);
     } catch (error) {
       console.error('Failed to get learning state:', error);
       throw new Error('Unable to analyze learning progress');
     }
   },
 
-  analyzeLearningState(mastery, ladders) {
+  analyzeLearningState(mastery) {
     // Business logic implementation
     return {
-      focusTags: mastery.filter(t => t.masteryLevel < 0.6),
-      masteredTags: mastery.filter(t => t.masteryLevel >= 0.8),
-      recommendations: this.generateRecommendations(mastery, ladders)
+      focusTags: mastery.filter(t => !t.mastered),
+      masteredTags: mastery.filter(t => t.mastered),
+      recommendations: this.generateRecommendations(mastery)
     };
   }
 };

@@ -100,17 +100,17 @@ const sessionDifficultyPath = {
 
 ### Context-Aware Problem Ordering
 
-Problems within a session are ordered for optimal learning flow:
+Problems within a session are ordered for optimal learning flow. **Note:** `optimizeSessionOrder` below is illustrative pseudocode — no function by this name exists in the codebase; it was never implemented as shown. If you're looking for the real ordering logic, search `problemServiceSession.js`/`sessionsAdaptive.js` instead.
 
 ```javascript
 const optimizeSessionOrder = (selectedProblems, userContext) => {
   return selectedProblems.sort((a, b) => {
     // Warm-up: Start with familiar patterns
     if (a.boxLevel > b.boxLevel) return -1;
-    
-    // Conceptual grouping: Similar algorithms together
-    if (a.primaryTag === b.primaryTag) {
-      return a.difficulty.localeCompare(b.difficulty); // Easy to hard within tag
+
+    // Conceptual grouping: Similar algorithms together (cell, not a flat tag)
+    if (a.cell === b.cell) {
+      return a.difficulty.localeCompare(b.difficulty); // Easy to hard within cell
     }
     
     // Energy management: Hard problems in middle of session

@@ -269,3 +269,7 @@ This is lower priority since Fix 2 prevents the issue upstream.
 2. **Max 1 Hard problem with poor performance** - avoids odd session length issues with percentage-based limits
 3. **50% accuracy threshold** - below this is clearly struggling, needs easier problems
 4. **Filter in `addNewProblemsToSession`** - upstream fix prevents issue rather than post-hoc rebalancing
+
+## Resolved: the remaining `pattern_ladders` caller is gone too
+
+The guardrail rebalance's `findReplacementProblems` (tag/ladder scoring) was removed entirely rather than left as the one exception — replacements now come from `findCellBasedNewProblemReplacements`/`selectReplacementProblemsForCells` (`problemServiceSession.js`, `cellProblemSelection.js`), staying inside the cell graph like primary selection does. `pattern_ladders` itself was deleted (migration v51). See `docs/issues/dead-tag-ladder-selection-code.md`.

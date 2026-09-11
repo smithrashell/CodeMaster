@@ -87,15 +87,15 @@ All data is stored **locally on your device** using:
 - **Chrome Storage API** - User preferences and extension settings
 
 ### Storage Details
-- Database Name: `CodeMasterDB`
-- Database Version: 22
+- Database Name: `CodeMaster`
+- Database Version: 56 (increases as the schema evolves — see `src/shared/db/index.js` for the current number)
 - Primary Data Stores:
   - `problems` - Problem metadata and learning state
   - `attempts` - Individual problem attempt records
   - `sessions` - Learning session history
-  - `tag_mastery` - Algorithm pattern mastery tracking
+  - `tag_mastery` - Data-structure/technique mastery tracking
   - `standard_problems` - LeetCode problem database (2000+ problems)
-  - `pattern_ladders` - Difficulty progression tracking
+  - `cell_progress` - Per data-structure×technique difficulty progression
   - `hint_interactions` - Hint usage analytics
   - `settings` - User preferences
 

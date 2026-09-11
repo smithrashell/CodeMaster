@@ -199,7 +199,7 @@ chrome.runtime.sendMessage({type: 'debug'}, (response) => {
 ```javascript
 // Open browser console on any CodeMaster page
 // Access database directly for debugging
-const request = indexedDB.open('review', 25);
+const request = indexedDB.open('CodeMaster'); // omit the version to just open at whatever it currently is; check src/shared/db/index.js for the number before hardcoding one
 request.onsuccess = (event) => {
   const db = event.target.result;
   console.log('Database stores:', Array.from(db.objectStoreNames));

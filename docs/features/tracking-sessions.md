@@ -95,7 +95,7 @@ When tracking sessions rotate, they undergo **intelligent completion** with focu
 
 ### Focus Integration Process
 1. **Completion Trigger:** Auto-rotation conditions met
-2. **Focus Analysis:** `FocusCoordinationService.getFocusDecision()`
+2. **Focus Analysis:** `TagService.getCurrentLearningState()` (`FocusCoordinationService.getFocusDecision()` was removed — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`)
 3. **Session Completion:** Mark as completed with focus data
 4. **Learning Integration:** Feed insights back into adaptive system
 
@@ -313,8 +313,9 @@ console.log('Current tracking session:', attribution);
 const rotationData = SessionAttributionEngine.shouldRotateTrackingSession(session);
 console.log('Rotation analysis:', rotationData);
 
-// Check focus determination
-const focus = await FocusCoordinationService.getFocusDecision('user');
+// Check focus determination -- FocusCoordinationService.getFocusDecision()
+// was removed; TagService.getCurrentLearningState() is the current source
+const focus = await TagService.getCurrentLearningState();
 console.log('Focus decision:', focus);
 ```
 

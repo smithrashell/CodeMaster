@@ -195,24 +195,25 @@ const performance = await SessionService.getSessionPerformance(sessionId);
 import { TagService } from '../services/tagServices';
 
 // Get current learning state across all tags
+// TagService's real exported surface is smaller than examples in this doc
+// used to suggest -- see tagServices.js's `export const TagService = {...}`.
 const learningState = await TagService.getCurrentLearningState();
+// -> { masteredTags, focusTags, masteryData } -- focusTags are ranked by
+// mastery-closeness, not the removed tier system; see
+// docs/issues/tier-progression-vs-cell-traversal-overlap.md
 
-// Get tags needing focused practice
-const focusTags = await TagService.getIntelligentFocusTags({
-  limit: 3,
-  minAttempts: 5
-});
+// Focus-area graduation (auto-promotes mastered focus areas)
+await TagService.checkFocusAreasGraduation();
+await TagService.graduateFocusAreas();
 
-// Update tag mastery after attempts
-await TagService.updateTagMastery({
-  tag: 'dynamic-programming',
-  success: true,
-  difficulty: 'Hard',
-  timeSpent: 1800
-});
+// Available tag/node pool for a user's focus-area picker
+const availableTags = await TagService.getAvailableTagsForFocus(userId);
 
-// Get mastery level for specific tag
-const mastery = await TagService.getTagMastery('binary-search');
+// getIntelligentFocusTags() and getTagMastery() are NOT TagService methods --
+// the former is module-private inside tagServices.js, the latter lives on the
+// tag_mastery store (below). TagService.updateTagMastery() does not exist;
+// mastery recalculation is calculateTagMastery() in tag_mastery.js.
+const mastery = await getTagMastery('binary-search'); // imported from db/stores/tag_mastery.js
 ```
 
 #### AttemptsService
@@ -394,17 +395,18 @@ const session = await getSessionById('session-123');
 #### Tag Mastery Store
 
 ```javascript
-import { calculateTagMastery, getTagMastery, updateTagMasteryScore } from '../db/tag_mastery';
+// updateTagMasteryScore() does not exist -- mastery is recomputed wholesale
+// from attempt history, not adjusted by a manual score delta.
+import { calculateTagMastery, getTagMastery } from '../db/stores/tag_mastery.js';
 
-// Recalculate all tag mastery scores
+// Recalculate mastery for every registered DS/technique node
 await calculateTagMastery();
 
-// Get mastery for specific tag
-const mastery = await getTagMastery('dynamic-programming');
-// Returns: { score, level, attempts, successRate, lastUpdated }
-
-// Update mastery score
-await updateTagMasteryScore('array', 0.15); // Increase by 0.15
+// getTagMastery() takes no arguments -- it always returns every node record;
+// filter client-side for a specific node id (despite the "tag" naming).
+const allMastery = await getTagMastery();
+const arrayMastery = allMastery.find(m => m.tag === 'array');
+// Each record: { tag, total_attempts, successful_attempts, attempted_problem_ids, recent_results, mastered }
 ```
 
 ---
@@ -745,12 +747,9 @@ const handleRecordAttempt = async (message, sendResponse) => {
       message.data
     );
     
-    // Update tag mastery
-    const masteryChanges = await TagService.updateTagMastery({
-      tags: message.data.tags,
-      success: message.data.success,
-      timeSpent: message.data.timeSpent
-    });
+    // Update node mastery -- TagService.updateTagMastery() does not exist;
+    // recalculation is calculateTagMastery() in tag_mastery.js
+    const masteryChanges = await calculateTagMastery();
 
     sendResponse({
       success: true,

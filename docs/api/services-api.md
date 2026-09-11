@@ -28,14 +28,14 @@ The services layer provides business logic abstraction between UI components and
 
 ### 🏷️ **TagService** (`tagServices.js`)
 
-**Purpose**: Tag mastery and learning state management
+**Purpose**: DS/technique node mastery and focus-area state management (name predates the node-mastery migration — still keyed by `tag` internally, but values are DS×Technique node ids, not flat LeetCode tags)
 
 **Key Methods:**
-- `getCurrentLearningState()` - Analyzes current mastery across all tags
-- `getIntelligentFocusTags()` - Identifies tags needing focused practice
-- `updateTagMastery()` - Recalculates mastery scores after attempts
+- `getCurrentLearningState()` / `getCurrentTier()` - Returns mastered/focus node ids, ranked by mastery-closeness (`tagServicesHelpers.js`'s `calculateMasteryCloseness`) — the tier classification system these were originally named for was removed; see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`
+- `getIntelligentFocusTags()` - Identifies nodes needing focused practice
+- Mastery recalculation lives in `tag_mastery.js`'s `calculateTagMastery()`, not on `TagService` — `updateTagMastery()` no longer exists
 
-**Integration**: Database (tag_mastery, pattern_ladders), ScheduleService (FSRS calculations)
+**Integration**: Database (tag_mastery, cell_progress), ScheduleService (FSRS calculations). `pattern_ladders` was removed — see `docs/issues/dead-tag-ladder-selection-code.md`.
 
 ### 📈 **AttemptsService** (`attemptsService.js`)
 

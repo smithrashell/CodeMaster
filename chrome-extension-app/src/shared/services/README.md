@@ -24,12 +24,12 @@ The services layer provides business logic abstraction between UI components and
 
 ### 🏷️ **TagService** (`tagServices.js`)
 
-**Purpose**: Tag mastery and learning state management
+**Purpose**: DS/technique node mastery and focus-area state (name predates the node-mastery migration)
 
-- `getCurrentLearningState()` - Analyzes current mastery across all tags
-- `getIntelligentFocusTags()` - Identifies tags needing focused practice
-- `updateTagMastery()` - Recalculates mastery scores after attempts
-- **Key Integration**: Database (tag_mastery), ScheduleService (FSRS calculations)
+- `getCurrentLearningState()` / `getCurrentTier()` - Returns mastered/focus node ids ranked by mastery-closeness (the tier classification these were named for was removed — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`)
+- `getIntelligentFocusTags()` - Identifies nodes needing focused practice
+- Mastery recalculation is `calculateTagMastery()` in `tag_mastery.js`, not a `TagService` method — `updateTagMastery()` no longer exists
+- **Key Integration**: Database (tag_mastery, cell_progress), ScheduleService (FSRS calculations)
 
 ### 📈 **AttemptsService** (`attemptsService.js`)
 

@@ -164,21 +164,20 @@ DEBUG_CHROME_MESSAGES=true
 2. **Navigate to Application tab**
 3. **Find Storage section**
 4. **Expand IndexedDB**
-5. **Look for "review" database**
+5. **Look for the "CodeMaster" database**
 
 ### Database Inspection
 
 ```
-Application → Storage → IndexedDB → review
+Application → Storage → IndexedDB → CodeMaster
 ├── attempts              # Problem attempt records
 ├── limits               # Time/attempt limits
-├── pattern_ladders      # Difficulty progression
+├── cell_progress        # Per DS×technique cell difficulty progression
 ├── problems             # User's problem data
 ├── sessions             # Learning sessions
 ├── standard_problems    # LeetCode problem database
-├── tag_mastery         # Algorithm pattern progress
-├── tag_relationships   # Pattern connections
-└── ... (17 stores total)
+├── tag_mastery          # DS/technique node mastery (field name predates the migration)
+└── ... (check src/shared/db/core/storeCreation.js for the current full list -- pattern_ladders and tag_relationships/tag_taxonomy shown in older versions of this doc are both deleted)
 ```
 
 ### Useful Database Operations
@@ -188,7 +187,7 @@ Application → Storage → IndexedDB → review
 // Access database directly for debugging
 
 // Get database instance
-const db = await indexedDB.open('review', 25);
+const db = await indexedDB.open('CodeMaster', 56); // name/version drift often -- check src/shared/db/index.js
 
 // List all object stores
 console.log(Array.from(db.objectStoreNames));
@@ -204,7 +203,7 @@ console.log(problems);
 
 ```javascript
 // Complete database reset (CAREFUL!)
-await indexedDB.deleteDatabase('review');
+await indexedDB.deleteDatabase('CodeMaster');
 // Reload extension to recreate with fresh schema
 ```
 

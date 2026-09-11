@@ -19,3 +19,7 @@ This was flagged mid-session rather than acted on, since removing `pattern_ladde
 3. Update `CoreStoreSchemas.js`/`DataIntegritySchemas.js`/`storeCreation.js` if `pattern_ladders` itself is ever dropped (real IndexedDB version bump + migration).
 
 See `docs/traversal-algorithm-spec.md` for the cell-based system that replaced this.
+
+## Resolved
+
+`pattern_ladders` was deleted outright (migration v51 — `db/migrations/migrationOrchestrator.js`: "pattern_ladders is fully dead — nothing reads it"). `problemladderService.js`, `getPatternLadders()`, and `updatePatternLaddersOnAttempt()` are all gone from the codebase — the one remaining caller flagged in `docs/issues/escape-hatch-metadata-and-session-safety.md` (guardrail rebalance) was rewired onto the cell model (`selectReplacementProblemsForCells` in `cellProblemSelection.js`) rather than left in place, so the "confirm before deleting" checklist above is moot. `problemsSelection.js` and the listed dead `problemSelectionHelpers.js` exports have also been removed.

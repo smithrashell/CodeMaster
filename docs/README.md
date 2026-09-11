@@ -67,7 +67,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 
 ### Database APIs
 - [**Database API Reference**](api/database-api.md) - Complete IndexedDB layer documentation
-  - Store APIs: problems, sessions, attempts, tag_mastery, pattern_ladders
+  - Store APIs: problems, sessions, attempts, tag_mastery, cell_progress (pattern_ladders was removed — see `docs/issues/dead-tag-ladder-selection-code.md`)
   - Utilities: backupDB, restoreDB, migrations, performance optimization
   - Schema: Relationships, indexes, version management
 
