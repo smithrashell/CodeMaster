@@ -209,49 +209,7 @@ export const PAGE_TOURS = {
     ],
   },
 
-  // Dashboard/App Tour - DISABLED: Dashboard onboarding now handled by WelcomeModal
-  // dashboard: {
-  //   id: "dashboard_tour",
-  //   storageKey: "dashboard_tour_completed",
-  //   steps: [
-  //     {
-  //       id: "dashboard-welcome",
-  //       title: "Welcome to Your Dashboard",
-  //       content: "Welcome to CodeMaster's analytics dashboard! Here you can track your learning progress, analyze your problem-solving patterns, and plan your coding journey.",
-  //       target: null,
-  //       position: "center",
-  //       highlightType: null,
-  //       type: "feature",
-  //     },
-  //     {
-  //       id: "main-navigation",
-  //       title: "Dashboard Navigation",
-  //       content: "Use the sidebar to navigate between different sections: Overview for key metrics, Progress for learning trends, Sessions for history, and Strategy for advanced analytics.",
-  //       target: ".dashboard-navigation, [class*='nav'], [class*='sidebar'], .navigation",
-  //       position: "auto",
-  //       highlightType: "outline",
-  //       type: "feature",
-  //     },
-  //     {
-  //       id: "key-metrics",
-  //       title: "Your Key Metrics",
-  //       content: "These cards show your most important stats at a glance: problems solved, success rates, learning progress, and current focus areas.",
-  //       target: ".dashboard-metrics, [class*='metric'], [class*='stats']",
-  //       position: "auto",
-  //       highlightType: "spotlight",
-  //       type: "feature",
-  //     },
-  //     {
-  //       id: "focus-areas",
-  //       title: "Focus Areas & Goals",
-  //       content: "Your personalized focus areas help you concentrate on the topics that need attention. Set goals and track daily missions to maintain consistent progress.",
-  //       target: ".dashboard-focus-areas, [class*='focus'], [class*='goal']",
-  //       position: "auto",
-  //       highlightType: "spotlight",
-  //       type: "feature",
-  //     },
-  //   ],
-  // },
+  // Dashboard/App Tour: removed. Dashboard onboarding is handled by WelcomeModal.
 
   // Settings Page Tour
   settings: {

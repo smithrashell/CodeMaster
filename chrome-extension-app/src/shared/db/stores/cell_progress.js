@@ -273,15 +273,13 @@ export function evaluateDifficultyStep(cellProgress, isSuccess, problemCounts, s
 /**
  * How many total/unique attempts within ONE cell count as "genuinely
  * sampled" for that cell's own pool size — the same sublinear scaling shape
- * tag_taxonomy.js's (legacy, module-private) calculateMinimumAttempts
- * already established for flat tags: a base of 2 attempts per populated
- * difficulty tier, plus sqrt(total/10) scaling so large cells don't demand
- * excessive volume, clamped to [6, 30]. Reimplemented locally rather than
- * imported — that module's mastery-threshold role is being phased out in
- * favor of node_mastery (docs/issues/tier-progression-vs-cell-traversal-overlap.md),
- * so this borrows the well-reasoned shape without taking on a live
- * dependency on code the project is moving away from. Unique floor mirrors
- * node mastery's own ratio (ceil(minAttempts * 0.7), tag_mastery.js).
+ * the old flat-tag mastery threshold used (now deleted along with
+ * tag_taxonomy/tag_relationships, see
+ * docs/issues/tier-progression-vs-cell-traversal-overlap.md): a base of 2
+ * attempts per populated difficulty tier, plus sqrt(total/10) scaling so
+ * large cells don't demand excessive volume, clamped to [6, 30]. Unique
+ * floor mirrors node mastery's own ratio (ceil(minAttempts * 0.7),
+ * tag_mastery.js).
  * @param {{easy?:number, medium?:number, hard?:number}} problemCounts
  * @returns {{minAttempts:number, minUnique:number}}
  */

@@ -2,15 +2,11 @@
  * Helper functions for interview analytics data generation
  * Extracted from dashboardService.js to reduce file complexity
  *
- * **Field names.** Every read here used to be camelCase — `session.sessionType`,
- * `session.sessionId`, `session.timestamp`, `attempt.sessionId`,
- * `attempt.status === 'correct'`, `attempt.timeSpent`. The stores write
- * `session_type`, `id`, `date`, `session_id`, `success` and `time_spent`, so
- * the interview-session filter matched nothing and this module reported "no
- * interview sessions" no matter how many the learner had completed.
+ * Field names here are the stores' real snake_case ones (`session_type`,
+ * `id`, `date`, `session_id`, `success`, `time_spent`), not camelCase.
  *
- * Transfer numbers are no longer inferred by comparing raw session accuracy
- * either: interview sessions persist a real `interview_analysis` block into
+ * Transfer numbers are not inferred by comparing raw session accuracy:
+ * interview sessions persist a real `interview_analysis` block into
  * session_analytics (sessionInterviewHelpers.js), scored per DS/technique node
  * against the learner's own non-interview baselines. This module reads that.
  */

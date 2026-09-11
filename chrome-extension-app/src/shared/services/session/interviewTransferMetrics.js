@@ -249,10 +249,8 @@ export function analyzeCellInterviewPerformance(attempts = [], nodeBaselines = n
 
 /**
  * The DS/technique nodes whose interview transfer is weak enough to redirect
- * ordinary practice toward. Returns node ids, which is the same vocabulary
- * focus areas are selected in — the old version returned flat LeetCode tag
- * names, which never matched anything the focus-tag code compared them
- * against, so the redirect silently did nothing.
+ * ordinary practice toward. Returns node ids — the same vocabulary focus
+ * areas are selected in.
  * @param {Array<{node:string, attempts:number, transferAccuracy:number}>} nodePerformance
  * @returns {string[]}
  */
