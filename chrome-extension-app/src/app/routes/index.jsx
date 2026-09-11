@@ -55,8 +55,8 @@ const createSessionRoutes = () => (
 
 const createStrategyRoutes = () => (
   <Route path="/strategy" element={<DashboardPage />}>
-    <Route index element={<Navigate to="tag-mastery" replace />} />
-    <Route path="tag-mastery" element={createProtectedRoute("Tag Mastery", TagMastery)} />
+    <Route index element={<Navigate to="node-mastery" replace />} />
+    <Route path="node-mastery" element={createProtectedRoute("Node Mastery", TagMastery)} />
     <Route path="learning-path" element={createProtectedRoute("Learning Path", LearningPath)} />
   </Route>
 );

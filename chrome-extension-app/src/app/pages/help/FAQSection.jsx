@@ -8,7 +8,7 @@ export function FAQSection() {
         <Accordion.Control>What is CodeMaster?</Accordion.Control>
         <Accordion.Panel>
           <Text>
-            CodeMaster is a Chrome extension that helps you master algorithms through personalized spaced repetition and pattern ladders.
+            CodeMaster is a Chrome extension that helps you master algorithms through personalized spaced repetition and data structure &amp; technique progression.
             It tracks your LeetCode progress and provides smart analytics to optimize your learning journey.
           </Text>
         </Accordion.Panel>
@@ -44,12 +44,14 @@ export function FAQSection() {
       </Accordion.Item>
 
       <Accordion.Item value="pattern-ladders">
-        <Accordion.Control>How do pattern ladders help me learn?</Accordion.Control>
+        <Accordion.Control>How does CodeMaster track my progress across topics?</Accordion.Control>
         <Accordion.Panel>
           <Text>
-            Pattern ladders provide structured learning paths for each algorithm topic (Arrays, Trees, Dynamic Programming, etc.).
-            They guide you through problems of increasing difficulty, helping you build mastery step by step.
-            Each ladder tracks your progress and adjusts to your skill level.
+            Problems are organized into a grid of data structures crossed with techniques — for example, &quot;Array&quot; &times;
+            &quot;Sliding Window.&quot; Each cell in that grid tracks its own difficulty and steps up or down as you solve
+            problems in it, so you&apos;re always working at the right level for that specific combination.
+            Mastery is tracked per data structure and per technique, so the Node Mastery page shows exactly which
+            ones you&apos;ve built real command of and which still need attention.
           </Text>
         </Accordion.Panel>
       </Accordion.Item>

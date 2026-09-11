@@ -26,7 +26,7 @@ export function NodeMasteryStatusSummary({ nodeGates }) {
     <Card withBorder p="lg">
       <Group justify="space-between" mb="md">
         <Title order={4}>Node Mastery Snapshot</Title>
-        <Anchor component={Link} to="/strategy/tag-mastery" size="sm">View all {kpis.total} nodes &rarr;</Anchor>
+        <Anchor component={Link} to="/strategy/node-mastery" size="sm">View all {kpis.total} nodes &rarr;</Anchor>
       </Group>
       <Group gap="xl">
         <Stat value={`${kpis.masteredCount} / ${kpis.total}`} color="green" label="Mastered" />

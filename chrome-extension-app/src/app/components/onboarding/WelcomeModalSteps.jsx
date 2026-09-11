@@ -67,13 +67,13 @@ export function FeaturesStep() {
   const features = [
     {
       icon: IconGauge,
-      title: "Dashboard",
+      title: "Overview",
       description: "Track your progress, view statistics, and monitor learning goals",
       color: "blue",
     },
     {
       icon: IconDeviceDesktopAnalytics,
-      title: "Analytics",
+      title: "Progress",
       description: "Deep insights into your problem-solving patterns and improvement areas",
       color: "green",
     },
@@ -85,8 +85,8 @@ export function FeaturesStep() {
     },
     {
       icon: IconCards,
-      title: "Review",
-      description: "Pattern recognition training through problem categorization and analysis",
+      title: "Strategy",
+      description: "Node mastery and your learning path across data structures and techniques",
       color: "purple",
     },
   ];
