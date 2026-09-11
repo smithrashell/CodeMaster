@@ -207,27 +207,16 @@ export class InterviewService {
    * used to gate Full Interview before any interview session exists to
    * measure (interviewTransferMetrics computes the measured score afterward).
    *
-   * Two things changed from the old version, both of which pinned it low or
-   * at exactly 0:
-   *  - It read `tm.totalAttempts`; tag_mastery writes `total_attempts`. The
-   *    sum was therefore always 0 and the function returned 0 every time,
-   *    which alone made fullInterviewUnlocked unreachable.
-   *  - Its mastery ratio was masteredTags / allTagRecords. That denominator is
-   *    now a fixed 40 registered nodes, most of them zero-filled, so the ratio
-   *    was pinned low no matter how well the learner did in what they had
-   *    actually practiced.
-   *
-   * The ratio is now mastered nodes over ENGAGED nodes — nodes with at least
-   * one real attempt. A cell-level ratio was tried first and is wrong in an
-   * instructive way: getCellMasteryBuckets marks a cell near-mastery when
-   * either axis is mastered, so mastering one more node drags in dozens of
-   * never-attempted cells and the ratio goes DOWN as the learner improves.
-   * Nodes have no such fan-out — mastering a node moves this monotonically up.
+   * Ratio is mastered nodes over ENGAGED nodes (at least one real attempt),
+   * not mastered cells over all cells: getCellMasteryBuckets marks a cell
+   * near-mastery when either axis is mastered, so mastering one more node
+   * drags in dozens of never-attempted cells and a cell-level ratio would go
+   * DOWN as the learner improves. Nodes have no such fan-out.
    *
    * Experience counts DISTINCT problems attempted, unioned across node
-   * records, rather than summed total_attempts. Attempts fan out across every
-   * node in a problem's solution chain (tag_mastery.js's buildCreditNodes), so
-   * summing them counts one compound problem two or three times.
+   * records, rather than summed total_attempts — attempts fan out across
+   * every node in a problem's solution chain (tag_mastery.js's
+   * buildCreditNodes), so summing would count one compound problem twice.
    * @param {Array} tagMasteryRecords - tag_mastery node records
    * @returns {number} Transfer readiness score (0-1)
    */

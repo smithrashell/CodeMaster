@@ -10,9 +10,7 @@ import { getProblemChain } from "../../constants/masteryNodes.js";
  * Keyed by DS/technique node id (the same ids tag_mastery keys on), not by
  * flat LeetCode tag: a problem's real cost is a property of the nodes its
  * optimal solution actually exercises, which is exactly what getProblemChain
- * resolves. This replaces the old getTagPerformanceBaselines, which read
- * camelCase fields (`totalAttempts`, `successfulAttempts`, `avgTime`) that
- * the tag_mastery store has never written and so always returned {}.
+ * resolves.
  *
  * Baselines are built from ATTEMPT history rather than from tag_mastery
  * records because tag_mastery carries no timing at all — accuracy, volume,

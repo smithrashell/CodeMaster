@@ -150,9 +150,7 @@ function pickForBucket(pool, cells, count, difficultyTargets, isChainReady, used
  *
  * Three buckets, all sourced from real DS×Technique cells: mastered and
  * near-mastery from node mastery, and the challenging/wildcard slice from
- * pattern_stats adjacency (selectionCriteria.stretchCells). The stretch
- * bucket used to be "every problem not already picked", which could serve a
- * cell sharing no axis with anything the learner had practiced.
+ * pattern_stats adjacency (selectionCriteria.stretchCells).
  *
  * Within each bucket, problems at the cell's own current difficulty
  * (cell_progress) come first, so an interview tests the tier the learner is

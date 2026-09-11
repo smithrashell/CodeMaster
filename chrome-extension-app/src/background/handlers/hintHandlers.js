@@ -4,22 +4,11 @@ import { checkDatabaseForProblem } from "../../shared/db/stores/problems.js";
 /**
  * Enriches a hint interaction with the learner's Leitner state for the problem.
  *
- * Two bugs used to make this a no-op. It looked the problem up with
- * `getProblem`, which reads the `problems` store by its uuid primary key, but a
- * hint interaction's `problem_id` is the LEETCODE id — so the lookup always
- * missed. And it wrote `boxLevel`/`problemDifficulty` in camelCase while
- * `saveHintInteraction` reads `box_level`/`problem_difficulty`, so even a
- * successful lookup was discarded. Difficulty is no longer enriched here at
- * all: hintAttribution.js resolves it from the bundled classification, which is
- * authoritative and costs no DB read.
- *
- * The `getInteractionsByProblem`/`getInteractionsBySession`/`getInteractionStats`
- * handlers that used to sit alongside `saveHintInteraction` are gone. They
- * called `HintInteractionService.getInteractionsByProblem` and friends, which
- * are module-level imports of the STORE functions and were never properties of
- * the service object — every one would have thrown "not a function". Nothing
- * ever sent those message types; the dashboard imports the store functions
- * directly (dashboardCoreHelpers.js, dashboardLearningEfficiencyHelpers.js).
+ * Looks up by `checkDatabaseForProblem`, not `getProblem` — a hint
+ * interaction's `problem_id` is the LEETCODE id, and `getProblem` reads the
+ * `problems` store by its internal uuid. Difficulty is not enriched here:
+ * hintAttribution.js resolves it from the bundled classification instead,
+ * which costs no DB read.
  */
 async function enrichWithBoxLevel(interactionData) {
   const leetcodeId = interactionData.problem_id;

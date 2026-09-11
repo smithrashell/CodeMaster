@@ -26,11 +26,6 @@ function sameFocusAreas(a, b) {
  * checkSessionStaleness can offer to regenerate a session whose problems were
  * picked for the old ones.
  *
- * `focusAreasLastChanged` was previously declared in the default settings and
- * cleared after a regeneration, but never actually written by anything — so
- * that half of the staleness check could never fire and changing focus areas
- * mid-session silently kept serving the old selection.
- *
  * Stamped here rather than inside StorageService.setSettings because the
  * SYSTEM also rewrites focusAreas (tagServicesHelpers graduates mastered nodes
  * and auto-adds new ones). Stamping those would flag the running session as

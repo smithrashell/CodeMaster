@@ -5,24 +5,15 @@ import { resolveExpectedSeconds } from "./interviewBaselines.js";
  * interviewTransferMetrics — turns one interview session's attempts into the
  * Transfer Readiness Score (TRS) and its per-node/per-cell breakdown.
  *
- * **What changed and why.** These metrics used to read three fields off
- * `attempt.interviewSignals` that the capture side never produced:
- * `transferAccuracy` and `speedDelta` were hardcoded to null by
- * TimerHelpers.js, and `hintPressure` was written in hints-per-SECOND while
- * every consumer treated it as hints-per-minute. Each metric filtered for a
- * value that could not appear, so all three returned 0 for every session.
- *
- * They are now DERIVED here, at read time, from data that genuinely exists on
- * the attempt: `success`, `time_spent`, and the raw `hintsUsed` signal. That
- * also makes them recomputable over historical attempts, which a value frozen
- * at capture time never would be — if the definition of "transfer" is
- * retuned, past sessions re-score under the new definition.
+ * All metrics are DERIVED here, at read time, from `success`, `time_spent`,
+ * and the raw `hintsUsed` signal — not read pre-computed off the attempt.
+ * That makes them recomputable over historical attempts: if the definition
+ * of "transfer" is retuned, past sessions re-score under the new definition.
  *
  * Node/cell attribution goes through getProblemChain and
  * getProblemClassification, so a problem's performance lands on every
  * DS/technique it actually exercises, matching how tag_mastery.js credits
- * mastery. The old version bucketed by `attempt.tags` — flat LeetCode tags,
- * which the node mastery system no longer uses for anything.
+ * mastery.
  */
 
 /** Hints per minute at which hint dependence is considered total (TRS floor). */

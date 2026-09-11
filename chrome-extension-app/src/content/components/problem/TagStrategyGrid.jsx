@@ -5,9 +5,10 @@ import ChromeAPIErrorHandler from "../../../shared/services/chrome/chromeAPIErro
 import { getInterviewModeConfig } from "./revealBudget.js";
 
 /**
- * Node primer shown before the problem is attempted. Deliberately node-level:
- * this surface must never touch the problem's own solution chain, because
- * showing which nodes the answer uses before the learner starts IS the answer.
+ * Node primer shown before the problem is attempted. Deliberately node-level,
+ * not the problem's own solution chain — not a spoiler rule (hint/primer use
+ * is never scored), just division of labour: primers are the cheap tier, the
+ * hint ladder is progressive, SolutionApproaches is the whole comparison.
  *
  * The recognition cue leads, ahead of the how-to strategy, because recognizing
  * that a problem is hash-table-shaped is the association the cell system exists
@@ -165,20 +166,14 @@ const TagSectionHeader = ({ strategiesCount, isInterviewMode, primersAvailable, 
 
 /**
  * Resolves the page's raw LeetCode tags to the DS/technique NODES that have
- * primer content, and returns only those.
- *
- * The grid used to render every raw tag, so any tag outside the node
- * vocabulary ("Ordered Set", "Number Theory", and friends) rendered a button
- * that opened onto "No strategy information available for this tag" — a dead
- * end presented as an option. Node ids are the same normalized lowercase
- * strings LeetCode tags use (see nodePrimers.js), so the mapping is a lookup,
- * not a translation.
+ * primer content, and returns only those — filters out the dead-end buttons
+ * a tag outside the node vocabulary ("Ordered Set", "Number Theory") used to
+ * render. Node ids are the same normalized lowercase strings LeetCode tags
+ * use (see nodePrimers.js), so the mapping is a lookup, not a translation.
  *
  * Deliberately still driven by the page's tags rather than the problem's own
- * solution chain: this surface renders BEFORE the learner attempts anything,
- * and the chain's DS/technique pair is literally rungs 1 and 2 of the hint
- * ladder. Showing it here would hand over the answer for free — see this
- * file's header and StrategyService.getNodePrimers.
+ * solution chain — division of labour, not a spoiler rule; see this file's
+ * header.
  */
 const useStrategyLoader = (problemTags) => {
   // Primers come from bundled constants, so there is nothing to wait on.

@@ -76,13 +76,11 @@ export function getCellMasteryBuckets(tagMasteryRecords = []) {
  * The cells a learner should be STRETCHED into during an interview — the
  * "challenging"/"wildcard" slice of a mode's problemMix.
  *
- * Derived from pattern_stats adjacency rather than "whatever problems were
- * left over after the mastered and near-mastery buckets took their share",
- * which is what interview selection used to fall back to. Leftovers are
- * arbitrary: they can include cells sharing no axis at all with anything the
- * learner has practiced, which tests recall of something never taught rather
- * than transfer of something learned. A real interview stretch is one step
- * off known ground — exactly what the adjacency graph encodes.
+ * Derived from pattern_stats adjacency, not arbitrary leftover cells: a
+ * leftover can share no axis at all with anything the learner has practiced,
+ * which tests recall of something never taught rather than transfer of
+ * something learned. A real interview stretch is one step off known ground —
+ * exactly what the adjacency graph encodes.
  *
  * Ranked the same way rankAdjacentCells ranks movement candidates
  * (docs/traversal-algorithm-spec.md §3): friction ascending, then population

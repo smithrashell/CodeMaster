@@ -19,12 +19,6 @@ const INTERVIEW_SESSION_TYPES = ["interview-like", "full-interview"];
 
 /**
  * The most recent session that actually ran under an interview mode.
- *
- * The previous version called getLatestSession() — the latest session of ANY
- * type — and treated a truthy `session_type` as "this was an interview". Every
- * standard session carries `session_type: 'standard'`, so weekly measured days
- * since the last session of any kind: practicing daily meant the weekly
- * interview never came due.
  * @returns {Promise<Object|null>}
  */
 export async function getLatestInterviewSession() {
@@ -130,14 +124,10 @@ export function isInterviewSession(session) {
  * analysis, returning a new summary. Non-interview sessions pass through
  * untouched.
  *
- * **Computed here, at completion, from the session's real attempts.** The
- * previous version read `session.interviewMetrics` — the empty structure
- * written at session CREATION by initializeInterviewMetrics, which nothing
- * ever filled in — so every field it copied out was null and its
- * `tagPerformance.entries()` call would have thrown on any session restored
- * from IndexedDB. Loading the attempts and scoring them is also what makes
- * the analysis reproducible: re-running it over the same session yields the
- * same numbers, under whatever the current metric definitions are.
+ * Computed here, at completion, from the session's real attempts — not read
+ * off a precomputed field — which makes the analysis reproducible: re-running
+ * it over the same session yields the same numbers, under whatever the
+ * current metric definitions are.
  *
  * @param {Object} session - The completed interview session
  * @param {Object} standardSummary - Output of SessionService.summarizeSessionPerformance

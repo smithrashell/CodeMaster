@@ -6,51 +6,25 @@ import { getInterviewModeConfig } from "./revealBudget.js";
 
 /**
  * SolutionApproaches — a problem's verified solution chain: the optimal
- * approach and every alternative the classification recorded, each with its own
- * complexity trade-off.
+ * approach and every alternative the classification recorded, each with its
+ * own complexity trade-off. Full rationale for the gating below:
+ * docs/traversal-algorithm-spec.md, "Pre-solve reveals are gated by interview
+ * mode, not hidden".
  *
- * **After solving** everything here is free, immediate and unrecorded — the
- * answer is no longer an answer once you have it. That applies OUTSIDE an
- * interview only: `hasSolved` is lifetime, and interview mixes are mostly
- * mastered cells, so honouring it inside an interview would waive the
- * restriction for nearly every problem in the session.
+ * After solving, everything here is free and unrecorded — OUTSIDE an
+ * interview only (`hasSolved` is lifetime; interview mixes are mostly
+ * mastered cells, so honouring it there would waive the restriction for
+ * nearly every problem in the session).
  *
- * **Before solving** the gate is the PILL, not the section. The two halves of
- * this component leak very different amounts, and they map cleanly onto the
- * hint ladder (solutionChain.js):
+ * Before solving, the gate is the PILL, not the section: the collapsed grid
+ * (role + complexity) is free, opening a pill (nodes + rationale) spends from
+ * the shared reveal budget (revealBudget.js) and records a hint interaction
+ * at full ladder depth. full-interview allows no reveals, so the section is
+ * absent there entirely.
  *
- *   collapsed pill  role + complexity          = rung 3 (cost)
- *   expanded detail nodes + rationale          = rungs 1, 2 and 4
- *
- * Rung 3 is the one the ladder itself calls the most useful place to stop — it
- * says "your nested loop isn't it" without saying what is — so the collapsed
- * grid is shown for free and knowing how many approaches exist costs nothing.
- * Opening a pill hands over the structure, the technique AND the rationale at
- * once, so THAT spends from the problem's shared reveal budget
- * (revealBudget.js) and records a hint interaction at full ladder depth.
- * Per-approach, so re-opening one you already paid for is free.
- *
- * An earlier version put a separate "Reveal approaches" button in front of the
- * whole section. That was redundant — the details were already behind a click
- * — and it gated the wrong thing, hiding the cheap complexity cue behind the
- * same door as the full spoiler.
- *
- * Gating is what lets any of this be offered pre-solve. Hint use is
- * deliberately never scored against mastery, so withholding the chain from
- * someone who is stuck buys nothing: they grind blind or leave. The mode that
- * is explicitly a test of what transferred is where seeing the answer should
- * cost something — full-interview allows no reveals, so the section is absent
- * for the whole session there. The hint ladder
- * (FloatingHintButton) exposes the same chain progressively under the same
- * rules; this is the whole-comparison view, including the alternatives the
- * ladder never reaches.
- *
- * Deliberately built on TagStrategyGrid's classes (tag-strategy-simple-grid /
- * tag-strategy-button / tag-strategy-hint) rather than its own styling: the two
- * sit next to each other in the same sidebar and behave identically — a grid of
- * pills where the selected one becomes a tab joined to the panel below it. The
- * only addition is stacking the complexity under the role inside the pill, so
- * the trade-off between approaches is readable without opening anything.
+ * Built on TagStrategyGrid's CSS classes rather than its own — the two sit in
+ * the same sidebar and behave identically, a grid of pills where the selected
+ * one becomes a tab joined to the panel below it.
  */
 
 const ApproachPill = ({ approach, isOptimal, isSelected, onSelect, isLocked, costsAHint }) => {
