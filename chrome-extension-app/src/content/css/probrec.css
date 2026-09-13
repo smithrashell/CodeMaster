@@ -1050,20 +1050,15 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
 
 }
 
-/* PREVENT CONTENT CUTOFF ON SMALL SCREENS */
-@media screen and (max-height: 700px) {
-
-  .problem-sidebar-actions {
-    position: sticky !important;
-    bottom: 0;
-    background: var(--cm-bg) !important;
-    z-index: 15 !important;
-    padding-top: 4px !important;
-    margin-top: 6px !important;
-    border-top: 1px solid var(--cm-border);
-    border-top-color: transparent;
-  }
-}
+/* Removed: a `position: sticky; bottom: 0` rule here for short screens. A
+   sticky element paints over whatever content is scrolled to sit under it —
+   for the whole scroll range, not just at the end — so it doesn't reserve
+   space for itself and can't avoid overlapping real content. That's what
+   caused pills/text to look cut off behind the New Attempt button on short
+   viewports (the "PREVENT CONTENT CUTOFF" this rule was named for). The
+   plain, non-sticky .problem-sidebar-actions rule above already positions
+   this bar the same way at every screen height: it just scrolls with
+   everything else, so nothing can render on top of it. */
 
 /* FINAL NUCLEAR APPROACH: ATTRIBUTE SELECTORS */
 button[class*="tag-strategy"][type="button"] {
@@ -1773,22 +1768,12 @@ button.tag-strategy-button-expanded,
   box-sizing: border-box !important;
 }
 
-/* On short screens the actions bar above goes position: sticky (see
-   "PREVENT CONTENT CUTOFF ON SMALL SCREENS"), which paints over whatever
-   content is scrolled to sit under it rather than pushing it out of the way.
-   The unconditional padding-bottom: 5px right above this rule is nowhere
-   near enough clearance for that, and — same selector, same specificity —
-   must be overridden by a rule that comes AFTER it in this file, not by
-   editing it directly (a media-scoped rule earlier in the file was tried
-   first and silently lost to this one on source order despite matching
-   specificity). Sized to comfortably clear the actions bar (button + skip
-   button + its own spacing) so the real last content lands above the sticky
-   button, not underneath it. */
-@media screen and (max-height: 700px) {
-  .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content {
-    padding-bottom: 110px !important;
-  }
-}
+/* NOTE: `.problem-sidebar-view` above and here matches nothing in the live
+   DOM -- the Problem Details panel actually renders with class `problink`
+   (see ProblemTime.jsx), not `problem-sidebar-view`. This whole selector is
+   dead. Left as-is rather than deleted in this pass; the real container's
+   rules live under `.cm-sidenav.problink .cm-sidenav__content` (main.css and
+   further down in this file). */
 
 /* ============================================================================
    SKIP REASON PAGE STYLES
