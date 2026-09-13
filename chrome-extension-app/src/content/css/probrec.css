@@ -1099,6 +1099,15 @@ button[class*="tag-strategy"][type="button"] {
 
 /* Override the responsive media query that forces single column */
 
+/* NOTE: despite sitting inside the "DEBUG MODE" comment above, this rule (and
+   everything below it down to this file's end) is NOT actually disabled --
+   the inline comment two lines up (starting "Override the responsive media
+   query") closed the outer comment early, since CSS comments don't nest, so
+   real parsing resumes right here. Confirmed live and left in place; only
+   the white-space/overflow/text-overflow below were wrong, truncating long
+   concept/complexity text instead of letting it wrap (main.css's earlier
+   .tag-strategy-button rule already tries to allow wrapping; this rule's
+   higher specificity was overriding it). */
 .tag-strategy-simple-grid .tag-strategy-button[type="button"] {
   /* Smaller, more compact pill styling */
   width: auto !important;
@@ -1114,9 +1123,10 @@ button[class*="tag-strategy"][type="button"] {
   font-weight: 500 !important;
   line-height: 1.2 !important;
   text-align: center !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis;
+  white-space: normal !important;
+  overflow: visible !important;
+  word-wrap: break-word !important;
+  overflow-wrap: break-word !important;
 
   /* Pill shape with smaller radius */
   border-radius: 16px !important;
