@@ -1050,15 +1050,38 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
 
 }
 
-/* Removed: a `position: sticky; bottom: 0` rule here for short screens. A
-   sticky element paints over whatever content is scrolled to sit under it —
-   for the whole scroll range, not just at the end — so it doesn't reserve
-   space for itself and can't avoid overlapping real content. That's what
-   caused pills/text to look cut off behind the New Attempt button on short
-   viewports (the "PREVENT CONTENT CUTOFF" this rule was named for). The
-   plain, non-sticky .problem-sidebar-actions rule above already positions
-   this bar the same way at every screen height: it just scrolls with
-   everything else, so nothing can render on top of it. */
+/* PREVENT CONTENT CUTOFF ON SMALL SCREENS
+   Sticky on purpose -- the button needs to stay reachable without scrolling
+   on short viewports, and overlapping content behind it is fine by design.
+   What isn't fine is a visible sliver of content still showing past the bar:
+   `bottom: 0` only reaches the padding edge of .cm-sidenav__content, and the
+   panel around it (.cm-sidenav) carries its own var(--cm-content-padding)
+   (8-20px) below that content, at height:100vh -- real screen space between
+   the sticky bar and the actual bottom of the screen. A negative margin
+   can't close that gap: .cm-sidenav__content is `overflow-y: auto`, so
+   anything pushed past ITS OWN edge would just get clipped, not revealed.
+   The panel's own bottom padding has to shrink instead -- see the
+   .problink-scoped rule further down, same breakpoint. */
+@media screen and (max-height: 700px) {
+
+  .problem-sidebar-actions {
+    position: sticky !important;
+    bottom: 0;
+    background: var(--cm-bg) !important;
+    z-index: 15 !important;
+    padding-top: 4px !important;
+    margin-top: 6px !important;
+    border-top: 1px solid var(--cm-border);
+    border-top-color: transparent;
+  }
+
+  /* .cm-extension .cm-sidenav.problink (3 classes) already outranks the
+     unqualified base rule (main.css, 2 classes, no !important) that sets
+     this panel's padding -- no !important needed here either. */
+  .cm-extension .cm-sidenav.problink {
+    padding-bottom: 4px;
+  }
+}
 
 /* FINAL NUCLEAR APPROACH: ATTRIBUTE SELECTORS */
 button[class*="tag-strategy"][type="button"] {
