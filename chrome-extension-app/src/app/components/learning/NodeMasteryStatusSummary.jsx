@@ -6,7 +6,7 @@ import { formatNodeName } from "../cells/cellTraversalHelpers.js";
 
 function Stat({ value, color, label, sub }) {
   return (
-    <div>
+    <div style={{ flex: 1 }}>
       <Text fw={700} size="xl" c={color}>{value}</Text>
       <Text size="xs" c="dimmed">{label}</Text>
       {sub && <Text size="xs" c="dimmed" mt={2}>{sub}</Text>}

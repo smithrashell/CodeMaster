@@ -1,34 +1,14 @@
 import React from "react";
-import { Card, Alert, Stack, Group, Title, Loader, Tooltip, Box, Text } from "@mantine/core";
+import { Card, Stack, Group, Title, Tooltip, Box, Text } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconTarget, IconInfoCircle, IconClick } from "@tabler/icons-react";
-import {
-  useCellTraversalState,
-  useCellTraversalLifecycle,
-  applyNextCellOverride,
-  clearNextCellOverride,
-  buildCellDetailFromGridCell,
-  formatNodeName,
-} from "./cellTraversalHelpers.js";
+import { buildCellDetailFromGridCell, formatNodeName } from "./cellTraversalHelpers.js";
 import { ActiveCellDetail } from "./ActiveCellDetail.jsx";
-import { UpNextCandidates } from "./UpNextCandidates.jsx";
 import { CellGrid } from "./CellGrid.jsx";
 import { CellDetailPanel } from "./CellDetailPanel.jsx";
 import { CellAttemptLog } from "./CellAttemptLog.jsx";
 
 const HIGHLIGHT_DURATION_MS = 1200;
-
-function LoadingCard({ title }) {
-  return (
-    <Group gap="xs" mb="md">
-      <IconTarget size={20} />
-      <Title order={4}>{title}</Title>
-      <Group justify="center" p="xl" style={{ flex: 1 }}>
-        <Loader size="md" />
-      </Group>
-    </Group>
-  );
-}
 
 /**
  * Owns the grid's whole selection concept: one specific cell (clicking a
@@ -101,25 +81,15 @@ function TopCellPanels({ activeCells, nodeGates, highlightedCell, selectedGridCe
 }
 
 /**
- * The full DS x Technique cell-traversal experience (active cell detail,
- * up-next candidates with override picker, the annotated grid + real path
- * overlay, and a per-cell attempt log) -- shared body for every page that
- * wants to show "what am I practicing and why," not just the Settings grid.
+ * Learning Path's explorable half: the annotated DS x Technique grid with
+ * your real route overlay, active/selected cell mastery detail, and a
+ * per-cell attempt log -- everything about the cell system except changing
+ * what you're focused on, which lives in Settings' Focus Areas picker
+ * instead (NextCellOverridePicker.jsx). Reads `traversalState` from the
+ * page rather than fetching its own copy, since Learning Path already loads
+ * it once for RoadAhead.
  */
-export function CellTraversalExplorer({
-  title = "Focus Areas",
-  tooltip = "Shows the DS x Technique cell(s) you're actively practicing. Chosen automatically based on mastery, performance, and adjacency.",
-}) {
-  const {
-    traversalState, setTraversalState,
-    loading, setLoading,
-    error, setError,
-    applyingOverride, setApplyingOverride,
-  } = useCellTraversalState();
-
-  const setters = { setTraversalState, setLoading, setError, setApplyingOverride };
-  useCellTraversalLifecycle(setters);
-
+export function CellGridExplorer({ traversalState }) {
   const { selectedCell, selectedAxis, highlightedCell, onSelectCell, onSelectAxis } =
     useGridSelection(traversalState?.activeCells);
   const selectedGridCell = traversalState?.grid?.find((c) => c.cell === selectedCell);
@@ -145,23 +115,15 @@ export function CellTraversalExplorer({
   // show a phantom 250px gap when actually stacked.
   const isWideEnoughForSideBySide = useMediaQuery("(min-width: 2100px)", undefined, { getInitialValueInEffect: false });
 
-  if (loading) {
-    return <LoadingCard title={title} />;
-  }
-
   return (
     <Stack gap="md">
       <Group gap="xs">
         <IconTarget size={20} />
-        <Title order={4}>{title}</Title>
-        <Tooltip label={tooltip}>
+        <Title order={4}>Explore Your Cells</Title>
+        <Tooltip label="The full DS x Technique grid, your real route through it, and per-cell attempt history.">
           <IconInfoCircle size={16} style={{ cursor: "help" }} />
         </Tooltip>
       </Group>
-
-      {error && (
-        <Alert color="red" variant="light">{error}</Alert>
-      )}
 
       <TopCellPanels
         activeCells={traversalState?.activeCells}
@@ -170,32 +132,29 @@ export function CellTraversalExplorer({
         selectedGridCell={selectedGridCell}
       />
 
-      <UpNextCandidates
-        upNextCandidates={traversalState?.upNextCandidates}
-        onPick={(fromCell, toCell) => applyNextCellOverride(fromCell, toCell, setters)}
-        onClear={(fromCell) => clearNextCellOverride(fromCell, setters)}
-        applyingOverride={applyingOverride}
-      />
-
-      <Group align="flex-start" gap="lg" wrap="wrap">
-        <Box style={{ flex: "0 1 auto", minWidth: 0, maxWidth: "100%" }}>
-          <CellGrid
-            grid={traversalState?.grid || []}
-            path={traversalState?.path}
-            selectedCell={selectedCell}
-            onSelectCell={onSelectCell}
-            selectedAxis={selectedAxis}
-            onSelectAxis={onSelectAxis}
+      <Card withBorder p="md">
+        <Group align="flex-start" gap="lg" wrap="wrap">
+          <Box style={{ flex: "0 1 auto", minWidth: 0, maxWidth: "100%" }}>
+            <CellGrid
+              grid={traversalState?.grid || []}
+              path={traversalState?.path}
+              selectedCell={selectedCell}
+              onSelectCell={onSelectCell}
+              selectedAxis={selectedAxis}
+              onSelectAxis={onSelectAxis}
+            />
+          </Box>
+          <CellAttemptLog
+            cell={cellForLog}
+            cellLabel={cellForLogLabel}
+            node={nodeForLog}
+            nodeLabel={nodeForLogLabel}
+            sideBySide={isWideEnoughForSideBySide}
           />
-        </Box>
-        <CellAttemptLog
-          cell={cellForLog}
-          cellLabel={cellForLogLabel}
-          node={nodeForLog}
-          nodeLabel={nodeForLogLabel}
-          sideBySide={isWideEnoughForSideBySide}
-        />
-      </Group>
+        </Group>
+      </Card>
     </Stack>
   );
 }
+
+export default CellGridExplorer;

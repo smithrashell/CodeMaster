@@ -63,11 +63,11 @@ function ForwardChain({ fromCell, next, furtherOut }) {
   }
 
   return (
-    <Group gap="xs" wrap="wrap" pt={10} style={{ borderTop: "1px dashed var(--cm-border)" }}>
-      <Badge variant="light" color="cyan" size="lg">{splitCellLabel(fromCell)}</Badge>
+    <Group gap="xs" wrap="wrap" align="flex-start" mt={20} pt={10} style={{ borderTop: "1px dashed var(--cm-border)" }}>
+      <Badge variant="light" color="cyan" size="sm">{splitCellLabel(fromCell)}</Badge>
       <IconArrowRight size={14} color="var(--cm-text-dimmed)" />
       <Stack gap={2}>
-        <Badge color="green" size="lg">{splitCellLabel(next.top)}</Badge>
+        <Badge color="green" size="sm">{splitCellLabel(next.top)}</Badge>
         {next.alt && <Text size="xs" c="dimmed">alt: {splitCellLabel(next.alt)}</Text>}
       </Stack>
       {furtherOut.length > 0 && (

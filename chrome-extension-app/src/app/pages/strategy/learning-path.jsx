@@ -8,6 +8,7 @@ import {
   loadCellTraversalState,
 } from "../../components/cells/cellTraversalHelpers.js";
 import { RoadAhead } from "../../components/learning/RoadAhead.jsx";
+import { CellGridExplorer } from "../../components/cells/CellGridExplorer.jsx";
 import { NodeMasteryStatusSummary } from "../../components/learning/NodeMasteryStatusSummary.jsx";
 import LearningEfficiencyAnalytics from "../../components/learning/LearningEfficiencyAnalytics.jsx";
 
@@ -43,6 +44,12 @@ export function LearningPath() {
         roadAhead={traversalState?.roadAhead}
         projectedSecondary={traversalState?.projectedSecondary}
       />
+
+      <Grid gutter="md" mt="md">
+        <Grid.Col span={12}>
+          <CellGridExplorer traversalState={traversalState} />
+        </Grid.Col>
+      </Grid>
 
       <Grid gutter="md" mt="md">
         <Grid.Col span={12}>
