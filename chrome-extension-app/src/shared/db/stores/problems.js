@@ -387,7 +387,7 @@ export async function fetchAllProblems() {
       const cursor = event.target.result;
 
       if (cursor) {
-        console.log('FETCH ALL PROBLEMS: Found problem:', cursor.value.id, cursor.value.title);
+        console.log('FETCH ALL PROBLEMS: Found problem:', cursor.value.leetcode_id, cursor.value.title);
         problems.push(cursor.value);
         cursor.continue();
       } else {

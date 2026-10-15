@@ -238,31 +238,6 @@ export const ProblemService = {
     return await this.fetchAndAssembleSessionProblems(settings);
   },
 
-  async createSessionWithConfig(adaptiveConfig) {
-    logger.info("Creating session with adaptive config:", adaptiveConfig);
-    const sessionLength = adaptiveConfig.sessionLength || 8;
-    const settings = await buildAdaptiveSessionSettings();
-
-    const problems = await this.fetchAndAssembleSessionProblems({
-      sessionLength,
-      numberOfNewProblems: sessionLength,
-      currentAllowedTags: adaptiveConfig.focusAreas || settings.currentAllowedTags,
-      currentDifficultyCap: settings.currentDifficultyCap,
-      userFocusAreas: adaptiveConfig.focusAreas || settings.userFocusAreas,
-      isOnboarding: false,
-      maxHardProblems: settings.maxHardProblems
-    });
-
-    return {
-      problems,
-      metadata: {
-        generatedWithConfig: true,
-        sourceConfig: adaptiveConfig,
-        createdAt: new Date().toISOString()
-      }
-    };
-  },
-
   createInterviewSession(mode) {
     return createInterviewSessionHelper(
       mode,
