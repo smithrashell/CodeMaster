@@ -8,6 +8,15 @@ import { roundToPrecision } from "../../utils/leitner/Utils.js";
 import logger from "../../utils/logging/logger.js";
 
 /**
+ * session_type is the only marker of a tracking session; `origin` is
+ * generator-only. The classifier and tracking-activity reader used to match on
+ * origin === 'tracking', which no session ever had, so neither matched anything.
+ */
+export function isTrackingSession(session) {
+  return session?.session_type === 'tracking';
+}
+
+/**
  * Helper method to classify interview sessions
  */
 export function classifyInterviewSession(hoursStale, attemptCount) {
@@ -96,7 +105,7 @@ export function classifySessionState(session) {
     return classifyInterviewSession(hoursStale, attemptCount);
   }
 
-  if (session.origin === 'tracking') {
+  if (isTrackingSession(session)) {
     return classifyTrackingSession(hoursStale);
   }
 

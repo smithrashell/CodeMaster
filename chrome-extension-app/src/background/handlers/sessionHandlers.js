@@ -19,7 +19,6 @@ import {
   detectStalledSessions,
   getAllSessionsFromDB
 } from "../../shared/services/session/sessionClassificationHelpers.js";
-import { checkAndGenerateFromTracking } from "../../shared/services/session/sessionTrackingHelpers.js";
 import { shouldCreateInterviewSession } from "../../shared/services/session/sessionInterviewHelpers.js";
 import { resolveAutoSessionType } from "./sessionTypeResolver.js";
 
@@ -321,23 +320,6 @@ export function handleClassifyAllSessions(request, dependencies, sendResponse, f
 }
 
 /**
- * Handler: generateSessionFromTracking
- * Generates session from tracking data
- */
-export function handleGenerateSessionFromTracking(request, dependencies, sendResponse, finishRequest) {
-  checkAndGenerateFromTracking(() => SessionService.resumeSession('standard'))
-    .then((session) => {
-      sendResponse({ session });
-    })
-    .catch((error) => {
-      console.error("❌ Failed to generate session from tracking:", error);
-      sendResponse({ error: error.message });
-    })
-    .finally(finishRequest);
-  return true;
-}
-
-/**
  * Handler: getSessionMetrics
  * Retrieves separated session metrics
  */
@@ -533,7 +515,6 @@ export const sessionHandlers = {
   'manualSessionCleanup': handleManualSessionCleanup,
   'getSessionAnalytics': handleGetSessionAnalytics,
   'classifyAllSessions': handleClassifyAllSessions,
-  'generateSessionFromTracking': handleGenerateSessionFromTracking,
   'getSessionMetrics': handleGetSessionMetrics,
   'checkInterviewFrequency': handleCheckInterviewFrequency,
   'completeInterviewSession': handleCompleteInterviewSession,

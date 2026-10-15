@@ -62,29 +62,29 @@ const matches = [
 Tracking sessions automatically rotate based on **optimal learning parameters**:
 
 ### Rotation Triggers
-1. **Inactivity Threshold:** 2+ hours of inactivity
+1. **Inactivity Threshold:** 6+ hours of inactivity (the point a tracking session classifies as stale)
 2. **Attempt Limit:** 12 attempts maximum per session
 3. **Daily Boundary:** New day starts new tracking session
-4. **Topic Coherence:** Maximum 4 different problem categories per session
+4. **Topic Change:** two consecutive attempts that share no DS or technique node with the session's last 3 attempts (`trackingTopicHelpers.js`). Unclassified problems never trigger a split.
 
 ### Optimal Parameters
 ```javascript
 const optimalParameters = {
   maxAttempts: 12,           // Problem attempt limit
   maxActiveHours: 6,         // Active session duration
-  inactivityThreshold: 2,    // Hours before rotation
-  maxTopicCategories: 4      // Problem topic diversity limit
+  inactivityThreshold: 6,    // Hours before rotation
+  topicWindow: 3             // Recent attempts a new problem is compared against
 };
 ```
 
 ### Rotation Logic
 ```javascript
 // Rotation decision factors
-const shouldRotate = (session, hoursStale, attemptCount) => {
-  if (hoursStale >= 2) return true;           // Inactivity trigger
+const shouldRotate = (session, hoursStale, attemptCount, problem) => {
+  if (hoursStale >= 6) return true;           // Inactivity trigger
   if (attemptCount >= 12) return true;        // Attempt limit
   if (crossedDayBoundary()) return true;      // Daily boundary
-  if (uniqueTopics > 4) return true;          // Topic coherence
+  if (shouldSplitOnTopic(session.attempts, problem)) return true; // Topic change
   return false;
 };
 ```
@@ -216,8 +216,8 @@ The system tracks "transfer" from independent exploration to structured learning
     optimalParameters: {
       maxAttempts: 12,
       maxActiveHours: 6,
-      inactivityThreshold: 2,
-      maxTopicCategories: 4
+      inactivityThreshold: 6,
+      topicWindow: 3
     }
   }
 }
@@ -263,9 +263,8 @@ const standardModes = ['standard', 'tracking']; // Compatible modes
 const TRACKING_CONFIG = {
   MAX_ATTEMPTS: 12,              // Problems per session
   MAX_ACTIVE_HOURS: 6,           // Active session duration
-  INACTIVITY_THRESHOLD: 2,       // Hours before rotation
-  MAX_TOPIC_CATEGORIES: 4,       // Topic diversity limit
-  AUTO_GENERATION_MIN: 4         // Min attempts for session generation
+  INACTIVITY_THRESHOLD: 6,       // Hours before rotation
+  TOPIC_WINDOW: 3                // Recent attempts compared for topic change
 };
 ```
 
@@ -278,10 +277,6 @@ console.log('Tracking session status:', trackingStatus);
 // Check rotation criteria
 const rotationCheck = shouldRotateTrackingSession(session);
 console.log('Should rotate:', rotationCheck);
-
-// View recent tracking activity
-const recentActivity = await getRecentTrackingAttempts(48);
-console.log('Recent tracking activity:', recentActivity);
 ```
 
 ## 🚨 Troubleshooting

@@ -48,10 +48,6 @@ jest.mock('../../../shared/services/session/sessionClassificationHelpers.js', ()
   getAllSessionsFromDB: jest.fn(),
 }));
 
-jest.mock('../../../shared/services/session/sessionTrackingHelpers.js', () => ({
-  checkAndGenerateFromTracking: jest.fn(),
-}));
-
 jest.mock('../../../shared/services/session/sessionInterviewHelpers.js', () => ({
   shouldCreateInterviewSession: jest.fn(),
 }));
@@ -68,7 +64,6 @@ import {
   handleManualSessionCleanup,
   handleGetSessionAnalytics,
   handleClassifyAllSessions,
-  handleGenerateSessionFromTracking,
   handleGetSessionMetrics,
   handleCheckInterviewFrequency,
   handleCompleteInterviewSession,
@@ -88,7 +83,6 @@ import {
   detectStalledSessions,
   getAllSessionsFromDB,
 } from '../../../shared/services/session/sessionClassificationHelpers.js';
-import { checkAndGenerateFromTracking } from '../../../shared/services/session/sessionTrackingHelpers.js';
 import { shouldCreateInterviewSession } from '../../../shared/services/session/sessionInterviewHelpers.js';
 
 // ---------------------------------------------------------------------------
@@ -710,45 +704,6 @@ describe('sessionHandlers', () => {
   });
 
   // -----------------------------------------------------------------------
-  // handleGenerateSessionFromTracking
-  // -----------------------------------------------------------------------
-  describe('handleGenerateSessionFromTracking', () => {
-    it('generates session from tracking', async () => {
-      const session = { id: 's1' };
-      checkAndGenerateFromTracking.mockResolvedValue(session);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      handleGenerateSessionFromTracking({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(checkAndGenerateFromTracking).toHaveBeenCalledWith(expect.any(Function));
-      expect(sendResponse).toHaveBeenCalledWith({ session });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('returns null session when nothing generated', async () => {
-      checkAndGenerateFromTracking.mockResolvedValue(null);
-
-      const sendResponse = sr();
-      handleGenerateSessionFromTracking({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ session: null });
-    });
-
-    it('sends error on failure', async () => {
-      checkAndGenerateFromTracking.mockRejectedValue(new Error('tracking fail'));
-
-      const sendResponse = sr();
-      handleGenerateSessionFromTracking({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({ error: 'tracking fail' });
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // handleGetSessionMetrics
   // -----------------------------------------------------------------------
   describe('handleGetSessionMetrics', () => {
@@ -1079,7 +1034,6 @@ describe('sessionHandlers', () => {
         'manualSessionCleanup',
         'getSessionAnalytics',
         'classifyAllSessions',
-        'generateSessionFromTracking',
         'getSessionMetrics',
         'checkInterviewFrequency',
         'completeInterviewSession',
