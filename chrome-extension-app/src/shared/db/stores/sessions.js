@@ -283,10 +283,17 @@ export const getOrCreateSessionAtomic = async (sessionType = 'standard', status 
     }
 
     const normalizedSessionType = sessionType || 'standard';
-    const existingCheck = index.get([normalizedSessionType, status]);
+    // index.get would return whichever matching row sorts first by its random
+    // uuid key, not the newest — with several in_progress rows an old orphan
+    // could shadow the live session (or vice versa) arbitrarily.
+    const existingCheck = index.getAll(IDBKeyRange.only([normalizedSessionType, status]));
 
     existingCheck.onsuccess = () => {
-      const existingSession = existingCheck.result;
+      const existingSession = (existingCheck.result || []).reduce((latest, s) => {
+        if (!latest) return s;
+        const t = (x) => new Date(x.last_activity_time || x.date).getTime() || 0;
+        return t(s) > t(latest) ? s : latest;
+      }, null);
 
       if (existingSession) {
         logger.info("Atomic check: Found existing session", existingSession.id);

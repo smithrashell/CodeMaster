@@ -33,7 +33,7 @@ import logger from "../../utils/logging/logger.js";
 // ============================================================================
 
 /**
- * @typedef {'standard'|'interview-like'|'full-interview'} SessionType
+ * @typedef {'standard'|'interview-like'|'full-interview'|'tracking'} SessionType
  * - 'standard': Regular guided session with full hints available
  * - 'interview-like': Limited hints, mild time pressure
  * - 'full-interview': No hints, strict timing, realistic conditions
@@ -71,7 +71,7 @@ import logger from "../../utils/logging/logger.js";
  * @property {string} id - UUID for the session.
  * @property {string} date - ISO timestamp of session creation.
  * @property {'in_progress'|'completed'} status - Current session status.
- * @property {'generator'|'tracking'} origin - How session was created.
+ * @property {'generator'} [origin] - Set on sessions the generator built. Tracking sessions are identified by session_type, not origin.
  * @property {string} last_activity_time - ISO timestamp of last activity.
  * @property {Array<SessionProblem>} problems - Problems in the session.
  * @property {Array<SessionAttempt>} attempts - Recorded attempts.
@@ -127,10 +127,11 @@ import {
 import { summarizeInterviewPerformance } from "./sessionInterviewHelpers.js";
 import {
   classifySessionState,
-  getRecommendedAction
+  getRecommendedAction,
+  getAllSessionsFromDB
 } from "./sessionClassificationHelpers.js";
-// Note: Classification, Tracking, Interview, and HabitLearning helpers should be imported
-// directly by callers - see sessionClassificationHelpers.js, sessionTrackingHelpers.js,
+// Note: Classification, Interview, and HabitLearning helpers should be imported
+// directly by callers - see sessionClassificationHelpers.js,
 // sessionInterviewHelpers.js, and sessionHabitLearning.js
 
 // Session Creation Lock - Prevents race conditions
@@ -761,13 +762,36 @@ export const SessionService = {
     );
 
     try {
-      // Status only — `date` and `last_activity_time` stay as they were, since
-      // storageCleanup ages expired sessions out by their original date.
-      await updateSessionInDB({ ...session, status: 'expired' });
+      // Delete immediately, same as refreshSession's forceNew path — per
+      // Issue #193, expired sessions are never retained for a later sweep.
+      // Automatic cleanup (storageCleanup.js, cleanupStalledSessions) was
+      // deliberately stubbed out when that issue landed, so marking this
+      // 'expired' instead of deleting it would leave an orphaned row behind
+      // forever with nothing left to collect it.
+      await deleteSessionFromDB(session.id);
       return true;
     } catch (error) {
       logger.error(`Failed to expire session ${session.id}, resuming it instead:`, error);
       return false;
+    }
+  },
+
+  /**
+   * Expires every abandoned in_progress session of this type, not just the one
+   * the atomic lookup happens to return. Orphans (e.g. a zero-attempt session
+   * from weeks ago) otherwise sit in_progress forever behind a newer row.
+   */
+  async expireAbandonedSessions(sessionType) {
+    try {
+      const all = await getAllSessionsFromDB();
+      const candidates = all.filter(
+        (s) => s.status === 'in_progress' && (s.session_type || 'standard') === sessionType
+      );
+      for (const s of candidates) {
+        await this.expireIfAbandoned(s);
+      }
+    } catch (error) {
+      logger.warn(`Abandoned-session sweep failed for ${sessionType}:`, error);
     }
   },
 
@@ -797,6 +821,8 @@ export const SessionService = {
     try {
       // Try atomic resume/create to prevent race conditions
       logger.info(`🔍 Attempting atomic resume or create for ${sessionType}...`);
+
+      await this.expireAbandonedSessions(sessionType);
 
       // First try to find existing in_progress sessions using atomic operation
       let session = await getOrCreateSessionAtomic(sessionType, 'in_progress', null);

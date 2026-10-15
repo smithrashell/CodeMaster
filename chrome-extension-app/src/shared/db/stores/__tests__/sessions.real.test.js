@@ -482,6 +482,32 @@ describe('sessions.js (real fake-indexeddb)', () => {
       expect(result.id).toBe('def-1');
     });
 
+    it('returns the most recently active session when several match, regardless of key order', async () => {
+      // 'aaa' sorts first by primary key but is the oldest; index.get would have returned it.
+      await seedStore(testDb.db, 'sessions', [
+        makeSession({ id: 'aaa-old', session_type: 'standard', status: 'in_progress',
+          date: '2026-09-25T13:55:37.513Z', last_activity_time: '2026-09-25T13:55:37.513Z' }),
+        makeSession({ id: 'zzz-newest', session_type: 'standard', status: 'in_progress',
+          date: '2026-10-07T10:00:00.000Z', last_activity_time: '2026-10-07T12:00:00.000Z' }),
+        makeSession({ id: 'mmm-mid', session_type: 'standard', status: 'in_progress',
+          date: '2026-10-01T10:00:00.000Z', last_activity_time: '2026-10-01T10:00:00.000Z' }),
+      ]);
+
+      const result = await getOrCreateSessionAtomic('standard', 'in_progress', null);
+      expect(result.id).toBe('zzz-newest');
+    });
+
+    it('ignores matching rows of a different type or status', async () => {
+      await seedStore(testDb.db, 'sessions', [
+        makeSession({ id: 'done', session_type: 'standard', status: 'completed', date: '2026-10-07T10:00:00.000Z' }),
+        makeSession({ id: 'iv', session_type: 'interview-like', status: 'in_progress', date: '2026-10-07T10:00:00.000Z' }),
+        makeSession({ id: 'target', session_type: 'standard', status: 'in_progress', date: '2026-09-01T10:00:00.000Z' }),
+      ]);
+
+      const result = await getOrCreateSessionAtomic('standard', 'in_progress', null);
+      expect(result.id).toBe('target');
+    });
+
     it('does not create when existing session matches', async () => {
       await seedStore(testDb.db, 'sessions', [
         makeSession({ id: 'already-here', session_type: 'standard', status: 'in_progress' }),

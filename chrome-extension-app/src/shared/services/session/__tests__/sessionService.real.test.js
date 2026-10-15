@@ -34,6 +34,13 @@ jest.mock('../../../db/stores/sessions.js', () => ({
   evaluateDifficultyProgression: jest.fn(),
 }));
 
+// Real classifier, stubbed DB read: the sweep in _doGetOrCreateSession lists
+// every session, which would otherwise open a real IndexedDB connection.
+jest.mock('../sessionClassificationHelpers.js', () => ({
+  ...jest.requireActual('../sessionClassificationHelpers.js'),
+  getAllSessionsFromDB: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock('../../problem/problemService.js', () => ({
   ProblemService: {
     createSession: jest.fn(),
@@ -104,6 +111,7 @@ import {
   deleteSessionFromDB,
   getOrCreateSessionAtomic,
 } from '../../../db/stores/sessions.js';
+import { getAllSessionsFromDB } from '../sessionClassificationHelpers.js';
 import { ProblemService } from '../../problem/problemService.js';
 import { StorageService } from '../../storage/storageService.js';
 
@@ -580,29 +588,8 @@ describe('SessionService', () => {
 
         const result = await SessionService.getOrCreateSession('interview-like');
 
-        expect(updateSessionInDB).toHaveBeenCalledWith(
-          expect.objectContaining({ id: 'zombie-123', status: 'expired' })
-        );
+        expect(deleteSessionFromDB).toHaveBeenCalledWith('zombie-123');
         expect(result.id).not.toBe('zombie-123');
-      });
-
-      it('leaves the original timestamps alone when expiring', async () => {
-        // storageCleanup ages expired sessions out by their original date.
-        getOrCreateSessionAtomic
-          .mockResolvedValueOnce(abandonedInterview)
-          .mockImplementation((_type, _status, data) => Promise.resolve(data));
-        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
-        ProblemService.createInterviewSession.mockResolvedValue({
-          problems: [{ leetcode_id: 2, title: 'P2' }],
-          session_type: 'interview-like',
-          interviewConfig: { hints: { max: 2 } },
-        });
-
-        await SessionService.getOrCreateSession('interview-like');
-
-        expect(updateSessionInDB).toHaveBeenCalledWith(
-          expect.objectContaining({ date: abandonedInterview.date })
-        );
       });
 
       it('resumes a session the classifier only wants to flag, rather than expiring it', async () => {
@@ -620,7 +607,7 @@ describe('SessionService', () => {
 
         const result = await SessionService.getOrCreateSession('interview-like');
 
-        expect(updateSessionInDB).not.toHaveBeenCalled();
+        expect(deleteSessionFromDB).not.toHaveBeenCalled();
         expect(result.id).toBe('has-progress');
       });
 
@@ -636,12 +623,58 @@ describe('SessionService', () => {
 
         const result = await SessionService.getOrCreateSession('interview-like');
 
-        expect(updateSessionInDB).not.toHaveBeenCalled();
+        expect(deleteSessionFromDB).not.toHaveBeenCalled();
         expect(result.id).toBe('active-1');
       });
 
-      it('falls back to resuming when the expiry write fails', async () => {
-        updateSessionInDB.mockRejectedValueOnce(new Error('db down'));
+      it('expires an orphaned zero-attempt standard session hidden behind the one the lookup returns', async () => {
+        const orphan = {
+          id: 'orphan-36b5',
+          session_type: 'standard',
+          status: 'in_progress',
+          origin: 'generator',
+          date: hoursAgo(288),
+          last_activity_time: hoursAgo(288),
+          attempts: [],
+          problems: [{ leetcode_id: 1 }],
+        };
+        const live = { ...orphan, id: 'live-864d', date: hoursAgo(1), last_activity_time: hoursAgo(1) };
+        getAllSessionsFromDB.mockResolvedValueOnce([
+          orphan,
+          live,
+          { ...orphan, id: 'done', status: 'completed' },
+          { ...orphan, id: 'other-type', session_type: 'interview-like' },
+        ]);
+        getOrCreateSessionAtomic.mockResolvedValue(live);
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+
+        const result = await SessionService.getOrCreateSession('standard');
+
+        expect(deleteSessionFromDB).toHaveBeenCalledTimes(1);
+        expect(deleteSessionFromDB).toHaveBeenCalledWith('orphan-36b5');
+        expect(result.id).toBe('live-864d');
+      });
+
+      it('still resolves a session when the orphan sweep itself fails', async () => {
+        getAllSessionsFromDB.mockRejectedValueOnce(new Error('db down'));
+        getOrCreateSessionAtomic.mockResolvedValue({
+          id: 'live-1',
+          session_type: 'standard',
+          status: 'in_progress',
+          origin: 'generator',
+          date: new Date().toISOString(),
+          attempts: [],
+          problems: [],
+        });
+        StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
+
+        const result = await SessionService.getOrCreateSession('standard');
+
+        expect(result.id).toBe('live-1');
+      });
+
+      it('falls back to resuming when the expiry delete fails', async () => {
+        deleteSessionFromDB.mockRejectedValueOnce(new Error('db down'));
         getOrCreateSessionAtomic.mockResolvedValue(abandonedInterview);
         StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
 
