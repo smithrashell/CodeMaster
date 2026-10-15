@@ -361,8 +361,15 @@ function buildAffinityScorer(activeCells) {
 
 /**
  * Orders already-due reviews for slot assignment: urgency band first, cell
- * affinity within a band, and the caller's incoming order (most-overdue-first,
- * per ScheduleService.getDailyReviewSchedule) as the final tiebreak.
+ * affinity within a band, then how many of its own intervals a review is
+ * overdue (most first), and the caller's incoming order as the final tiebreak.
+ *
+ * The overdue-magnitude key is what puts a shaky problem ahead of a solid one
+ * inside the same band: a failed review carries a ~1 day interval, so 54 days
+ * late is 54 intervals, while a solved problem on a 57-day interval that is 57
+ * days late is about 1. Ordering by calendar days (the incoming order) ranked
+ * the solid one first. This is a stand-in for lowest-retrievability-first once
+ * the scheduler tracks stability properly.
  *
  * **Urgency outranks affinity, and that ordering is the point.** The earlier
  * version sorted on affinity alone and justified it as a safe tiebreak because
@@ -393,13 +400,17 @@ export async function rankDueReviews(problems) {
   const now = Date.now();
 
   return problems
-    .map((problem, index) => ({
-      problem,
-      index,
-      urgency: intervalsOverdue(problem, now) >= URGENT_INTERVALS_OVERDUE ? 0 : 1,
-      affinity: affinityScore(problem)
-    }))
-    .sort((a, b) => a.urgency - b.urgency || a.affinity - b.affinity || a.index - b.index)
+    .map((problem, index) => {
+      const overdue = intervalsOverdue(problem, now);
+      return {
+        problem,
+        index,
+        overdue,
+        urgency: overdue >= URGENT_INTERVALS_OVERDUE ? 0 : 1,
+        affinity: affinityScore(problem)
+      };
+    })
+    .sort((a, b) => a.urgency - b.urgency || a.affinity - b.affinity || b.overdue - a.overdue || a.index - b.index)
     .map((entry) => entry.problem);
 }
 
