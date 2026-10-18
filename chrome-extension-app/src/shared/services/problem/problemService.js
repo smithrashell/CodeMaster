@@ -284,7 +284,8 @@ export const ProblemService = {
 
     // PRIORITY 2: Learning reviews (box 1-5)
     await addReviewProblemsToSession(
-      sessionProblems, sessionLength, isOnboarding, allProblems, maxHardProblems, currentDifficultyCap
+      sessionProblems, sessionLength, isOnboarding, allProblems,
+      { maxHardProblems, currentDifficultyCap, numberOfNewProblems }
     );
 
     // Filter recently-attempted and permanently excluded reviews BEFORE new problem

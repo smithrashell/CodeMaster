@@ -327,6 +327,30 @@ describe('calculateNewProblems', () => {
     // base = 4, adjusted = max(0, 4 + (-1)) = 3
     expect(result).toBe(3);
   });
+
+  it('never drops below one new problem for a short mid-accuracy session', () => {
+    // floor(3 * 0.3) = 0 without the floor
+    const result = calculateNewProblems(0.7, 3, { numberofNewProblemsPerSession: 0 }, noInterviewInsights());
+    expect(result).toBe(1);
+  });
+
+  it('never drops below one new problem when the interview adjustment would zero it', () => {
+    const insights = {
+      hasInterviewData: true,
+      transferAccuracy: 0.3,
+      recommendations: {
+        sessionLengthAdjustment: 0,
+        difficultyAdjustment: 0,
+        newProblemsAdjustment: -5,
+        focusNodesWeight: 1.0,
+        weakNodes: [],
+      },
+    };
+
+    const result = calculateNewProblems(0.4, 8, { numberofNewProblemsPerSession: 0 }, insights);
+    // base = 1 (low accuracy), adjusted = max(0, 1 - 5) = 0, floored to 1
+    expect(result).toBe(1);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@
 import { getMostRecentAttempt } from "./attempts.js";
 import SessionLimits from "../../utils/session/sessionLimits.js";
 import logger from "../../utils/logging/logger.js";
+import { MIN_NEW_PROBLEMS_PER_SESSION } from "../../utils/session/sessionConstants.js";
 
 /**
  * Apply onboarding mode settings with safety constraints
@@ -143,7 +144,8 @@ export function calculateNewProblems(accuracy, sessionLength, settings, intervie
     logger.info(`Interview insight: New problems adjusted from ${originalNewProblems} to ${numberOfNewProblems} (transfer performance: ${(interviewInsights.transferAccuracy * 100).toFixed(1)}%)`);
   }
 
-  return numberOfNewProblems;
+  // Applied last so no cap or adjustment above can zero it out.
+  return Math.max(MIN_NEW_PROBLEMS_PER_SESSION, numberOfNewProblems);
 }
 
 /**

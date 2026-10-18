@@ -247,6 +247,41 @@ describe('addReviewProblemsToSession', () => {
     expect(sessionProblems.length).toBeLessThanOrEqual(3);
   });
 
+  describe('with an explicit new-problem count', () => {
+    const tenReviews = () => Array.from({ length: 10 }, (_, i) => ({
+      leetcode_id: i + 1, title: `P${i + 1}`, difficulty: 'Easy', tags: ['a'], box_level: 2
+    }));
+
+    it('gives reviews every slot the new problems do not claim', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      // length 5, 1 new => 4 review slots (the old 30% rule gave 2)
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 1 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('still reserves one new problem when the count is 0', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 0 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('reserves a larger new-problem count when asked for one', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 8, false, [], { numberOfNewProblems: 4 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('adds only as many reviews as are due', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews().slice(0, 2));
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 1 });
+      expect(sessionProblems).toHaveLength(2);
+    });
+  });
+
   it('should exclude duplicates already in session', async () => {
     ScheduleService.getDailyReviewSchedule.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], box_level: 2 }
@@ -277,7 +312,7 @@ describe('addReviewProblemsToSession', () => {
       { leetcode_id: 2, title: 'Hard P', difficulty: 'Hard', tags: ['array'], box_level: 2 }
     ]);
     const sessionProblems = [];
-    await addReviewProblemsToSession(sessionProblems, 10, false, [], Infinity, 'Medium');
+    await addReviewProblemsToSession(sessionProblems, 10, false, [], { currentDifficultyCap: 'Medium' });
     const difficulties = sessionProblems.map(p => p.difficulty);
     expect(difficulties).not.toContain('Hard');
     expect(difficulties).toContain('Easy');

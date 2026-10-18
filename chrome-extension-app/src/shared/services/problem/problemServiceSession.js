@@ -18,6 +18,7 @@ import {
 import { filterProblemsByDifficultyCap, loadAvailableProblemsForSelection } from "../../db/stores/problemSelectionHelpers.js";
 import { selectReplacementProblemsForCells, rankDueReviews, splitCountAcrossCells } from "../../db/stores/cellProblemSelection.js";
 import { applySafetyGuardRails } from "../../utils/session/sessionBalancing.js";
+import { MIN_NEW_PROBLEMS_PER_SESSION } from "../../utils/session/sessionConstants.js";
 import { getRecentSessionAnalytics } from "../../db/stores/sessionAnalytics.js";
 import {
   enrichReviewProblem,
@@ -147,6 +148,17 @@ export async function addTriggeredReviewsToSession(sessionProblems, sessionLengt
   }
 }
 
+const LEGACY_REVIEW_SHARE = 0.3;
+
+/** Slots for learning reviews: what's left after reserving the new-problem count (never below 1), or the legacy 30% share when no count is given. */
+export function getReviewSlotCount(remainingSlots, numberOfNewProblems) {
+  if (numberOfNewProblems === undefined || numberOfNewProblems === null) {
+    return Math.ceil(remainingSlots * LEGACY_REVIEW_SHARE);
+  }
+  const newReserve = Math.max(MIN_NEW_PROBLEMS_PER_SESSION, numberOfNewProblems);
+  return Math.max(0, remainingSlots - newReserve);
+}
+
 /**
  * Add learning review problems to session (box levels 1-5 only)
  * This is PRIORITY 2 in session composition - runs after triggered reviews
@@ -156,9 +168,14 @@ export async function addTriggeredReviewsToSession(sessionProblems, sessionLengt
  * @param {number} sessionLength - Maximum session length
  * @param {boolean} isOnboarding - Whether this is an onboarding session
  * @param {Array} allProblems - All user problems for fallback analysis
+ * @param {Object} [options]
+ * @param {number} [options.maxHardProblems] - Hard-problem cap for the session
+ * @param {string} [options.currentDifficultyCap] - Difficulty ceiling for reviews
+ * @param {number} [options.numberOfNewProblems] - New problems the session will hold; reviews fill the rest. Omit for the legacy 30% share.
  * @returns {Promise<number>} Number of learning reviews added
  */
-export async function addReviewProblemsToSession(sessionProblems, sessionLength, isOnboarding, allProblems, maxHardProblems = Infinity, currentDifficultyCap = 'Hard') {
+export async function addReviewProblemsToSession(sessionProblems, sessionLength, isOnboarding, allProblems, options = {}) {
+  const { maxHardProblems = Infinity, currentDifficultyCap = 'Hard', numberOfNewProblems } = options;
   if (isOnboarding) {
     logger.info("Skipping review problems during onboarding - focusing on new problem distribution");
     return 0;
@@ -186,9 +203,13 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
     return boxLevel > MAX_LEARNING_BOX_LEVEL;
   }).length;
 
-  // Calculate review slots: ~30% of remaining session space for reviews
+  // Review slots: everything the new-problem count doesn't claim. The session
+  // length already shrinks/grows with performance (computeSessionLength), so a
+  // struggling user gets a shorter session but the same one new problem, and
+  // the rest goes to reviews instead of low-priority filler. Callers that don't
+  // pass a new-problem count keep the old ~30% share.
   const remainingSlots = sessionLength - sessionProblems.length;
-  const reviewSlots = Math.ceil(remainingSlots * 0.3);
+  const reviewSlots = getReviewSlotCount(remainingSlots, numberOfNewProblems);
   // Orders the due set for slot assignment only -- urgency band first (a review
   // a full box interval past due outranks one that came due today), cell
   // affinity within a band, most-overdue-first as the final tiebreak. Never
