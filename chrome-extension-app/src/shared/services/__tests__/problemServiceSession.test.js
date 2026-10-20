@@ -274,6 +274,13 @@ describe('addReviewProblemsToSession', () => {
       expect(sessionProblems).toHaveLength(4);
     });
 
+    it('gives reviews every slot when the backlog gate pauses new problems', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 0, pauseNewProblems: true });
+      expect(sessionProblems).toHaveLength(5);
+    });
+
     it('adds only as many reviews as are due', async () => {
       ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews().slice(0, 2));
       const sessionProblems = [];

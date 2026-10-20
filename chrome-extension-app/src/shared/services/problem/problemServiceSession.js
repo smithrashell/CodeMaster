@@ -18,7 +18,7 @@ import {
 import { filterProblemsByDifficultyCap, loadAvailableProblemsForSelection } from "../../db/stores/problemSelectionHelpers.js";
 import { selectReplacementProblemsForCells, rankDueReviews, splitCountAcrossCells } from "../../db/stores/cellProblemSelection.js";
 import { applySafetyGuardRails } from "../../utils/session/sessionBalancing.js";
-import { MIN_NEW_PROBLEMS_PER_SESSION } from "../../utils/session/sessionConstants.js";
+import { MIN_NEW_PROBLEMS_PER_SESSION, MAX_LEARNING_BOX_LEVEL } from "../../utils/session/sessionConstants.js";
 import { getRecentSessionAnalytics } from "../../db/stores/sessionAnalytics.js";
 import {
   enrichReviewProblem,
@@ -150,8 +150,13 @@ export async function addTriggeredReviewsToSession(sessionProblems, sessionLengt
 
 const LEGACY_REVIEW_SHARE = 0.3;
 
-/** Slots for learning reviews: what's left after reserving the new-problem count (never below 1), or the legacy 30% share when no count is given. */
-export function getReviewSlotCount(remainingSlots, numberOfNewProblems) {
+/**
+ * Slots for learning reviews: what's left after reserving the new-problem count
+ * (never below 1), or the legacy 30% share when no count is given. When the
+ * backlog gate has paused new problems, reviews take every slot.
+ */
+export function getReviewSlotCount(remainingSlots, numberOfNewProblems, pauseNewProblems = false) {
+  if (pauseNewProblems) return Math.max(0, remainingSlots);
   if (numberOfNewProblems === undefined || numberOfNewProblems === null) {
     return Math.ceil(remainingSlots * LEGACY_REVIEW_SHARE);
   }
@@ -172,10 +177,11 @@ export function getReviewSlotCount(remainingSlots, numberOfNewProblems) {
  * @param {number} [options.maxHardProblems] - Hard-problem cap for the session
  * @param {string} [options.currentDifficultyCap] - Difficulty ceiling for reviews
  * @param {number} [options.numberOfNewProblems] - New problems the session will hold; reviews fill the rest. Omit for the legacy 30% share.
+ * @param {boolean} [options.pauseNewProblems] - Backlog gate is on: no new problems this session, reviews take every slot.
  * @returns {Promise<number>} Number of learning reviews added
  */
 export async function addReviewProblemsToSession(sessionProblems, sessionLength, isOnboarding, allProblems, options = {}) {
-  const { maxHardProblems = Infinity, currentDifficultyCap = 'Hard', numberOfNewProblems } = options;
+  const { maxHardProblems = Infinity, currentDifficultyCap = 'Hard', numberOfNewProblems, pauseNewProblems = false } = options;
   if (isOnboarding) {
     logger.info("Skipping review problems during onboarding - focusing on new problem distribution");
     return 0;
@@ -190,7 +196,6 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
 
   // Filter to only include LEARNING reviews (box level 1-5)
   // Mastered reviews (box 6-8) are now handled by triggered reviews or passive fill
-  const MAX_LEARNING_BOX_LEVEL = 5;
   const learningReviewProblems = filterValidReviewProblems(enrichedReviewProblems)
     .filter(p => {
       const boxLevel = p.box_level || p.boxLevel || 1;
@@ -209,7 +214,7 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
   // the rest goes to reviews instead of low-priority filler. Callers that don't
   // pass a new-problem count keep the old ~30% share.
   const remainingSlots = sessionLength - sessionProblems.length;
-  const reviewSlots = getReviewSlotCount(remainingSlots, numberOfNewProblems);
+  const reviewSlots = getReviewSlotCount(remainingSlots, numberOfNewProblems, pauseNewProblems);
   // Orders the due set for slot assignment only -- urgency band first (a review
   // a full box interval past due outranks one that came due today), cell
   // affinity within a band, most-overdue-first as the final tiebreak. Never

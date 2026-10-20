@@ -89,6 +89,7 @@ import {
   deduplicateById,
   filterRecentlyAttemptedProblems,
 } from "./problemServiceSession.js";
+import { evaluateNewProblemGate } from "./newProblemGate.js";
 import { getExcludedIds } from "../../db/stores/excludedProblems.js";
 import {
   createInterviewSession as createInterviewSessionHelper,
@@ -282,10 +283,17 @@ export const ProblemService = {
       sessionProblems, sessionLength, isOnboarding, maxHardProblems
     );
 
+    // Backlog gate: when the due reviews would take longer than a few weeks to
+    // clear at the user's pace, this session is review-only (no new problems).
+    const { pause: pauseNewProblems } = isOnboarding
+      ? { pause: false }
+      : await evaluateNewProblemGate(sessionLength);
+    const effectiveNewProblems = pauseNewProblems ? 0 : numberOfNewProblems;
+
     // PRIORITY 2: Learning reviews (box 1-5)
     await addReviewProblemsToSession(
       sessionProblems, sessionLength, isOnboarding, allProblems,
-      { maxHardProblems, currentDifficultyCap, numberOfNewProblems }
+      { maxHardProblems, currentDifficultyCap, numberOfNewProblems: effectiveNewProblems, pauseNewProblems }
     );
 
     // Filter recently-attempted and permanently excluded reviews BEFORE new problem
@@ -305,7 +313,7 @@ export const ProblemService = {
     await addNewProblemsToSession({
       sessionLength, sessionProblems: assembledProblems, excludeIds, userFocusAreas,
       currentAllowedTags, currentDifficultyCap: newProblemDifficultyCap || currentDifficultyCap,
-      isOnboarding, numberOfNewProblems, maxHardProblems, isAutoNewProblems
+      isOnboarding, numberOfNewProblems: effectiveNewProblems, maxHardProblems, isAutoNewProblems
     });
 
     // PRIORITY 4: Passive mastered reviews (box 6-8, only if session not full)
