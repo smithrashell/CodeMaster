@@ -14,7 +14,9 @@ import {
   estimateSessionsPerWeek,
   computeWeeksToClear,
   shouldPauseNewProblems,
-  evaluateNewProblemGate
+  evaluateNewProblemGate,
+  daysSinceLastAttempt,
+  RETURN_GAP_DAYS
 } from '../problem/newProblemGate.js';
 import { ScheduleService } from '../schedule/scheduleService.js';
 import { getAllAttempts } from '../../db/stores/attempts.js';
@@ -78,8 +80,8 @@ describe('computeWeeksToClear / shouldPauseNewProblems', () => {
 
 describe('evaluateNewProblemGate', () => {
   const dueProblems = (n, box = 2) => Array.from({ length: n }, (_, i) => ({ leetcode_id: i + 1, box_level: box }));
-  // ~1.4 practice days a week, last attempt 40 days ago
-  const cadence = () => [0, 3, 7, 10, 14, 17, 21].map((d) => ({ attempt_date: new Date(daysAgo(40 + d)).toISOString() }));
+  // ~1.4 practice days a week, last attempt 5 days ago (inside the return-gap window)
+  const cadence = () => [0, 3, 7, 10, 14, 17, 21].map((d) => ({ attempt_date: new Date(daysAgo(5 + d)).toISOString() }));
 
   it('pauses new problems for a large learning backlog at the user\'s pace', async () => {
     ScheduleService.getDailyReviewSchedule.mockResolvedValue(dueProblems(39));
@@ -128,5 +130,46 @@ describe('evaluateNewProblemGate', () => {
     const result = await evaluateNewProblemGate(5);
 
     expect(result.pause).toBe(false);
+  });
+});
+
+describe('return-after-gap review-only session', () => {
+  const due = (n, box = 2) => Array.from({ length: n }, (_, i) => ({ leetcode_id: i + 1, box_level: box }));
+  const attemptsEndingDaysAgo = (d) => [0, 2, 4].map((x) => ({ attempt_date: new Date(daysAgo(d + x)).toISOString() }));
+
+  it('measures whole days since the latest attempt', () => {
+    expect(daysSinceLastAttempt([daysAgo(10), daysAgo(3)])).toBe(3);
+    expect(daysSinceLastAttempt([])).toBe(0);
+  });
+
+  it('pauses new problems after a gap of RETURN_GAP_DAYS even with a small backlog', async () => {
+    ScheduleService.getDailyReviewSchedule.mockResolvedValue(due(3));
+    getAllAttempts.mockResolvedValue(attemptsEndingDaysAgo(RETURN_GAP_DAYS + 1));
+
+    const result = await evaluateNewProblemGate(5);
+
+    expect(result.pause).toBe(true);
+    expect(result.reason).toBe('return_gap');
+  });
+
+  it('counts mastered reviews too, since long-unseen material has faded', async () => {
+    ScheduleService.getDailyReviewSchedule.mockResolvedValue(due(2, 7));
+    getAllAttempts.mockResolvedValue(attemptsEndingDaysAgo(RETURN_GAP_DAYS + 5));
+
+    expect((await evaluateNewProblemGate(5)).reason).toBe('return_gap');
+  });
+
+  it('does not pause after a gap when nothing is due to review', async () => {
+    ScheduleService.getDailyReviewSchedule.mockResolvedValue([]);
+    getAllAttempts.mockResolvedValue(attemptsEndingDaysAgo(RETURN_GAP_DAYS + 10));
+
+    expect((await evaluateNewProblemGate(5)).pause).toBe(false);
+  });
+
+  it('does not pause for a shorter break', async () => {
+    ScheduleService.getDailyReviewSchedule.mockResolvedValue(due(3));
+    getAllAttempts.mockResolvedValue(attemptsEndingDaysAgo(RETURN_GAP_DAYS - 5));
+
+    expect((await evaluateNewProblemGate(5)).pause).toBe(false);
   });
 });

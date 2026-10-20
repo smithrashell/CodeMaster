@@ -9,6 +9,10 @@
  * user's own pace. It re-evaluates every session, so it releases on its own
  * as the backlog drains.
  *
+ * A long absence also makes the first session back review-only: after
+ * RETURN_GAP_DAYS without practice the old material has faded, so relearning
+ * it comes before anything new. The gap resets as soon as an attempt is made.
+ *
  * "Their own pace" is measured over the weeks BEFORE their last attempt, not
  * the weeks up to today, so a long break does not read as zero throughput.
  */
@@ -19,10 +23,19 @@ import { MIN_NEW_PROBLEMS_PER_SESSION, MAX_LEARNING_BOX_LEVEL } from "../../util
 import logger from "../../utils/logging/logger.js";
 
 export const MAX_WEEKS_TO_CLEAR = 4;
+export const RETURN_GAP_DAYS = 30;
 const PACE_WINDOW_WEEKS = 8;
 const MIN_SESSIONS_PER_WEEK = 0.5;
 const MAX_SESSIONS_PER_WEEK = 7;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+
+/** Whole days since the most recent attempt; 0 when there is no usable history. */
+export function daysSinceLastAttempt(attemptTimes, now = Date.now()) {
+  const times = (attemptTimes || []).filter(Number.isFinite);
+  if (times.length === 0) return 0;
+  return Math.floor((now - Math.max(...times)) / DAY_MS);
+}
 
 /**
  * Practice days per week over the PACE_WINDOW_WEEKS ending at the last attempt.
@@ -55,7 +68,7 @@ export function shouldPauseNewProblems(dueLearningCount, sessionLength, sessions
 /**
  * Reads the due backlog and the user's practice history and decides whether
  * this session should be review-only. Fails open: any error means "don't pause".
- * @returns {Promise<{pause: boolean, dueLearningCount: number, sessionsPerWeek: number, weeksToClear: number}>}
+ * @returns {Promise<{pause: boolean, reason: string|null, dueLearningCount: number, sessionsPerWeek: number, weeksToClear: number, gapDays: number}>}
  */
 export async function evaluateNewProblemGate(sessionLength) {
   try {
@@ -64,24 +77,29 @@ export async function evaluateNewProblemGate(sessionLength) {
       getAllAttempts()
     ]);
 
+    const attemptTimes = (attempts || []).map((a) => new Date(a.attempt_date).getTime());
+    const gapDays = daysSinceLastAttempt(attemptTimes);
     const dueLearningCount = (dueReviews || []).filter(
       (p) => (p.box_level || p.boxLevel || 1) <= MAX_LEARNING_BOX_LEVEL
     ).length;
-    const sessionsPerWeek = estimateSessionsPerWeek(
-      (attempts || []).map((a) => new Date(a.attempt_date).getTime())
-    );
+    const sessionsPerWeek = estimateSessionsPerWeek(attemptTimes);
     const weeksToClear = computeWeeksToClear(dueLearningCount, sessionLength, sessionsPerWeek);
-    const pause = weeksToClear > MAX_WEEKS_TO_CLEAR;
+    // A return after a long gap is review-only, but only when something is due to review
+    const returningAfterGap = gapDays >= RETURN_GAP_DAYS && (dueReviews || []).length > 0;
+    const backlogTooBig = weeksToClear > MAX_WEEKS_TO_CLEAR;
+    const pause = returningAfterGap || backlogTooBig;
+    const reason = returningAfterGap ? "return_gap" : backlogTooBig ? "backlog" : null;
 
     if (pause) {
       logger.info(
-        `New-problem gate: ${dueLearningCount} learning reviews due at ~${sessionsPerWeek.toFixed(1)} sessions/week ` +
-        `is ${weeksToClear.toFixed(1)} weeks to clear (limit ${MAX_WEEKS_TO_CLEAR}); session will be review-only`
+        `New-problem gate (${reason}): ${gapDays} days since last attempt, ${dueLearningCount} learning reviews due ` +
+        `at ~${sessionsPerWeek.toFixed(1)} sessions/week is ${weeksToClear.toFixed(1)} weeks to clear ` +
+        `(limit ${MAX_WEEKS_TO_CLEAR}); session will be review-only`
       );
     }
-    return { pause, dueLearningCount, sessionsPerWeek, weeksToClear };
+    return { pause, reason, dueLearningCount, sessionsPerWeek, weeksToClear, gapDays };
   } catch (error) {
     logger.warn("New-problem gate check failed, keeping new problems:", error);
-    return { pause: false, dueLearningCount: 0, sessionsPerWeek: 1, weeksToClear: 0 };
+    return { pause: false, reason: null, dueLearningCount: 0, sessionsPerWeek: 1, weeksToClear: 0, gapDays: 0 };
   }
 }
