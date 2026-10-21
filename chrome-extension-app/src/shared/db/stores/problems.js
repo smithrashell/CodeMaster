@@ -238,11 +238,8 @@ export async function addProblem(problemData) {
       leetcode_id: leetCodeID,
       title: problemData.title.toLowerCase(),
       leetcode_address: address,
-      cooldown_status: false,
       box_level: 1,
       review_schedule: problemData.reviewSchedule,
-      perceived_difficulty: null,
-      consecutive_failures: 0,
       stability: 1.0,
       attempt_stats: {
         total_attempts: 0,

@@ -209,17 +209,42 @@ export function calculateNextReviewDate(problem, attemptData) {
 }
 
 /**
- * Update problem statistics from attempt data
+ * Fields that used to live on the problem record but are either recorded per
+ * attempt (perceived_difficulty) or were only inputs to the old box-demotion
+ * scheduler (cooldown_status, consecutive_failures), or belonged to passive
+ * decay (original_box_level, decay_applied_date, needs_recalibration), or were
+ * never read (Rating). They are removed whenever a problem is rewritten so old
+ * and new records converge on one shape.
+ */
+export const OBSOLETE_PROBLEM_FIELDS = [
+  "perceived_difficulty",
+  "consecutive_failures",
+  "cooldown_status",
+  "original_box_level",
+  "decay_applied_date",
+  "needs_recalibration",
+  "Rating"
+];
+
+/** Deletes OBSOLETE_PROBLEM_FIELDS from the problem (mutates and returns it). */
+export function stripObsoleteProblemFields(problem) {
+  OBSOLETE_PROBLEM_FIELDS.forEach((field) => delete problem[field]);
+  return problem;
+}
+
+/**
+ * Count the attempt in the problem's attempt_stats. Scheduling fields
+ * (stability, review_schedule, last_attempt_date, box_level) are written by
+ * the FSRS adapter, not here.
  */
 export function updateProblemStats(problem, attemptData) {
-  if (attemptData) {
-    // Track perceived difficulty from attempt data
-    if (attemptData.perceived_difficulty !== undefined && attemptData.perceived_difficulty !== null) {
-      const currentPerceivedDifficulty = Number(problem.perceived_difficulty) || 0;
-      const attemptPerceivedDifficulty = Number(attemptData.perceived_difficulty) || 0;
-      problem.perceived_difficulty = currentPerceivedDifficulty + attemptPerceivedDifficulty;
-    }
-    problem.last_attempt_date = attemptData.attempt_date;
-  }
+  if (!attemptData) return problem;
+
+  const stats = problem.attempt_stats || { total_attempts: 0, successful_attempts: 0, unsuccessful_attempts: 0 };
+  stats.total_attempts++;
+  if (attemptData.success) stats.successful_attempts++;
+  else stats.unsuccessful_attempts++;
+  problem.attempt_stats = stats;
+
   return problem;
 }

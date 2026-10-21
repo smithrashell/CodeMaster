@@ -6,12 +6,11 @@ import {
 import { dbHelper } from "../../db/index.js";
 import {
   BOX_INTERVALS,
-  calculateTimePerformanceScore,
-  applyBoxLevelAdjustments,
-  applyStabilityAdjustment,
   calculateNextReviewDate,
-  updateProblemStats
+  updateProblemStats,
+  stripObsoleteProblemFields
 } from "./leitnerHelpers.js";
+import { reviewProblem } from "../fsrs/fsrsAdapter.js";
 
 const openDB = dbHelper.openDB;
 
@@ -158,35 +157,22 @@ function reassessBoxLevel(problem, attempts) {
   return problem;
 }
 
+/**
+ * Schedules the problem's next review with FSRS after an attempt. The adapter
+ * reads the card from the problem BEFORE this attempt is counted, so the
+ * schedule is computed first and attempt_stats is bumped afterwards.
+ */
 function calculateLeitnerBox(problem, attemptData) {
-  console.info("CalculateLeitnerBox - attemptData", attemptData);
-  console.info("problem", problem);
-
-  // Step 1: Calculate time performance score
-  const { timePerformanceScore, exceededTimeLimit } = calculateTimePerformanceScore(attemptData);
-
-  // Step 2: Apply box level adjustments based on success/failure
-  problem = applyBoxLevelAdjustments(problem, attemptData, timePerformanceScore);
-
-  // Step 3: Apply FSRS stability adjustments
-  problem = applyStabilityAdjustment(problem, attemptData, timePerformanceScore, updateStabilityFSRS);
-
-  // Step 4: Calculate next review date
-  const { nextReviewDays, nextReviewDate } = calculateNextReviewDate(problem, attemptData);
-  problem.review_schedule = nextReviewDate;
-
-  // Step 5: Update problem statistics
+  const { intervalDays, ...scheduleFields } = reviewProblem(problem, attemptData);
+  Object.assign(problem, scheduleFields);
+  stripObsoleteProblemFields(problem);
   problem = updateProblemStats(problem, attemptData);
 
-  // Enhanced logging for debugging and telemetry
-  console.info("CalculateLeitnerBox - problem.consecutive_failures", problem.consecutive_failures);
-  console.info("Enhanced Leitner Calculation Results:", {
-    nextReviewDays,
+  console.info("FSRS schedule updated:", {
+    nextReviewDays: intervalDays,
     stability: problem.stability,
+    difficulty: problem.fsrs_difficulty,
     boxLevel: problem.box_level,
-    timePerformanceScore,
-    exceededTimeLimit,
-    userIntent: attemptData?.user_intent,
     timeSpent: attemptData?.time_spent,
     success: attemptData?.success,
   });
