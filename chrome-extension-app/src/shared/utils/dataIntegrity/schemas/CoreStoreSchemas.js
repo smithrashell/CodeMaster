@@ -19,9 +19,12 @@ export const PROBLEMS_SCHEMA = {
       properties: {
         total_attempts: { type: "integer", minimum: 0 },
         successful_attempts: { type: "integer", minimum: 0 },
+        unsuccessful_attempts: { type: "integer", minimum: 0 },
       },
       additionalProperties: false,
     },
+    stability: { type: "number", minimum: 0 },
+    fsrs_difficulty: { type: "number", minimum: 1, maximum: 10 },
     review_schedule: COMMON_TYPES.timestamp,
     last_attempt_date: COMMON_TYPES.timestamp,
     next_problem: { type: ["integer", "null"] },

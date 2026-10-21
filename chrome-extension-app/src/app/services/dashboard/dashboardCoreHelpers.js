@@ -141,21 +141,16 @@ export function calculateCoreStatistics(filteredProblems, filteredAttempts, prob
     Hard: { successful: 0, total: 0 },
   };
 
-  // Calculate problem statistics by box level (support both snake_case and PascalCase)
+  // Calculate problem statistics by box level (support both snake_case and PascalCase).
+  // Box 7+ means FSRS stability of 90+ days, so the top box counts as mastered too.
   filteredProblems.forEach((problem) => {
     const boxLevel = Math.round(problem.box_level || problem.BoxLevel || 1);
-    switch (boxLevel) {
-      case 1:
-        statistics.new++;
-        break;
-      case 7:
-        statistics.mastered++;
-        break;
-      default:
-        if (boxLevel >= 2 && boxLevel <= 6) {
-          statistics.inProgress++;
-        }
-        break;
+    if (boxLevel === 1) {
+      statistics.new++;
+    } else if (boxLevel >= 7) {
+      statistics.mastered++;
+    } else {
+      statistics.inProgress++;
     }
   });
   statistics.totalSolved = statistics.mastered + statistics.inProgress;

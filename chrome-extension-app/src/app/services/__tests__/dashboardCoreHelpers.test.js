@@ -224,6 +224,19 @@ describe("dashboardCoreHelpers", () => {
       expect(statistics.totalSolved).toBe(4); // mastered + inProgress
     });
 
+    it("counts the top box (8) as mastered, not as nothing", () => {
+      const problems = [
+        { problem_id: "p1", box_level: 6 },
+        { problem_id: "p2", box_level: 8 }
+      ];
+
+      const { statistics } = calculateCoreStatistics(problems, [], {});
+
+      expect(statistics.inProgress).toBe(1);
+      expect(statistics.mastered).toBe(1);
+      expect(statistics.totalSolved).toBe(2);
+    });
+
     it("handles box_level field", () => {
       const problems = [
         { problem_id: "p1", box_level: 1 },
