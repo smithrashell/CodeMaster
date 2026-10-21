@@ -1,44 +1,20 @@
 /**
- * Recalibration Service - Phase 1: Passive Background Decay
+ * Recalibration Service
  *
- * Handles intelligent recalibration for users returning after long breaks.
- * Applies time-based decay to prevent "fail-fest" experience.
+ * Welcome-back flows for users returning after long breaks: the strategy for a
+ * given gap, a diagnostic session that samples what the user still remembers,
+ * and an adaptive first session.
  *
- * Key Features:
- * - Conservative time-based decay for box levels and stability
- * - Forgetting curve based on cognitive science (90-day half-life)
- * - No user interaction required (runs silently on startup)
- * - Marks problems needing recalibration for future phases
+ * There is no passive decay here. FSRS computes recall from stability and the
+ * time since the last attempt whenever it is read, so a long gap already lowers
+ * every problem's predicted recall and the first review after it reschedules
+ * the problem; writing a second, hand-rolled decay on top would count the same
+ * forgetting twice.
  */
 
 import { StorageService } from "../storage/storageService.js";
 import { openDatabase } from "../../db/core/connectionUtils.js";
-import {
-  processDecayForProblem,
-  applyBatchUpdates,
-  classifyTopics,
-  createDiagnosticSummary,
-  prepareProblemsForRecalibration
-} from "./recalibrationHelpers.js";
-
-/**
- * Calculate days since a given date
- * @param {string} dateString - ISO date string
- * @returns {number} Days elapsed
- */
-function getDaysSince(dateString) {
-  if (!dateString) return 0;
-
-  try {
-    const pastDate = new Date(dateString);
-    const now = new Date();
-    const diffMs = now - pastDate;
-    return Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  } catch (error) {
-    console.error("Error calculating days since:", error);
-    return 0;
-  }
-}
+import { classifyTopics, createDiagnosticSummary } from "./recalibrationHelpers.js";
 
 /**
  * Normalize and validate box level field
@@ -58,219 +34,6 @@ function getBoxLevel(problem) {
 
   // Ensure box level is within valid range
   return Math.max(1, Math.floor(boxLevel));
-}
-
-// Configuration constants with scientific justification
-const DECAY_CONFIG = {
-  MIN_GAP_DAYS: 30,           // No decay for gaps under 30 days
-  BOX_DECAY_INTERVAL: 60,     // 1 box per 60 days (2 months) - conservative
-  FORGETTING_HALF_LIFE: 90,   // 90-day half-life based on Ebbinghaus forgetting curve
-  RECALIBRATION_THRESHOLD: 90, // Flag problems unused for 90+ days for diagnostic
-  MIN_BOX_LEVEL: 1,           // Minimum box level (never goes below 1)
-  MIN_STABILITY: 0.5          // Minimum stability (never goes below 0.5)
-};
-
-/**
- * Atomically check and set decay date to prevent race conditions
- * @param {string} today - Today's date in YYYY-MM-DD format
- * @returns {Promise<boolean>} True if decay should proceed, false if already applied
- */
-async function atomicCheckAndSetDecayDate(today) {
-  try {
-    const lastDecayDate = await StorageService.get('last_decay_date');
-
-    if (lastDecayDate === today) {
-      return false; // Already applied today
-    }
-
-    // Atomically set the date
-    await StorageService.set('last_decay_date', today);
-    return true; // Proceed with decay
-  } catch (error) {
-    console.error("❌ Error in atomicCheckAndSetDecayDate:", error);
-    throw error;
-  }
-}
-
-/**
- * Apply passive background decay to problems based on time elapsed
- *
- * Decay Strategy:
- * - Box Level Decay: 1 box per 60 days (2 months) - conservative
- * - Stability Decay: Exponential forgetting curve with 90-day half-life
- * - Minimum Values: Box level never goes below 1, stability never below 0.5
- * - Recalibration Flag: Set for problems unused for 90+ days
- *
- * @param {number} daysSinceLastUse - Days since user last used the app
- * @returns {Promise<{applied: boolean, problemsAffected: number, message: string}>}
- */
-export async function applyPassiveDecay(daysSinceLastUse) {
-  // No decay needed for gaps under threshold
-  if (daysSinceLastUse < DECAY_CONFIG.MIN_GAP_DAYS) {
-    return {
-      applied: false,
-      problemsAffected: 0,
-      message: `No decay needed for ${daysSinceLastUse} day gap`
-    };
-  }
-
-  // CRITICAL FIX: Atomically check and set decay date to prevent race conditions
-  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
-  const shouldProceed = await atomicCheckAndSetDecayDate(today);
-
-  if (!shouldProceed) {
-    return {
-      applied: false,
-      problemsAffected: 0,
-      message: `Decay already applied today`
-    };
-  }
-
-  try {
-    const db = await openDatabase();
-
-    // CRITICAL FIX: Batch processing to prevent memory leak with large datasets
-    const BATCH_SIZE = 100; // Process 100 problems per transaction
-    let totalProblemsAffected = 0;
-
-    // Get all problems first (read-only)
-    const readTransaction = db.transaction(["problems"], "readonly");
-    const problemStore = readTransaction.objectStore("problems");
-    const allProblemsRequest = problemStore.getAll();
-
-    const allProblems = await new Promise((resolve, reject) => {
-      allProblemsRequest.onsuccess = () => resolve(allProblemsRequest.result);
-      allProblemsRequest.onerror = () => reject(allProblemsRequest.error);
-    });
-
-    // Process problems to identify which need decay
-    const problemsToUpdate = [];
-
-    for (const problem of allProblems) {
-      const updatedProblem = processDecayForProblem(
-        problem,
-        daysSinceLastUse,
-        getDaysSince,
-        getBoxLevel,
-        DECAY_CONFIG
-      );
-
-      if (updatedProblem) {
-        problemsToUpdate.push(updatedProblem);
-      }
-    }
-
-    // Apply updates in batches
-    totalProblemsAffected = await applyBatchUpdates(db, problemsToUpdate, BATCH_SIZE);
-
-    const message = `Applied decay to ${totalProblemsAffected} problems (${daysSinceLastUse} day gap)`;
-    return {
-      applied: true,
-      problemsAffected: totalProblemsAffected,
-      message
-    };
-  } catch (error) {
-    console.error("❌ applyPassiveDecay failed:", error);
-    return {
-      applied: false,
-      problemsAffected: 0,
-      message: `Error: ${error.message}`
-    };
-  }
-}
-
-/**
- * Check if decay should be applied and apply it if needed
- * Called on app startup to handle returning users
- *
- * @returns {Promise<{decayApplied: boolean, daysSinceLastUse: number, problemsAffected: number}>}
- */
-export async function checkAndApplyDecay() {
-  try {
-    // Performance optimization: Check if we already ran decay today (24-hour cooldown)
-    const lastDecayDate = await StorageService.get('last_decay_date');
-    const today = new Date().toISOString().split('T')[0];
-
-    if (lastDecayDate === today) {
-      return {
-        decayApplied: false,
-        daysSinceLastUse: 0,
-        problemsAffected: 0,
-        message: 'Already checked today'
-      };
-    }
-
-    // Get days since last activity
-    const daysSinceLastUse = await StorageService.getDaysSinceLastActivity();
-
-    // Apply decay if needed
-    const result = await applyPassiveDecay(daysSinceLastUse);
-
-    // Update last activity date after successful decay
-    if (result.applied || daysSinceLastUse === 0) {
-      await StorageService.updateLastActivityDate();
-    }
-
-    return {
-      decayApplied: result.applied,
-      daysSinceLastUse,
-      problemsAffected: result.problemsAffected,
-      message: result.message
-    };
-  } catch (error) {
-    console.error("❌ checkAndApplyDecay failed:", error);
-    return {
-      decayApplied: false,
-      daysSinceLastUse: 0,
-      problemsAffected: 0,
-      message: `Error: ${error.message}`
-    };
-  }
-}
-
-/**
- * Get decay statistics for analytics
- *
- * @returns {Promise<{problemsNeedingRecalibration: number, averageDecayDays: number}>}
- */
-export async function getDecayStatistics() {
-  try {
-    const db = await openDatabase();
-    const transaction = db.transaction(["problems"], "readonly");
-    const problemStore = transaction.objectStore("problems");
-    const allProblemsRequest = problemStore.getAll();
-
-    return new Promise((resolve, reject) => {
-      allProblemsRequest.onsuccess = () => {
-        const problems = allProblemsRequest.result;
-
-        const problemsNeedingRecalibration = problems.filter(p => p.needs_recalibration).length;
-
-        const decayDays = problems
-          .filter(p => p.decay_applied_date)
-          .map(p => getDaysSince(p.decay_applied_date));
-
-        const averageDecayDays = decayDays.length > 0
-          ? Math.round(decayDays.reduce((sum, days) => sum + days, 0) / decayDays.length)
-          : 0;
-
-        resolve({
-          problemsNeedingRecalibration,
-          averageDecayDays
-        });
-      };
-
-      allProblemsRequest.onerror = () => {
-        reject(allProblemsRequest.error);
-      };
-    });
-  } catch (error) {
-    console.error("❌ getDecayStatistics failed:", error);
-    return {
-      problemsNeedingRecalibration: 0,
-      averageDecayDays: 0
-    };
-  }
 }
 
 /**
@@ -361,7 +124,6 @@ export function getWelcomeBackStrategy(daysSinceLastUse) {
  * what the user actually remembers after a long break.
  *
  * Strategy:
- * - Prioritize problems marked with `needs_recalibration` flag
  * - Include variety across difficulty levels (Easy, Medium, Hard)
  * - Sample from different topics/tags for comprehensive assessment
  * - Prefer higher box levels to test what was "mastered"
@@ -394,26 +156,14 @@ export async function createDiagnosticSession(options = {}) {
           return;
         }
 
-        // Prioritize problems needing recalibration
-        const needsRecal = masteredProblems.filter(p => p.needs_recalibration);
-        const others = masteredProblems.filter(p => !p.needs_recalibration);
-
         // Sort by box level (descending) to test the "most mastered" problems
         // CRITICAL FIX: Use validated box level
-        const sortByBoxLevel = (a, b) => {
-          return getBoxLevel(b) - getBoxLevel(a);
-        };
-
-        needsRecal.sort(sortByBoxLevel);
-        others.sort(sortByBoxLevel);
+        const candidatePool = [...masteredProblems].sort((a, b) => getBoxLevel(b) - getBoxLevel(a));
 
         // Sample problems with variety
         const selectedProblems = [];
         const seenTags = new Set();
         const seenDifficulties = new Set();
-
-        // Strategy: Pick from needs_recalibration first, then others
-        const candidatePool = [...needsRecal, ...others];
 
         for (const problem of candidatePool) {
           if (selectedProblems.length >= problemCount) break;
@@ -447,7 +197,6 @@ export async function createDiagnosticSession(options = {}) {
           daysSinceLastUse,
           problemCount: selectedProblems.length,
           sampledFromMastered: masteredProblems.length,
-          needsRecalibration: needsRecal.length,
           createdAt: new Date().toISOString()
         };
 
@@ -504,8 +253,7 @@ function analyzeDiagnosticPerformance(attempts) {
  *
  * Strategy:
  * - Calculate accuracy per topic/tag
- * - Reduce box levels for topics with poor performance
- * - Keep box levels for topics with good performance
+ * - Report which topics held up and which need refreshing
  * - Generate retention summary for user feedback
  *
  * @param {object} diagnosticResults - Results from diagnostic session
@@ -531,8 +279,6 @@ export async function processDiagnosticResults(diagnosticResults) {
   }
 
   try {
-    const db = await openDatabase();
-
     // Analyze performance by topic/tag
     const { topicPerformance, problemResults } = analyzeDiagnosticPerformance(attempts);
 
@@ -544,33 +290,10 @@ export async function processDiagnosticResults(diagnosticResults) {
     // Identify retained vs forgotten topics (70% threshold)
     const { topicsRetained, topicsForgotten } = classifyTopics(topicPerformance, 0.7);
 
-    // Prepare problems for recalibration
-    const problemsToRecalibrate = await prepareProblemsForRecalibration(db, problemResults, getBoxLevel);
-
-    // Apply all updates in a single transaction (atomic - all or nothing)
-    let problemsRecalibrated = 0;
-
-    if (problemsToRecalibrate.length > 0) {
-      await new Promise((resolve, reject) => {
-        const writeTransaction = db.transaction(["problems"], "readwrite");
-        const writeProblemStore = writeTransaction.objectStore("problems");
-
-        // Queue all updates in the same transaction
-        problemsToRecalibrate.forEach(problem => {
-          writeProblemStore.put(problem);
-        });
-
-        writeTransaction.oncomplete = () => {
-          problemsRecalibrated = problemsToRecalibrate.length;
-          resolve();
-        };
-
-        writeTransaction.onerror = () => {
-          console.error("❌ Diagnostic recalibration transaction failed - rolling back all changes");
-          reject(writeTransaction.error);
-        };
-      });
-    }
+    // Each diagnostic attempt was already scheduled by FSRS when it was recorded
+    // (a failure collapses that problem's stability), so nothing is rewritten
+    // here; the failed problems are what the summary reports as recalibrated.
+    const problemsRecalibrated = problemResults.filter(result => !result.success).length;
 
     const summary = createDiagnosticSummary(
       overallAccuracy,
@@ -610,14 +333,13 @@ export async function processDiagnosticResults(diagnosticResults) {
  * Phase 4: Create adaptive recalibration session flag
  *
  * Instead of a separate diagnostic, the adaptive approach flags the next session
- * to track performance carefully and decide whether to keep or revert passive decay.
+ * to track performance carefully and report how the break affected retention.
  *
  * Strategy:
  * - Flag next session as "adaptive recalibration session"
  * - Session runs normally but tracks performance metrics
- * - After session: If performance is good (70%+ accuracy), keep decay
- * - If performance is poor (<40% accuracy), revert decay partially
- * - Middle ground (40-70%): Keep decay but reduce magnitude
+ * - After session: 70%+ accuracy is on track, 40-70% needs refreshing,
+ *   below 40% means relearning (FSRS has already rescheduled each attempt)
  *
  * @param {object} options - Adaptive session options
  * @param {number} options.daysSinceLastUse - Days since last app use
@@ -631,8 +353,7 @@ export async function createAdaptiveRecalibrationSession(options = {}) {
     await StorageService.set('pending_adaptive_recalibration', {
       daysSinceLastUse,
       createdAt: new Date().toISOString(),
-      decayApplied: true, // Passive decay was already applied in Phase 1
-      decayMagnitude: daysSinceLastUse >= 365 ? 'major' : daysSinceLastUse >= 90 ? 'moderate' : 'gentle'
+      gapMagnitude: daysSinceLastUse >= 365 ? 'major' : daysSinceLastUse >= 90 ? 'moderate' : 'gentle'
     });
 
     return {
@@ -651,8 +372,9 @@ export async function createAdaptiveRecalibrationSession(options = {}) {
 /**
  * Phase 4: Process adaptive session completion
  *
- * After user completes their first session back, analyze performance
- * and decide whether to keep, adjust, or revert the passive decay.
+ * After user completes their first session back, summarize how well their
+ * knowledge held up. Nothing is rewritten: each attempt was scheduled by FSRS
+ * as it was recorded.
  *
  * @param {object} sessionData - Completed session data
  * @param {string} sessionData.sessionId - Session ID
@@ -676,26 +398,20 @@ export async function processAdaptiveSessionCompletion(sessionData) {
       };
     }
 
-    const { daysSinceLastUse, decayMagnitude } = adaptiveFlag;
+    const { daysSinceLastUse, gapMagnitude } = adaptiveFlag;
 
-    let action = 'keep_decay';
+    let action = 'on_track';
     let message = '';
 
-    // Decision logic based on performance
     if (accuracy >= 0.7) {
-      // Strong performance - decay was appropriate, keep it
-      action = 'keep_decay';
+      action = 'on_track';
       message = `Great performance! Your knowledge held up well after ${daysSinceLastUse} days away.`;
     } else if (accuracy >= 0.4) {
-      // Middle performance - reduce decay slightly
-      action = 'reduce_decay';
-      message = `Good effort! We'll make small adjustments to better match your current level.`;
-      await reduceDecayMagnitude(0.5); // Reduce decay by 50%
+      action = 'refresh_needed';
+      message = `Good effort! Some topics need refreshing, and your reviews will come back sooner.`;
     } else {
-      // Poor performance - decay may have been too aggressive
-      action = 'revert_decay_partially';
-      message = `We'll adjust the difficulty to better match where you are right now.`;
-      await reduceDecayMagnitude(0.75); // Reduce decay by 75%
+      action = 'relearning';
+      message = `We'll bring your reviews back more often while you rebuild where you left off.`;
     }
 
     // Clear the adaptive flag
@@ -708,7 +424,7 @@ export async function processAdaptiveSessionCompletion(sessionData) {
       totalProblems,
       action,
       daysSinceLastUse,
-      decayMagnitude,
+      gapMagnitude,
       completedAt: new Date().toISOString()
     });
 
@@ -729,61 +445,5 @@ export async function processAdaptiveSessionCompletion(sessionData) {
       action: 'none',
       summary: { message: `Error: ${error.message}` }
     };
-  }
-}
-
-/**
- * Helper: Reduce decay magnitude by a percentage
- * @param {number} reductionFactor - How much to reduce (0.5 = 50% reduction)
- */
-async function reduceDecayMagnitude(reductionFactor) {
-  try {
-    const db = await openDatabase();
-    const transaction = db.transaction(["problems"], "readwrite");
-    const problemStore = transaction.objectStore("problems");
-    const allProblemsRequest = problemStore.getAll();
-
-    return new Promise((resolve, reject) => {
-      allProblemsRequest.onsuccess = () => {
-        const problems = allProblemsRequest.result;
-        let adjustedCount = 0;
-
-        problems.forEach(problem => {
-          // Only adjust problems that had decay applied
-          // CRITICAL FIX: Use validated box level
-          if (problem.decay_applied_date && problem.original_box_level) {
-            const currentBoxLevel = getBoxLevel(problem);
-            const decayAmount = problem.original_box_level - currentBoxLevel;
-
-            if (decayAmount > 0) {
-              // Reduce the decay by the reduction factor
-              const reducedDecay = Math.floor(decayAmount * (1 - reductionFactor));
-              problem.box_level = problem.original_box_level - reducedDecay;
-              problem.decay_adjusted = true;
-              problem.decay_adjustment_date = new Date().toISOString();
-              problemStore.put(problem);
-              adjustedCount++;
-            }
-          }
-        });
-
-        transaction.oncomplete = () => {
-          resolve(adjustedCount);
-        };
-
-        transaction.onerror = () => {
-          console.error("❌ Decay reduction transaction failed:", transaction.error);
-          reject(transaction.error);
-        };
-      };
-
-      allProblemsRequest.onerror = () => {
-        console.error("❌ Failed to fetch problems for decay reduction:", allProblemsRequest.error);
-        reject(allProblemsRequest.error);
-      };
-    });
-  } catch (error) {
-    console.error("❌ reduceDecayMagnitude failed:", error);
-    throw error;
   }
 }

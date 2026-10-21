@@ -33,26 +33,17 @@ jest.mock('../../../db/core/connectionUtils.js', () => ({
 
 // Mock recalibrationHelpers
 jest.mock('../recalibrationHelpers.js', () => ({
-  processDecayForProblem: jest.fn(),
-  applyBatchUpdates: jest.fn(),
   classifyTopics: jest.fn(),
   createDiagnosticSummary: jest.fn(),
-  prepareProblemsForRecalibration: jest.fn(),
 }));
 
 import {
   getWelcomeBackStrategy,
-  applyPassiveDecay,
-  checkAndApplyDecay,
   createDiagnosticSession,
   processAdaptiveSessionCompletion,
 } from '../recalibrationService.js';
 import { StorageService } from '../../storage/storageService.js';
 import { openDatabase } from '../../../db/core/connectionUtils.js';
-import {
-  processDecayForProblem,
-  applyBatchUpdates,
-} from '../recalibrationHelpers.js';
 
 // Helper to build a fake IndexedDB-like object for tests
 // Uses setter-based auto-fire: callbacks execute on next microtask when assigned
@@ -180,155 +171,6 @@ describe('getWelcomeBackStrategy', () => {
   });
 });
 
-describe('applyPassiveDecay', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('returns no-op result for gap under 30 days', async () => {
-    const result = await applyPassiveDecay(15);
-    expect(result.applied).toBe(false);
-    expect(result.problemsAffected).toBe(0);
-    expect(result.message).toContain('15');
-  });
-
-  it('returns no-op result for gap of 0 days', async () => {
-    const result = await applyPassiveDecay(0);
-    expect(result.applied).toBe(false);
-    expect(result.problemsAffected).toBe(0);
-  });
-
-  it('returns no-op result for gap of 29 days (just under threshold)', async () => {
-    const result = await applyPassiveDecay(29);
-    expect(result.applied).toBe(false);
-    expect(result.problemsAffected).toBe(0);
-  });
-
-  it('returns already-applied result when decay was applied today', async () => {
-    const today = new Date().toISOString().split('T')[0];
-    StorageService.get.mockResolvedValue(today);
-
-    const result = await applyPassiveDecay(60);
-    expect(result.applied).toBe(false);
-    expect(result.message).toContain('already applied today');
-  });
-
-  it('applies decay and returns affected count for 60-day gap', async () => {
-    StorageService.get.mockResolvedValue('2020-01-01'); // Old date, not today
-    StorageService.set.mockResolvedValue(undefined);
-
-    const problems = [
-      { id: 1, title: 'Two Sum', box_level: 3 },
-      { id: 2, title: 'Add Two Numbers', box_level: 4 },
-    ];
-
-    const fakeDb = buildFakeDb(problems);
-    openDatabase.mockResolvedValue(fakeDb);
-
-    // processDecayForProblem returns updated problems
-    processDecayForProblem
-      .mockReturnValueOnce({ id: 1, box_level: 2 })
-      .mockReturnValueOnce({ id: 2, box_level: 3 });
-
-    applyBatchUpdates.mockResolvedValue(2);
-
-    const result = await applyPassiveDecay(60);
-    expect(result.applied).toBe(true);
-    expect(result.problemsAffected).toBe(2);
-    expect(result.message).toContain('60');
-  });
-
-  it('handles DB errors gracefully and returns applied=false', async () => {
-    StorageService.get.mockResolvedValue('2020-01-01');
-    StorageService.set.mockResolvedValue(undefined);
-    openDatabase.mockRejectedValue(new Error('DB connection failed'));
-
-    const result = await applyPassiveDecay(60);
-    expect(result.applied).toBe(false);
-    expect(result.message).toContain('Error');
-  });
-
-  it('excludes problems where processDecayForProblem returns null (no decay needed)', async () => {
-    StorageService.get.mockResolvedValue('2020-01-01');
-    StorageService.set.mockResolvedValue(undefined);
-
-    const problems = [{ id: 1, box_level: 1 }];
-    const fakeDb = buildFakeDb(problems);
-    openDatabase.mockResolvedValue(fakeDb);
-
-    processDecayForProblem.mockReturnValue(null); // No decay needed
-    applyBatchUpdates.mockResolvedValue(0);
-
-    const result = await applyPassiveDecay(60);
-    expect(result.applied).toBe(true);
-    expect(result.problemsAffected).toBe(0);
-  });
-});
-
-describe('checkAndApplyDecay', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('returns early when already checked today', async () => {
-    const today = new Date().toISOString().split('T')[0];
-    StorageService.get.mockResolvedValue(today);
-
-    const result = await checkAndApplyDecay();
-    expect(result.decayApplied).toBe(false);
-    expect(result.message).toBe('Already checked today');
-    expect(StorageService.getDaysSinceLastActivity).not.toHaveBeenCalled();
-  });
-
-  it('proceeds when last check date is different from today', async () => {
-    StorageService.get.mockResolvedValue('2020-01-01'); // Old date
-    StorageService.set.mockResolvedValue(undefined);
-    StorageService.getDaysSinceLastActivity.mockResolvedValue(5); // < 30, no decay
-    StorageService.updateLastActivityDate.mockResolvedValue(undefined);
-
-    const result = await checkAndApplyDecay();
-    expect(result.daysSinceLastUse).toBe(5);
-  });
-
-  it('applies decay when gap is >= 30 days', async () => {
-    StorageService.get
-      .mockResolvedValueOnce('2020-01-01') // last_decay_check_date
-      .mockResolvedValueOnce('2020-01-01'); // last_decay_date (inside applyPassiveDecay)
-    StorageService.set.mockResolvedValue(undefined);
-    StorageService.getDaysSinceLastActivity.mockResolvedValue(45);
-    StorageService.updateLastActivityDate.mockResolvedValue(undefined);
-
-    const problems = [];
-    const fakeDb = buildFakeDb(problems);
-    openDatabase.mockResolvedValue(fakeDb);
-    applyBatchUpdates.mockResolvedValue(0);
-
-    const result = await checkAndApplyDecay();
-    expect(result.daysSinceLastUse).toBe(45);
-  });
-
-  it('handles errors gracefully and returns safe defaults', async () => {
-    StorageService.get.mockRejectedValue(new Error('Storage error'));
-
-    const result = await checkAndApplyDecay();
-    expect(result.decayApplied).toBe(false);
-    expect(result.daysSinceLastUse).toBe(0);
-    expect(result.problemsAffected).toBe(0);
-    expect(result.message).toContain('Error');
-  });
-
-  it('returns correct shape with decayApplied, daysSinceLastUse, problemsAffected keys', async () => {
-    const today = new Date().toISOString().split('T')[0];
-    StorageService.get.mockResolvedValue(today);
-
-    const result = await checkAndApplyDecay();
-    expect(result).toHaveProperty('decayApplied');
-    expect(result).toHaveProperty('daysSinceLastUse');
-    expect(result).toHaveProperty('problemsAffected');
-    expect(result).toHaveProperty('message');
-  });
-});
-
 describe('createDiagnosticSession', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -381,18 +223,17 @@ describe('createDiagnosticSession', () => {
     expect(result.metadata.createdAt).toBeDefined();
   });
 
-  it('prioritizes problems marked with needs_recalibration', async () => {
+  it('samples the most mastered problems first', async () => {
     const problems = [
-      { id: 1, box_level: 3, topicTags: ['Array'], difficulty: 'Easy', needs_recalibration: true },
-      { id: 2, box_level: 3, topicTags: ['Array'], difficulty: 'Easy', needs_recalibration: false },
+      { id: 1, box_level: 3, topicTags: ['Array'], difficulty: 'Easy' },
+      { id: 2, box_level: 6, topicTags: ['Array'], difficulty: 'Easy' },
     ];
     const fakeDb = buildFakeDb(problems);
     openDatabase.mockResolvedValue(fakeDb);
 
     const result = await createDiagnosticSession({ problemCount: 1 });
 
-    // needs_recalibration problem should be selected first
-    expect(result.problems[0].id).toBe(1);
+    expect(result.problems[0].id).toBe(2);
   });
 
   it('uses default problemCount of 5 when not specified', async () => {
@@ -446,15 +287,12 @@ describe('processAdaptiveSessionCompletion', () => {
     expect(result.action).toBe('none');
   });
 
-  it('returns keep_decay when accuracy >= 0.7', async () => {
+  it('returns on_track when accuracy >= 0.7', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 60,
-      decayMagnitude: 'moderate',
+      gapMagnitude: 'moderate',
     });
     StorageService.set.mockResolvedValue(undefined);
-
-    // Mock openDatabase for reduceDecayMagnitude (not called for keep_decay)
-    openDatabase.mockResolvedValue(buildFakeDb([]));
 
     const result = await processAdaptiveSessionCompletion({
       sessionId: 'sess-1',
@@ -463,14 +301,14 @@ describe('processAdaptiveSessionCompletion', () => {
     });
 
     expect(result.status).toBe('success');
-    expect(result.action).toBe('keep_decay');
+    expect(result.action).toBe('on_track');
     expect(result.summary.accuracy).toBe(75);
   });
 
-  it('returns keep_decay for accuracy exactly 0.7', async () => {
+  it('returns on_track for accuracy exactly 0.7', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 60,
-      decayMagnitude: 'moderate',
+      gapMagnitude: 'moderate',
     });
     StorageService.set.mockResolvedValue(undefined);
 
@@ -480,22 +318,15 @@ describe('processAdaptiveSessionCompletion', () => {
       totalProblems: 5,
     });
 
-    expect(result.action).toBe('keep_decay');
+    expect(result.action).toBe('on_track');
   });
 
-  it('returns reduce_decay when 0.4 <= accuracy < 0.7', async () => {
+  it('returns refresh_needed when 0.4 <= accuracy < 0.7', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 60,
-      decayMagnitude: 'moderate',
+      gapMagnitude: 'moderate',
     });
     StorageService.set.mockResolvedValue(undefined);
-
-    // Build DB for reduceDecayMagnitude
-    const problems = [
-      { id: 1, box_level: 2, original_box_level: 4, decay_applied_date: '2023-01-01' },
-    ];
-    const fakeDb = buildFakeDb(problems);
-    openDatabase.mockResolvedValue(fakeDb);
 
     const result = await processAdaptiveSessionCompletion({
       sessionId: 'sess-3',
@@ -503,22 +334,16 @@ describe('processAdaptiveSessionCompletion', () => {
       totalProblems: 5,
     });
 
-    expect(result.action).toBe('reduce_decay');
+    expect(result.action).toBe('refresh_needed');
     expect(result.summary.accuracy).toBe(50);
   });
 
-  it('returns revert_decay_partially when accuracy < 0.4', async () => {
+  it('returns relearning when accuracy < 0.4', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 60,
-      decayMagnitude: 'moderate',
+      gapMagnitude: 'moderate',
     });
     StorageService.set.mockResolvedValue(undefined);
-
-    const problems = [
-      { id: 1, box_level: 2, original_box_level: 4, decay_applied_date: '2023-01-01' },
-    ];
-    const fakeDb = buildFakeDb(problems);
-    openDatabase.mockResolvedValue(fakeDb);
 
     const result = await processAdaptiveSessionCompletion({
       sessionId: 'sess-4',
@@ -526,13 +351,13 @@ describe('processAdaptiveSessionCompletion', () => {
       totalProblems: 5,
     });
 
-    expect(result.action).toBe('revert_decay_partially');
+    expect(result.action).toBe('relearning');
   });
 
   it('summary includes accuracy, totalProblems, daysSinceLastUse and message', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 30,
-      decayMagnitude: 'gentle',
+      gapMagnitude: 'gentle',
     });
     StorageService.set.mockResolvedValue(undefined);
 
@@ -565,7 +390,7 @@ describe('processAdaptiveSessionCompletion', () => {
   it('clears the adaptive flag after processing', async () => {
     StorageService.get.mockResolvedValue({
       daysSinceLastUse: 60,
-      decayMagnitude: 'moderate',
+      gapMagnitude: 'moderate',
     });
     StorageService.set.mockResolvedValue(undefined);
 

@@ -11,7 +11,6 @@ import { HintInteractionService } from "../shared/services/hints/hintInteraction
 import { NavigationService } from "../shared/services/chrome/navigationService.js";
 import AccurateTimer from "../shared/utils/timing/AccurateTimer.js";
 import ChromeAPIErrorHandler from "../shared/services/chrome/chromeAPIErrorHandler.js";
-import { checkAndApplyDecay } from "../shared/services/schedule/recalibrationService.js";
 
 // Onboarding (only functions passed as dependencies to messageRouter)
 import { checkOnboardingStatus, completeOnboarding } from "../shared/services/focus/onboardingService.js";
@@ -24,7 +23,6 @@ import {
   initializeConsistencySystem,
   setupDevTestFunctions,
   registerFsrsMigrationTools,
-  runStabilityRecalculation,
 } from "./backgroundHelpers.js";
 
 // Hot reload
@@ -45,27 +43,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   console.log('🔧 SERVICE WORKER: Activated background script...');
   event.waitUntil(
-    self.clients.claim().then(async () => {
+    self.clients.claim().then(() => {
       console.log('✅ SERVICE WORKER: All clients claimed, service worker active');
-
-      try {
-        console.log('🔄 Checking if passive decay needed...');
-        const decayResult = await checkAndApplyDecay();
-
-        if (decayResult.decayApplied) {
-          console.log(`✅ Passive decay applied: ${decayResult.problemsAffected} problems affected`);
-        } else {
-          console.log(`✅ No decay needed (${decayResult.daysSinceLastUse} days since last use)`);
-        }
-      } catch (error) {
-        console.error('❌ Passive decay check failed:', error);
-      }
-
-      try {
-        await runStabilityRecalculation();
-      } catch (error) {
-        console.error('❌ Stability recalculation failed:', error);
-      }
     })
   );
 });

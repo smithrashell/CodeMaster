@@ -191,28 +191,6 @@ export const createBackgroundScriptHealth = (activeRequests, requestQueue, isPro
   }
 });
 
-// Run one-time stability recalculation migration to fix corrupted FSRS values
-export const runStabilityRecalculation = async () => {
-  try {
-    const migrationStatus = await StorageService.get('stability_recalculation_v2');
-    if (migrationStatus?.completed) {
-      console.log("✅ Stability recalculation already completed, skipping");
-      return;
-    }
-
-    console.log("🔄 Starting stability recalculation migration v2 (fixed query + double-count)...");
-    await updateProblemsWithAttemptStats();
-
-    await StorageService.set('stability_recalculation_v2', {
-      completed: true,
-      timestamp: new Date().toISOString()
-    });
-    console.log("✅ Stability recalculation migration v2 completed successfully");
-  } catch (error) {
-    console.error("❌ Stability recalculation migration failed:", error);
-  }
-};
-
 const FSRS_MIGRATION_KEY = 'fsrs_migration_v1';
 
 // One-time replay of every problem's attempt history through FSRS. Backs up the
