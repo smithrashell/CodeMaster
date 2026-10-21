@@ -324,6 +324,39 @@ describe('addReviewProblemsToSession', () => {
     expect(difficulties).not.toContain('Hard');
     expect(difficulties).toContain('Easy');
   });
+
+  describe('eligibility is applied before the review slots are taken', () => {
+    it('refills slots with the next due review when a top-ranked one is over the difficulty cap', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { leetcode_id: 1, title: 'Hard 1', difficulty: 'Hard', tags: ['a'], box_level: 2 },
+        { leetcode_id: 2, title: 'Hard 2', difficulty: 'Hard', tags: ['a'], box_level: 2 },
+        { leetcode_id: 3, title: 'Easy 3', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 4, title: 'Easy 4', difficulty: 'Easy', tags: ['a'], box_level: 2 }
+      ]);
+      const sessionProblems = [];
+
+      // 2 review slots; the two top-ranked reviews are Hard and excluded by the cap.
+      await addReviewProblemsToSession(sessionProblems, 3, false, [], {
+        numberOfNewProblems: 1, currentDifficultyCap: 'Medium'
+      });
+
+      expect(sessionProblems.map(p => p.leetcode_id)).toEqual([3, 4]);
+    });
+
+    it('refills slots when a top-ranked review is already in the session', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 2, title: 'P2', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 3, title: 'P3', difficulty: 'Easy', tags: ['a'], box_level: 2 }
+      ]);
+      const sessionProblems = [{ id: 1, leetcode_id: 1, title: 'Triggered' }];
+
+      // length 4, 1 already placed, 1 new reserved => 2 review slots
+      await addReviewProblemsToSession(sessionProblems, 4, false, [], { numberOfNewProblems: 1 });
+
+      expect(sessionProblems.map(p => p.leetcode_id)).toEqual([1, 2, 3]);
+    });
+  });
 });
 
 // ============================================================================

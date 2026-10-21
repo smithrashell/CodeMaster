@@ -326,6 +326,9 @@ describe('selectReplacementProblemsForCells', () => {
   });
 });
 
+// FSRS-scheduled fixtures: retrievability reads stability (days) and attempt_stats.
+const attempted = { attempt_stats: { total_attempts: 3, successful_attempts: 2, unsuccessful_attempts: 1 } };
+
 describe('rankDueReviews', () => {
   it('returns the input unchanged for an empty or missing list', async () => {
     expect(await rankDueReviews([])).toEqual([]);
@@ -437,23 +440,23 @@ describe('rankDueReviews', () => {
 
     const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
     const problems = [
-      // Solved, 60 day interval, 70 days late (~1.2 intervals) -- more calendar days late.
-      { id: 1, cell: 'hash table::counting', last_attempt_date: daysAgo(130), review_schedule: daysAgo(70) },
-      // Failed, 1 day interval, 54 days late (54 intervals) -- fewer calendar days late than id 1.
-      { id: 2, cell: 'hash table::counting', last_attempt_date: daysAgo(55), review_schedule: daysAgo(54) },
+      // Solved, 60 day stability, 70 days late -- more calendar days late, but still well remembered.
+      { id: 1, cell: 'hash table::counting', stability: 60, ...attempted, last_attempt_date: daysAgo(130), review_schedule: daysAgo(70) },
+      // Failed, 1 day stability, 54 days late -- fewer calendar days late, recall near zero.
+      { id: 2, cell: 'hash table::counting', stability: 1, ...attempted, last_attempt_date: daysAgo(55), review_schedule: daysAgo(54) },
     ];
 
     expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 1]);
   });
 
-  it('orders by overdue magnitude within an affinity band, not by incoming order', async () => {
+  it('orders by lowest recall within an affinity band, not by incoming order', async () => {
     getActiveCells.mockResolvedValue([{ cell: 'array::backtracking', role: 'primary', activated_at: 't0' }]);
 
     const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
     const problems = [
-      { id: 3, cell: 'graph::depth-first search', last_attempt_date: daysAgo(30), review_schedule: daysAgo(18) }, // 1.5 intervals
-      { id: 2, cell: 'graph::depth-first search', last_attempt_date: daysAgo(8), review_schedule: daysAgo(7) }, // 7 intervals
-      { id: 1, cell: 'graph::depth-first search', last_attempt_date: daysAgo(12), review_schedule: daysAgo(2) }, // 0.2 intervals, not urgent
+      { id: 3, cell: 'graph::depth-first search', stability: 12, ...attempted, last_attempt_date: daysAgo(30), review_schedule: daysAgo(18) }, // 1.5 intervals, recall ~0.8
+      { id: 2, cell: 'graph::depth-first search', stability: 1, ...attempted, last_attempt_date: daysAgo(8), review_schedule: daysAgo(7) }, // 7 intervals, recall ~0.5
+      { id: 1, cell: 'graph::depth-first search', stability: 10, ...attempted, last_attempt_date: daysAgo(12), review_schedule: daysAgo(2) }, // 0.2 intervals, not urgent
     ];
 
     expect((await rankDueReviews(problems)).map((p) => p.id)).toEqual([2, 3, 1]);

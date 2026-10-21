@@ -2,6 +2,7 @@ import { getActiveCells, rankAdjacentCells, buildCellDecisionHelpers } from "./c
 import { getCellProgress, DIFFICULTY_ORDER, availableDifficulties, normalizeMaxDifficulty } from "./cell_progress.js";
 import { getCellProblemCounts, getAdjacentCells, getTechniquePrerequisites } from "../../constants/cellStats.js";
 import { BOX_INTERVALS } from "../../utils/leitner/leitnerHelpers.js";
+import { retrievability } from "../../utils/fsrs/fsrsAdapter.js";
 import { getAllTagMastery } from "./tag_mastery.js";
 import { getProblemChain } from "../../constants/masteryNodes.js";
 import logger from "../../utils/logging/logger.js";
@@ -300,13 +301,10 @@ const AFFINITY_OTHER = 3;
  * The interval this review was actually scheduled with, in days: the gap
  * between the attempt that scheduled it and the date it came due.
  *
- * Derived from the record's own dates rather than re-deriving it from a box
- * table, because no table can reproduce it -- `calculateNextReviewDate`
- * (leitnerHelpers.js) computes `BOX_INTERVALS[box] * (stability / 2)`, so the
- * same box level yields wildly different intervals depending on the problem's
- * stability, and the two Leitner modules disagree about the table AND the
- * indexing anyway. Subtracting the dates sidesteps all of it and stays correct
- * if the scheduler is ever retuned.
+ * Derived from the record's own dates rather than from a box table: FSRS
+ * schedules each review from its own stability, so the same box level covers
+ * a range of intervals. Subtracting the dates stays correct if the scheduler
+ * is ever retuned.
  */
 function scheduledIntervalDays(problem, dueAt) {
   const scheduledFrom = new Date(problem.last_attempt_date || problem.lastAttemptDate).getTime();
@@ -361,15 +359,14 @@ function buildAffinityScorer(activeCells) {
 
 /**
  * Orders already-due reviews for slot assignment: urgency band first, cell
- * affinity within a band, then how many of its own intervals a review is
- * overdue (most first), and the caller's incoming order as the final tiebreak.
+ * affinity within a band, then lowest predicted recall (FSRS retrievability)
+ * first, and the caller's incoming order as the final tiebreak.
  *
- * The overdue-magnitude key is what puts a shaky problem ahead of a solid one
- * inside the same band: a failed review carries a ~1 day interval, so 54 days
- * late is 54 intervals, while a solved problem on a 57-day interval that is 57
- * days late is about 1. Ordering by calendar days (the incoming order) ranked
- * the solid one first. This is a stand-in for lowest-retrievability-first once
- * the scheduler tracks stability properly.
+ * Retrievability is what puts a shaky problem ahead of a solid one inside the
+ * same band: a failed review has a day-scale stability, so a few weeks late
+ * leaves its recall near zero, while a solved problem on a long interval that
+ * is equally late is still well remembered. Ordering by calendar days (the
+ * incoming order) ranked the solid one first.
  *
  * **Urgency outranks affinity, and that ordering is the point.** The earlier
  * version sorted on affinity alone and justified it as a safe tiebreak because
@@ -393,24 +390,21 @@ function buildAffinityScorer(activeCells) {
 export async function rankDueReviews(problems) {
   if (!problems || problems.length === 0) return problems;
 
+  // With no active cell there is no affinity to rank by, but urgency and
+  // recall still order the due set.
   const activeCells = await getActiveCells();
-  if (!activeCells || activeCells.length === 0) return problems;
-
-  const affinityScore = buildAffinityScorer(activeCells);
+  const affinityScore = activeCells && activeCells.length > 0 ? buildAffinityScorer(activeCells) : () => 0;
   const now = Date.now();
 
   return problems
-    .map((problem, index) => {
-      const overdue = intervalsOverdue(problem, now);
-      return {
-        problem,
-        index,
-        overdue,
-        urgency: overdue >= URGENT_INTERVALS_OVERDUE ? 0 : 1,
-        affinity: affinityScore(problem)
-      };
-    })
-    .sort((a, b) => a.urgency - b.urgency || a.affinity - b.affinity || b.overdue - a.overdue || a.index - b.index)
+    .map((problem, index) => ({
+      problem,
+      index,
+      recall: retrievability(problem, new Date(now)),
+      urgency: intervalsOverdue(problem, now) >= URGENT_INTERVALS_OVERDUE ? 0 : 1,
+      affinity: affinityScore(problem)
+    }))
+    .sort((a, b) => a.urgency - b.urgency || a.affinity - b.affinity || a.recall - b.recall || a.index - b.index)
     .map((entry) => entry.problem);
 }
 

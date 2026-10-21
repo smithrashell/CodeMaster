@@ -217,22 +217,20 @@ export async function addReviewProblemsToSession(sessionProblems, sessionLength,
   const reviewSlots = getReviewSlotCount(remainingSlots, numberOfNewProblems, pauseNewProblems);
   // Orders the due set for slot assignment only -- urgency band first (a review
   // a full box interval past due outranks one that came due today), cell
-  // affinity within a band, most-overdue-first as the final tiebreak. Never
+  // affinity within a band, lowest predicted recall first. Never
   // delays or skips a due review, so spaced-repetition timing is unaffected.
   const rankedLearningReviews = await rankDueReviews(learningReviewProblems);
-  const reviewProblemsToAdd = rankedLearningReviews.slice(0, Math.min(reviewSlots, rankedLearningReviews.length));
 
-  // Exclude IDs already in session (from triggered reviews)
+  // Remove what can't go in the session BEFORE taking the top slots, so a
+  // capped or already-included review never wastes a slot that the next due
+  // review could have used.
   const sessionIds = new Set(sessionProblems.map(p => p.id || p.leetcode_id));
-  const uniqueReviewProblems = reviewProblemsToAdd.filter(p =>
-    !sessionIds.has(p.id || p.leetcode_id)
-  );
-
-  // Filter out Hard problems that would exceed the hard cap
+  const uniqueReviewProblems = rankedLearningReviews.filter(p => !sessionIds.has(p.id || p.leetcode_id));
   const currentHardCount = sessionProblems.filter(isHardProblem).length;
   const hardCapFiltered = filterByHardCap(uniqueReviewProblems, currentHardCount, maxHardProblems);
   // Enforce the user's maxDifficulty ceiling (same cap applied to new problems)
-  const filteredReviewProblems = filterProblemsByDifficultyCap(hardCapFiltered, currentDifficultyCap);
+  const eligibleReviewProblems = filterProblemsByDifficultyCap(hardCapFiltered, currentDifficultyCap);
+  const filteredReviewProblems = eligibleReviewProblems.slice(0, Math.min(reviewSlots, eligibleReviewProblems.length));
 
   logReviewProblemsAnalysis(enrichedReviewProblems, learningReviewProblems, sessionProblems, filteredReviewProblems);
   filteredReviewProblems.forEach(p => {
