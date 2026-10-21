@@ -1,8 +1,8 @@
 import { dbHelper } from "../index.js";
 
-import { getProblem, saveUpdatedProblem } from "./problems.js";
+import { getProblem } from "./problems.js";
 import { ProblemService } from "../../services/problem/problemService.js";
-import { calculateLeitnerBox, evaluateAttempts } from "../../utils/leitner/leitnerSystem.js";
+import { calculateLeitnerBox } from "../../utils/leitner/leitnerSystem.js";
 import { createAttemptRecord } from "../../utils/leitner/Utils.js";
 import { SessionService } from "../../services/session/sessionService.js";
 
@@ -272,18 +272,6 @@ export async function getAttemptsBySessionId(sessionId) {
 
     request.onerror = () => reject(request.error);
   });
-}
-
-/**
- * Evaluates all attempts and updates problem box levels.
- * @returns {Promise<void>}
- */
-export async function updateProblemsWithAttemptStats() {
-  const attempts = await getAllAttempts();
-  for (const attempt of attempts) {
-    const updatedProblem = await evaluateAttempts(attempt);
-    await saveUpdatedProblem(updatedProblem);
-  }
 }
 
 /**

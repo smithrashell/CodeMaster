@@ -28,7 +28,6 @@ jest.mock('../../index.js', () => ({
 // Mock the services that attempts.js imports
 jest.mock('../problems.js', () => ({
   getProblem: jest.fn(),
-  saveUpdatedProblem: jest.fn(),
 }));
 
 jest.mock('../../../services/problem/problemService.js', () => ({
@@ -39,7 +38,6 @@ jest.mock('../../../services/problem/problemService.js', () => ({
 
 jest.mock('../../../utils/leitner/leitnerSystem.js', () => ({
   calculateLeitnerBox: jest.fn(),
-  evaluateAttempts: jest.fn(),
 }));
 
 jest.mock('../../../utils/leitner/Utils.js', () => ({
@@ -64,11 +62,10 @@ import {
   getMostRecentAttempt,
   saveAttempts,
   getAttemptsBySessionId,
-  updateProblemsWithAttemptStats,
 } from '../attempts.js';
-import { getProblem, saveUpdatedProblem } from '../problems.js';
+import { getProblem } from '../problems.js';
 import { ProblemService } from '../../../services/problem/problemService.js';
-import { calculateLeitnerBox, evaluateAttempts } from '../../../utils/leitner/leitnerSystem.js';
+import { calculateLeitnerBox } from '../../../utils/leitner/leitnerSystem.js';
 import { createAttemptRecord } from '../../../utils/leitner/Utils.js';
 import { SessionService } from '../../../services/session/sessionService.js';
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
@@ -320,35 +317,6 @@ describe('getAttemptsBySessionId', () => {
   it('returns an empty array when the store is empty', async () => {
     const results = await getAttemptsBySessionId('s1');
     expect(results).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// updateProblemsWithAttemptStats
-// ---------------------------------------------------------------------------
-describe('updateProblemsWithAttemptStats', () => {
-  it('calls evaluateAttempts and saveUpdatedProblem for each attempt', async () => {
-    await seedStore(testDb.db, 'attempts', [
-      makeAttempt({ id: 'a1' }),
-      makeAttempt({ id: 'a2' }),
-    ]);
-
-    const mockUpdatedProblem = { problem_id: 'p1', box_level: 2 };
-    evaluateAttempts.mockResolvedValue(mockUpdatedProblem);
-    saveUpdatedProblem.mockResolvedValue(undefined);
-
-    await updateProblemsWithAttemptStats();
-
-    expect(evaluateAttempts).toHaveBeenCalledTimes(2);
-    expect(saveUpdatedProblem).toHaveBeenCalledTimes(2);
-    expect(saveUpdatedProblem).toHaveBeenCalledWith(mockUpdatedProblem);
-  });
-
-  it('does nothing when the store is empty', async () => {
-    await updateProblemsWithAttemptStats();
-
-    expect(evaluateAttempts).not.toHaveBeenCalled();
-    expect(saveUpdatedProblem).not.toHaveBeenCalled();
   });
 });
 

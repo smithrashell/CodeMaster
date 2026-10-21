@@ -83,8 +83,6 @@ import {
   checkDatabaseForProblem,
   fetchAllProblems,
   fetchAdditionalProblems,
-  addStabilityToProblems,
-  updateStabilityFSRS,
   updateProblemsWithRating,
   updateProblemWithTags,
   getProblemWithOfficialDifficulty,
@@ -425,7 +423,9 @@ describe('addProblem', () => {
     expect(all[0].leetcode_id).toBe(101);
     expect(all[0].box_level).toBe(1);
     expect(all[0].stability).toBe(1.0);
-    expect(all[0].consecutive_failures).toBe(0);
+    expect(all[0]).not.toHaveProperty('consecutive_failures');
+    expect(all[0]).not.toHaveProperty('cooldown_status');
+    expect(all[0]).not.toHaveProperty('perceived_difficulty');
   });
 
   it('does not create a duplicate when problem with same leetcode_id exists', async () => {
@@ -502,99 +502,6 @@ describe('addProblem', () => {
     const all = await readAll(testDb.db, 'problems');
     // The function should still add the problem even with null leetcode_id
     expect(all).toHaveLength(1);
-  });
-});
-
-// =========================================================================
-// updateStabilityFSRS (pure function)
-// =========================================================================
-
-describe('updateStabilityFSRS', () => {
-  it('increases stability on correct answer: stability * 1.2 + 0.5', () => {
-    const result = updateStabilityFSRS(1.0, true);
-    expect(result).toBe(1.7);
-  });
-
-  it('decreases stability on wrong answer: stability * 0.7', () => {
-    const result = updateStabilityFSRS(1.0, false);
-    expect(result).toBe(0.7);
-  });
-
-  it('does not apply forgetting factor when lastAttemptDate is within 30 days', () => {
-    const recentDate = new Date().toISOString();
-    const result = updateStabilityFSRS(1.0, true, recentDate);
-    expect(result).toBe(1.7);
-  });
-
-  it('applies forgetting factor when lastAttemptDate is > 30 days ago', () => {
-    const daysAgo = 60;
-    const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
-    const rawStability = 1.0 * 1.2 + 0.5;
-    const forgettingFactor = Math.exp(-daysAgo / 90);
-    const expected = parseFloat((rawStability * forgettingFactor).toFixed(2));
-
-    const result = updateStabilityFSRS(1.0, true, pastDate);
-    expect(result).toBe(expected);
-  });
-
-  it('handles invalid date string gracefully (no extra decay)', () => {
-    const result = updateStabilityFSRS(1.0, true, 'garbage');
-    // Invalid date -> NaN in comparison -> no forgetting factor
-    expect(result).toBe(1.7);
-  });
-
-  it('handles null lastAttemptDate (no decay)', () => {
-    const result = updateStabilityFSRS(2.0, false, null);
-    expect(result).toBe(1.4);
-  });
-
-  it('applies stronger decay for longer time gaps', () => {
-    const date60 = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    const date180 = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
-
-    const r60 = updateStabilityFSRS(2.0, true, date60);
-    const r180 = updateStabilityFSRS(2.0, true, date180);
-    expect(r180).toBeLessThan(r60);
-  });
-});
-
-// =========================================================================
-// addStabilityToProblems
-// =========================================================================
-
-describe('addStabilityToProblems', () => {
-  it('resolves with no problems in the store', async () => {
-    await expect(addStabilityToProblems()).resolves.toBeUndefined();
-  });
-
-  it('calculates stability from attempts for each problem', async () => {
-    const prob = makeProblem({ problem_id: 'stab-1', stability: 1.0 });
-    // The function uses problem.id (not problem_id) for attempt lookup
-    prob.id = 'stab-1';
-    await seedStore(testDb.db, 'problems', [prob]);
-
-    // Seed attempts with the by_problem_id index
-    await seedStore(testDb.db, 'attempts', [
-      { id: 'a1', problem_id: 'stab-1', success: true, attempt_date: '2025-01-01' },
-      { id: 'a2', problem_id: 'stab-1', success: false, attempt_date: '2025-01-02' },
-    ]);
-
-    await addStabilityToProblems();
-
-    const all = await readAll(testDb.db, 'problems');
-    // After correct (1.0 * 1.2 + 0.5 = 1.7) then wrong (1.7 * 0.7 = 1.19)
-    expect(all[0].stability).toBe(1.19);
-  });
-
-  it('leaves stability at 1.0 when no attempts exist', async () => {
-    const prob = makeProblem({ problem_id: 'stab-2', stability: 1.0 });
-    prob.id = 'stab-no-attempts';
-    await seedStore(testDb.db, 'problems', [prob]);
-
-    await addStabilityToProblems();
-
-    const all = await readAll(testDb.db, 'problems');
-    expect(all[0].stability).toBe(1.0);
   });
 });
 

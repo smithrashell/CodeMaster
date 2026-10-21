@@ -9,10 +9,6 @@ import { v4 as uuidv4 } from "uuid";
 import { SessionService } from "../../services/session/sessionService.js";
 import { StorageService } from "../../services/storage/storageService.js";
 import { selectProblemsFromActiveCells } from "./cellProblemSelection.js";
-// One-way import: leitnerHelpers.js is pure and must never import back from
-// here (that's why updateStabilityFSRS is injected into applyStabilityAdjustment
-// rather than imported there).
-import { clampStability } from "../../utils/leitner/leitnerHelpers.js";
 import logger from "../../utils/logging/logger.js";
 
 // Re-export selection helpers for backwards compatibility
@@ -444,119 +440,6 @@ export async function fetchAdditionalProblems(
     logger.error("Error in fetchAdditionalProblems:", error);
     return [];
   }
-}
-
-export async function addStabilityToProblems() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(["problems", "attempts"], "readwrite");
-    const problemStore = transaction.objectStore("problems");
-    const attemptStore = transaction.objectStore("attempts");
-    let attemptIndex;
-    try {
-      attemptIndex = attemptStore.index("by_problem_id");
-    } catch (error) {
-      console.error(`PROBLEMS INDEX ERROR: by_problem_id index not found in attempts`, {
-        error: error.message,
-        availableIndexes: Array.from(attemptStore.indexNames),
-        storeName: "attempts"
-      });
-      reject(error);
-      return;
-    }
-
-    const problemsRequest = problemStore.getAll();
-
-    problemsRequest.onsuccess = async (event) => {
-      const problems = event.target.result;
-
-      for (let problem of problems) {
-        const problemId = problem.id;
-
-        const attempts = await new Promise((resolved, reject) => {
-          const request = attemptIndex.getAll(problemId);
-          request.onsuccess = (event) => {
-            resolved(event.target.result);
-          };
-          request.onerror = (event) => {
-            reject(event.target.error);
-          };
-        });
-
-        logger.info("Attempts:", attempts);
-
-        attempts.sort(
-          (a, b) => new Date(a.attempt_date) - new Date(b.attempt_date)
-        );
-
-        let currentStability = 1.0;
-
-        for (let attempt of attempts) {
-          currentStability = updateStabilityFSRS(
-            currentStability,
-            attempt.success
-          );
-        }
-
-        problem.stability = currentStability;
-
-        problemStore.put(problem);
-      }
-
-      transaction.oncomplete = () => {
-        logger.info("Stability added/updated for all problems.");
-        resolve();
-      };
-
-      transaction.onerror = (err) => {
-        logger.error("Transaction failed:", err);
-        reject(err);
-      };
-    };
-  });
-}
-
-/**
- * Updates stability considering both performance and time elapsed.
- *
- * Despite the name this is not the FSRS algorithm -- no difficulty or
- * retrievability terms, no fitted weights, just a hand-rolled multiplier that
- * scales the Leitner box interval (see calculateNextReviewDate). The result is
- * clamped to [MIN_STABILITY, MAX_STABILITY]; the growth term compounds, so
- * without a bound replaying a long attempt history (evaluateAttempts starts at
- * 1.0 and re-applies this per historical attempt) runs away. Clamping per step
- * is equivalent to clamping the result, since both branches are monotonic.
- *
- * @param {number} currentStability - Current stability value
- * @param {boolean} wasCorrect - Whether the attempt was successful
- * @param {string|null} lastAttemptDate - ISO date string of last attempt (optional)
- * @returns {number} New stability value, within [MIN_STABILITY, MAX_STABILITY]
- */
-export function updateStabilityFSRS(currentStability, wasCorrect, lastAttemptDate = null) {
-  let newStability;
-
-  if (wasCorrect) {
-    newStability = currentStability * 1.2 + 0.5;
-  } else {
-    newStability = currentStability * 0.7;
-  }
-
-  if (lastAttemptDate) {
-    try {
-      const lastDate = new Date(lastAttemptDate);
-      const now = new Date();
-      const daysSinceLastAttempt = Math.floor((now - lastDate) / (1000 * 60 * 60 * 24));
-
-      if (daysSinceLastAttempt > 30) {
-        const forgettingFactor = Math.exp(-daysSinceLastAttempt / 90);
-        newStability = newStability * forgettingFactor;
-      }
-    } catch (error) {
-      console.warn("Error applying time-based decay to stability:", error);
-    }
-  }
-
-  return parseFloat(clampStability(newStability).toFixed(2));
 }
 
 /**
