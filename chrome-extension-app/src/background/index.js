@@ -23,6 +23,7 @@ import {
   getStrategyMapData,
   initializeConsistencySystem,
   setupDevTestFunctions,
+  registerFsrsMigrationTools,
   runStabilityRecalculation,
 } from "./backgroundHelpers.js";
 
@@ -71,6 +72,8 @@ self.addEventListener('activate', (event) => {
 
 global.backgroundStartTime = Date.now();
 console.log('🚀 SERVICE WORKER: Background script loaded and ready for messages');
+
+registerFsrsMigrationTools();
 
 // Setup development test functions
 setupDevTestFunctions({

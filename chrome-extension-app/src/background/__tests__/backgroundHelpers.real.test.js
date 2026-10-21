@@ -23,8 +23,18 @@ jest.mock('../../shared/services/attempts/tagServices.js', () => ({
 
 jest.mock('../../shared/services/storage/storageService.js', () => ({
   StorageService: {
+    get: jest.fn(),
     set: jest.fn(),
   },
+}));
+
+jest.mock('../../shared/utils/leitner/leitnerSystem.js', () => ({
+  updateProblemsWithAttemptStats: jest.fn(),
+  previewFsrsMigration: jest.fn(),
+}));
+
+jest.mock('../../shared/db/migrations/backupDB.js', () => ({
+  backupIndexedDB: jest.fn(),
 }));
 
 jest.mock('../../shared/services/focus/onboardingService.js', () => ({
@@ -47,6 +57,8 @@ import {
   initializeConsistencySystem,
   createBackgroundScriptHealth,
   setupDevTestFunctions,
+  runFsrsMigration,
+  registerFsrsMigrationTools,
 } from '../backgroundHelpers.js';
 
 // eslint-disable-next-line no-restricted-imports -- mock-based test needs direct dbHelper reference
@@ -55,6 +67,8 @@ import { TagService } from '../../shared/services/attempts/tagServices.js';
 import { StorageService } from '../../shared/services/storage/storageService.js';
 import { getAllNodeIds, getNodeConfig } from '../../shared/constants/masteryNodes.js';
 import { onboardUserIfNeeded } from '../../shared/services/focus/onboardingService.js';
+import { updateProblemsWithAttemptStats, previewFsrsMigration } from '../../shared/utils/leitner/leitnerSystem.js';
+import { backupIndexedDB } from '../../shared/db/migrations/backupDB.js';
 
 // ---------------------------------------------------------------------------
 // 3. Helpers
@@ -409,5 +423,49 @@ describe('backgroundHelpers', () => {
       delete globalThis.svc1;
       delete globalThis.svc2;
     });
+  });
+});
+
+describe('FSRS migration', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  it('backs up problems, replays history, then records completion', async () => {
+    StorageService.get.mockResolvedValue(undefined);
+    const order = [];
+    backupIndexedDB.mockImplementation(() => { order.push('backup'); return Promise.resolve(); });
+    updateProblemsWithAttemptStats.mockImplementation(() => { order.push('replay'); return Promise.resolve(); });
+    StorageService.set.mockImplementation(() => { order.push('flag'); return Promise.resolve(); });
+
+    const result = await runFsrsMigration();
+
+    expect(result).toEqual({ skipped: false });
+    expect(order).toEqual(['backup', 'replay', 'flag']);
+    expect(backupIndexedDB).toHaveBeenCalledWith(['problems']);
+    expect(StorageService.set).toHaveBeenCalledWith('fsrs_migration_v1', expect.objectContaining({ completed: true }));
+  });
+
+  it('does nothing once it has completed', async () => {
+    StorageService.get.mockResolvedValue({ completed: true });
+
+    const result = await runFsrsMigration();
+
+    expect(result).toEqual({ skipped: true });
+    expect(backupIndexedDB).not.toHaveBeenCalled();
+    expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+  });
+
+  it('does not mark the migration complete when the replay fails', async () => {
+    StorageService.get.mockResolvedValue(undefined);
+    updateProblemsWithAttemptStats.mockRejectedValue(new Error('boom'));
+
+    await expect(runFsrsMigration()).rejects.toThrow('boom');
+    expect(StorageService.set).not.toHaveBeenCalled();
+  });
+
+  it('exposes the preview and run functions on globalThis for console use', () => {
+    registerFsrsMigrationTools();
+
+    expect(globalThis.previewFsrsMigration).toBe(previewFsrsMigration);
+    expect(globalThis.runFsrsMigration).toBe(runFsrsMigration);
   });
 });

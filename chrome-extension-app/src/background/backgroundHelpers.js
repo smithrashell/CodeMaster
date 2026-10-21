@@ -4,7 +4,8 @@ import { dbHelper } from "../shared/db/index.js";
 import { TagService } from "../shared/services/attempts/tagServices.js";
 import { StorageService } from "../shared/services/storage/storageService.js";
 import { onboardUserIfNeeded } from "../shared/services/focus/onboardingService.js";
-import { updateProblemsWithAttemptStats } from "../shared/utils/leitner/leitnerSystem.js";
+import { updateProblemsWithAttemptStats, previewFsrsMigration } from "../shared/utils/leitner/leitnerSystem.js";
+import { backupIndexedDB } from "../shared/db/migrations/backupDB.js";
 import { getAllNodeIds, getNodeConfig } from "../shared/constants/masteryNodes.js";
 
 // Timeout wrapper utility
@@ -210,6 +211,35 @@ export const runStabilityRecalculation = async () => {
   } catch (error) {
     console.error("❌ Stability recalculation migration failed:", error);
   }
+};
+
+const FSRS_MIGRATION_KEY = 'fsrs_migration_v1';
+
+// One-time replay of every problem's attempt history through FSRS. Backs up the
+// problems store first. Not run at startup: run previewFsrsMigration() from the
+// service worker console, check the numbers, then run runFsrsMigration().
+export const runFsrsMigration = async () => {
+  const migrationStatus = await StorageService.get(FSRS_MIGRATION_KEY);
+  if (migrationStatus?.completed) {
+    console.log("✅ FSRS migration already completed, skipping");
+    return { skipped: true };
+  }
+
+  console.log("🔄 Starting FSRS migration (backing up problems first)...");
+  await backupIndexedDB(['problems']);
+  await updateProblemsWithAttemptStats();
+  await StorageService.set(FSRS_MIGRATION_KEY, {
+    completed: true,
+    timestamp: new Date().toISOString()
+  });
+  console.log("✅ FSRS migration completed");
+  return { skipped: false };
+};
+
+// Console access from the service worker: previewFsrsMigration() is read-only.
+export const registerFsrsMigrationTools = () => {
+  globalThis.previewFsrsMigration = previewFsrsMigration;
+  globalThis.runFsrsMigration = runFsrsMigration;
 };
 
 // Setup development testing functions
