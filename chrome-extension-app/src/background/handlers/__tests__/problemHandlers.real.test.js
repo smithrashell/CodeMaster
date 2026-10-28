@@ -347,6 +347,33 @@ describe('problemHandlers', () => {
       expect(finishRequest).toHaveBeenCalled();
     });
 
+    it('gave_up permanently excludes the problem with no graph effects', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      getLatestSessionByType.mockResolvedValue({ problems: [{ leetcode_id: 923 }, { leetcode_id: 2 }] });
+
+      const sendResponse = makeSendResponse();
+      handleSkipProblem({ leetcodeId: 923, skipReason: 'gave_up' }, noDeps, sendResponse, makeFinishRequest());
+      await flush();
+
+      expect(excludeProblem).toHaveBeenCalledWith(923, 'gave_up');
+      expect(weakenNodeRelationshipsForSkip).not.toHaveBeenCalled();
+      expect(sendResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ success: true, skipReason: 'gave_up' })
+      );
+    });
+
+    it('gave_up still excludes when there is no active session', async () => {
+      hasAttemptedChainNodes.mockResolvedValue(true);
+      getLatestSessionByType.mockResolvedValue(null);
+
+      const sendResponse = makeSendResponse();
+      handleSkipProblem({ leetcodeId: 923, skipReason: 'gave_up' }, noDeps, sendResponse, makeFinishRequest());
+      await flush();
+
+      expect(excludeProblem).toHaveBeenCalledWith(923, 'gave_up');
+      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+    });
+
     it('defaults to "other" for invalid skip reason', async () => {
       hasAttemptedChainNodes.mockResolvedValue(false);
       getLatestSessionByType.mockResolvedValue({ problems: [{}, {}] });

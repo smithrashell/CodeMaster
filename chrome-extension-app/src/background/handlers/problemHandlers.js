@@ -206,6 +206,15 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
       await findAndReplaceWithPrerequisite(leetcodeId, session, result, "restate");
       break;
 
+    case 'gave_up':
+      // Attempted and out of reach: permanent, no graph penalty -- the attempt
+      // history already carries the evidence, and this is a verdict on the
+      // problem, not on the transition into its cell.
+      await excludeProblem(leetcodeId, 'gave_up');
+      await removeFromSession(session, leetcodeId);
+      console.log(`🏳️ Problem ${leetcodeId} given up and permanently excluded`);
+      break;
+
     case 'not_relevant':
       if (hasRelationships) {
         const weakenResult = await weakenNodeRelationshipsForNotRelevant(leetcodeId);
@@ -229,13 +238,14 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
  * - too_difficult:   weaken graph relationships + search for a prerequisite replacement
  * - dont_understand: search for a prerequisite replacement (no graph penalty)
  * - not_relevant:    weaken ALL graph connections permanently + write to excluded_problems store + remove
+ * - gave_up:         permanent exclusion after an attempt (also stops reviews), no graph effects
  * - other:           remove only
  *
  * Free skip: problems whose chain nodes have no attempt history skip graph effects entirely.
  */
 export function handleSkipProblem(request, _dependencies, sendResponse, finishRequest) {
   const leetcodeId = request.leetcodeId;
-  const VALID_SKIP_REASONS = ['too_difficult', 'dont_understand', 'not_relevant', 'other'];
+  const VALID_SKIP_REASONS = ['too_difficult', 'dont_understand', 'not_relevant', 'gave_up', 'other'];
   const skipReason = VALID_SKIP_REASONS.includes(request.skipReason) ? request.skipReason : 'other';
 
   if (!leetcodeId) {
@@ -262,6 +272,13 @@ export function handleSkipProblem(request, _dependencies, sendResponse, finishRe
       result.freeSkip = !hasRelationships;
 
       const session = await getLatestSessionByType(null, 'in_progress');
+
+      if (!session && skipReason === 'gave_up') {
+        // A review can be attempted outside a session; the exclusion is what matters.
+        await excludeProblem(leetcodeId, 'gave_up');
+        sendResponse(result);
+        return;
+      }
 
       if (!session) {
         console.error("❌ No active session found for skip operation");
