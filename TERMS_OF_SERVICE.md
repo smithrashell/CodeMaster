@@ -13,7 +13,7 @@ CodeMaster is a Chrome browser extension designed to help software developers an
 - Adaptive session generation based on performance
 - Progress tracking and analytics dashboards
 - Integration with LeetCode.com for problem metadata capture
-- Pattern-based learning progression (pattern ladders)
+- Adaptive learning progression across a data-structure × technique grid
 
 ## License and Usage Rights
 

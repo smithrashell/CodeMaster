@@ -64,8 +64,8 @@ CodeMaster is built on several key principles:
 - **Problems**: Algorithm problems with Leitner system metadata (box levels, stability)
 - **Attempts**: User solution attempts with timing and success tracking
 - **Sessions**: Structured learning sessions with performance analytics
-- **Tag Mastery**: Progress tracking per algorithm pattern with decay scores
-- **Pattern Ladders**: Progressive difficulty sequences for each algorithm tag
+- **Node Mastery** (`tag_mastery` store): Windowed success-rate tracking per data-structure and technique node
+- **Cell Progress**: Progress over the data-structure × technique grid that drives problem selection (see `docs/traversal-algorithm-spec.md`)
 - **Strategy Data**: Contextual hints and educational primers
 - **Session Analytics**: Detailed performance analysis and insights
 

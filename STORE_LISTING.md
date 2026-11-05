@@ -14,12 +14,12 @@ CodeMaster is an intelligent learning assistant that transforms your algorithm p
 
 ### 🧠 SMART SPACED REPETITION
 
-Never forget a pattern you've learned. Our Leitner-based system automatically schedules problem reviews at scientifically optimal intervals:
+Never forget a pattern you've learned. CodeMaster uses the FSRS algorithm to schedule each problem's next review from how your attempts actually went:
 
-• **5-Box Progression System**: Problems advance through mastery levels (Daily → Every 3 days → Weekly → Monthly → Archived)
-• **FSRS Algorithm Integration**: Personalized forgetting curves adapt to YOUR individual learning pace
-• **Intelligent Review Scheduling**: Due problems surface automatically—no manual tracking needed
-• **Decay-Aware Tracking**: Problems you haven't seen in months get prioritized to refresh your memory
+• **FSRS Scheduling**: Every attempt updates that problem's stability and difficulty, using success, solve time and your own perceived difficulty
+• **Box Levels**: Boxes are derived from stability (up to box 8, which counts as mastered) so progress is easy to read
+• **Recall-Ranked Reviews**: Due problems surface automatically, lowest predicted recall first—no manual tracking needed
+• **Gap-Aware Sessions**: After a long break, your first session is review-only, and new problems pause while a review backlog clears
 
 Returns from a 2-year break? CodeMaster knows what you've forgotten and rebuilds your foundation efficiently.
 
@@ -28,9 +28,9 @@ Returns from a 2-year break? CodeMaster knows what you've forgotten and rebuilds
 Your sessions evolve with your performance:
 
 • **Dynamic Difficulty Adjustment**: Problems get harder as you improve, easier when you struggle
-• **Pattern Ladder System**: Master algorithms progressively within each category (Arrays → Two Pointers → Sliding Window → Advanced)
-• **Tag Mastery Tracking**: See exactly which topics you've mastered and which need work across 50+ algorithm patterns
-• **Multi-Factor Problem Selection**: 9+ criteria analyzed to choose optimal next problems (mastery level, recent performance, learning velocity, weak areas)
+• **Data Structure × Technique Grid**: Practice is organized into cells (for example array × two pointers) and CodeMaster moves you to the next cell as you master the current one
+• **Node Mastery Tracking**: See which data structures and techniques you've mastered and which need work
+• **Multi-Factor Problem Selection**: Problems are chosen by mastery level, recent performance and weak areas
 
 No more guessing which problem to do next. CodeMaster always knows.
 
@@ -49,13 +49,12 @@ Works on every LeetCode problem page. No account linking required.
 
 Data-driven progress tracking that actually helps:
 
-• **Tag Mastery Heatmaps**: Visualize strengths and weaknesses across algorithm categories
+• **Node Mastery Views**: Visualize strengths and weaknesses across data structures and techniques
 • **Box Distribution Charts**: See your retention pipeline at a glance
 • **Session History Analytics**: Accuracy trends, time-per-problem metrics, productivity insights
-• **Learning Velocity Tracking**: Measure improvement rate per topic
-• **Pattern Coverage Reports**: Ensure balanced topic exposure (70% ladder completion requirement)
+• **Learning Path Grid**: See which data-structure × technique cells you've covered and which are next
 
-Turn vague "I should do more DP" into concrete "I'm 60% through DP Easy, 30% Medium—here's what to focus on."
+Turn vague "I should do more DP" into a concrete picture of which cells are mastered and what to focus on.
 
 ### 🔒 PRIVACY-FIRST DESIGN
 
@@ -74,7 +73,7 @@ We can't see your data because we never collect it.
 
 **Returning Users**: Studied 4 months → Got job → Interviewing again 2 years later? Start where you left off with intelligent recalibration
 
-**Structured Learners**: Pattern ladders provide clear progression paths through algorithm topics
+**Structured Learners**: The data-structure × technique grid provides a clear progression path through algorithm topics
 
 **Data Enthusiasts**: Detailed analytics show exactly where your time is best spent
 
@@ -82,14 +81,14 @@ We can't see your data because we never collect it.
 
 ### ⚡ KEY FEATURES AT A GLANCE
 
-✅ Leitner spaced repetition with FSRS stability tracking
+✅ FSRS spaced repetition with per-problem stability and difficulty
 ✅ Adaptive session generation based on real-time performance
-✅ 50+ algorithm pattern categories with curated strategy guides
+✅ Curated strategy guides for data structures and techniques
 ✅ Progressive hint system (pattern → strategy → optimization)
 ✅ Comprehensive analytics dashboard with Recharts visualizations
 ✅ LeetCode content script integration with timer
-✅ Pattern ladder progression with difficulty scaling
-✅ Tag mastery engine with decay score tracking
+✅ Data-structure × technique progression grid
+✅ Node mastery engine with windowed success-rate tracking
 ✅ Session history with productivity insights
 ✅ Focus area customization and learning goal setting
 ✅ Onboarding flow for new users
@@ -125,15 +124,15 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 
 ## Feature Highlights (5-7 bullet points for "Overview" tab)
 
-• **Intelligent Spaced Repetition** - Never forget algorithms with automated Leitner box review scheduling
+• **Intelligent Spaced Repetition** - Never forget algorithms with FSRS-scheduled reviews based on how each attempt went
 
-• **Adaptive Learning Sessions** - AI-like problem selection based on mastery levels, performance trends, and learning velocity
+• **Adaptive Learning Sessions** - Problem selection based on mastery levels, performance trends, and your due reviews
 
 • **Seamless LeetCode Integration** - One-click problem tracking with built-in timer and strategy hints on every problem page
 
-• **Comprehensive Analytics Dashboard** - Tag mastery heatmaps, box distribution charts, session trends, and productivity insights
+• **Comprehensive Analytics Dashboard** - Node mastery views, box distribution charts, session trends, and productivity insights
 
-• **Pattern Ladder Progression** - Master algorithms systematically with guided difficulty scaling across 50+ categories
+• **Structured Progression** - Master algorithms systematically across a data-structure × technique grid
 
 • **Privacy-First Design** - 100% local storage, zero cloud dependencies, no tracking, complete data control
 
@@ -171,7 +170,7 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 ## Screenshots Captions
 
 ### Screenshot 1: Dashboard - Progress Overview
-"Track mastery across 50+ algorithm patterns with beautiful visualizations"
+"Track mastery across data structures and techniques with clear visualizations"
 
 ### Screenshot 2: Session Generator
 "Adaptive sessions automatically select optimal problems based on your learning state"
@@ -182,11 +181,11 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 ### Screenshot 4: LeetCode Integration
 "Seamless one-click problem tracking directly on LeetCode problem pages"
 
-### Screenshot 5: Pattern Ladders
-"Progressive difficulty scaling ensures balanced growth within each algorithm category"
+### Screenshot 5: Learning Path
+"The data-structure × technique grid shows what you've covered and what comes next"
 
-### Screenshot 6: Tag Mastery Heatmap
-"Visual mastery tracking across all algorithm topics at a glance"
+### Screenshot 6: Node Mastery
+"Visual mastery tracking across data structures and techniques at a glance"
 
 ---
 
@@ -222,11 +221,11 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 
 **storage**: Required to save learning progress, problem attempts, and user preferences locally via IndexedDB
 
-**tabs**: Needed to open the dashboard when the extension is first installed and for basic tab management
+**activeTab**: Allows messaging the active LeetCode tab (for example to refresh navigation after a submission)
 
-**activeTab**: Allows reading problem metadata from the active LeetCode page when users log an attempt
+**notifications**: Used for one local notification when the toolbar button is clicked before the database has finished initializing
 
-**notifications**: Used to notify users about system status (e.g., database initialization complete)
+(The `tabs` permission is not requested. Opening the dashboard needs no permission, and LeetCode tabs are already visible through the leetcode.com host permission.)
 
 **host_permissions (leetcode.com)**: Enables content script injection and problem metadata extraction from LeetCode
 

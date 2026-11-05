@@ -1,17 +1,17 @@
 # 🧠 CodeMaster: Algorithm Mastery Assistant
 
-**CodeMaster** is a personalized learning and productivity Chrome Extension that helps developers master data structures and algorithms through a smart, pattern-based spaced repetition system. It integrates with platforms like LeetCode to track your progress, adapt your sessions, and reinforce long-term retention using the Leitner system and pattern ladders.
+**CodeMaster** is a personalized learning and productivity Chrome Extension that helps developers master data structures and algorithms through a smart, pattern-based spaced repetition system. It integrates with platforms like LeetCode to track your progress, adapt your sessions, and reinforce long-term retention using FSRS spaced repetition and a data-structure × technique progression grid.
 
 ---
 
 ## 🚀 Key Features
 
-- 🔁 **Leitner System** for spaced repetition of problems using box levels and cooldown logic
-- 🧠 FSRS (Forgetting Spaced Repetition Scheduling) support for better long-term retention
-- 🧩 **Pattern Ladders** to guide progression through algorithm types with tag-aware difficulty scaling
+- 🧠 **FSRS Scheduling** (Free Spaced Repetition Scheduler): each attempt updates a per-problem stability and difficulty, and review dates follow from them
+- 🔁 **Box levels** derived from stability, shown on the dashboard (box 8 counts as mastered)
+- 🧩 **Data-structure × technique grid** that decides which problems to practice next and when to move on
 - 📊 **Dashboard Analytics** with Recharts: tag mastery, box distribution, session trends, and problem activity
 - 📈 **Adaptive Sessions** that adjust based on your tag performance, session results, and recent inactivity
-- 🧠 **Tag Mastery Engine** tracking ladder completion, problem success rates, and decay scores
+- 🧠 **Node Mastery Engine** tracking windowed success rates per data structure and technique
 - 🧰 **Extension Mode** overlays Codemaster on LeetCode for in-browser problem capturing and annotation
 
 ---
@@ -23,7 +23,7 @@
 *Track your progress with comprehensive analytics: tag mastery, problem distribution, and session trends*
 
 ![Learning Path Visualization](./github-assets/8-learning-path-visualization.png)
-*Visualize your learning journey through pattern ladders and algorithm progression*
+*Visualize your learning journey across the data-structure × technique grid*
 
 ### Learning Goals & Focus Areas
 ![Learning Goals](./github-assets/2-learning-goals-focus-areas.png)
@@ -176,7 +176,7 @@ CodeMaster/
 - 🏗️ **[Architecture Overview](docs/architecture/overview.md)** - Understand the system design
 - 🤝 **[Contributing Guide](CONTRIBUTING.md)** - Developer workflow, CLA, and standards
 - 🛠️ **[API References](docs/api/)** - Services and database API documentation
-- 🎯 **[Learning Features](docs/features/)** - Leitner system, adaptive sessions, pattern ladders
+- 🎯 **[Learning Features](docs/features/)** - spaced repetition, adaptive sessions, cell progression
 - 🐛 **[Troubleshooting](docs/troubleshooting/)** - Common issues and solutions
 
 ---

@@ -25,7 +25,6 @@ const adaptiveSessionConfig = {
   // Mastery-based selection
   focusWeakAreas: true,           // Prioritize struggling tags
   masteryThreshold: 0.6,          // Below this = needs practice
-  ladderProgression: true,        // Follow pattern ladder sequences
   
   // Personalization
   timeAvailable: 45,              // Minutes available
