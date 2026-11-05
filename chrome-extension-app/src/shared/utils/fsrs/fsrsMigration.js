@@ -6,11 +6,13 @@
  * write the result (leitnerSystem.js owns the database side).
  */
 
-import { reviewProblem, toTimestamp } from "./fsrsAdapter.js";
+import { reviewProblem, toTimestamp, gradeFromAttempt, retrievability } from "./fsrsAdapter.js";
 import { updateProblemStats, stripObsoleteProblemFields } from "../leitner/leitnerHelpers.js";
 
 const LEARNING_BOX_MAX = 5;
 const SAMPLE_SIZE = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const GRADE_NAMES = { 1: "Again", 2: "Hard", 3: "Good", 4: "Easy" };
 
 /** Attempts with a readable date, oldest first. Unreadable dates are dropped (and counted by callers via length). */
 export function orderAttempts(attempts) {
@@ -47,6 +49,52 @@ export function replayAttempts(problem, attempts) {
     updateProblemStats(replayed, attempt);
   }
   return replayed;
+}
+
+/**
+ * One row per attempt of a replay, for reading how a problem reached its
+ * stability: the gap since the previous attempt, how likely recall was at that
+ * moment, the grade the attempt earned, and the memory state it left behind.
+ * Same fold as replayAttempts, so the last row matches what the migration
+ * writes.
+ * @param {Object} problem
+ * @param {Array} attempts - the problem's attempts, any order
+ */
+export function traceReplay(problem, attempts) {
+  const state = stripObsoleteProblemFields({
+    ...problem,
+    stability: 1,
+    box_level: 1,
+    attempt_stats: { total_attempts: 0, successful_attempts: 0, unsuccessful_attempts: 0 }
+  });
+  delete state.last_attempt_date;
+  delete state.review_schedule;
+  delete state.fsrs_difficulty;
+
+  let previousTime = null;
+  return orderAttempts(attempts).map((attempt) => {
+    const time = toTimestamp(attempt.attempt_date);
+    const recallBefore = previousTime === null ? null : retrievability(state, new Date(time));
+    const { intervalDays, ...fields } = reviewProblem(state, attempt);
+    Object.assign(state, fields);
+    updateProblemStats(state, attempt);
+
+    const row = {
+      date: new Date(time).toISOString().slice(0, 10),
+      gapDays: previousTime === null ? null : Number(((time - previousTime) / DAY_MS).toFixed(1)),
+      success: Boolean(attempt.success),
+      minutes: Number(((Number(attempt.time_spent) || 0) / 60000).toFixed(1)),
+      perceived: attempt.perceived_difficulty ?? null,
+      grade: GRADE_NAMES[gradeFromAttempt(attempt)],
+      recallBefore: recallBefore === null ? null : Number(recallBefore.toFixed(2)),
+      stability: fields.stability,
+      difficulty: fields.fsrs_difficulty,
+      nextIntervalDays: intervalDays,
+      box: fields.box_level
+    };
+    previousTime = time;
+    return row;
+  });
 }
 
 const isDue = (problem, now) => {

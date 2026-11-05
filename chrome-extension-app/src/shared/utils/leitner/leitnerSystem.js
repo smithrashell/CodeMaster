@@ -3,7 +3,7 @@ import { fetchAllProblems as getAllProblems } from "../../db/stores/problems.js"
 import { dbHelper } from "../../db/index.js";
 import { updateProblemStats, stripObsoleteProblemFields } from "./leitnerHelpers.js";
 import { reviewProblem } from "../fsrs/fsrsAdapter.js";
-import { replayAttempts, buildMigrationPreview } from "../fsrs/fsrsMigration.js";
+import { replayAttempts, buildMigrationPreview, traceReplay } from "../fsrs/fsrsMigration.js";
 
 const openDB = dbHelper.openDB;
 
@@ -74,6 +74,26 @@ async function previewFsrsMigration() {
   return buildMigrationPreview(problems, attemptsByProblemId);
 }
 
+/**
+ * Read-only: replays one problem's attempts through FSRS one at a time and
+ * prints a row per attempt (gap, recall at that moment, grade, resulting
+ * stability), to see how its stability was reached.
+ * @param {number} leetcodeId
+ * @returns {Promise<Array|null>} the rows, or null when no such problem is stored
+ */
+async function traceFsrsProblem(leetcodeId) {
+  const problems = await getAllProblems();
+  const problem = problems.find((p) => Number(p.leetcode_id) === Number(leetcodeId));
+  if (!problem) {
+    console.warn(`No stored problem with leetcode_id ${leetcodeId}`);
+    return null;
+  }
+  const steps = traceReplay(problem, await getProblemAttempts(problem.problem_id));
+  console.log(`${problem.title}: stored stability ${problem.stability}, due ${problem.review_schedule}`);
+  console.table(steps);
+  return steps;
+}
+
 async function updateProblemsWithAttemptStats() {
   const problems = await getAllProblems();
 
@@ -108,5 +128,6 @@ async function updateProblemsWithAttemptStats() {
 export {
   calculateLeitnerBox,
   previewFsrsMigration,
+  traceFsrsProblem,
   updateProblemsWithAttemptStats,
 };

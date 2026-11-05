@@ -1,4 +1,4 @@
-import { orderAttempts, replayAttempts, buildMigrationPreview } from "../fsrsMigration.js";
+import { orderAttempts, replayAttempts, buildMigrationPreview, traceReplay } from "../fsrsMigration.js";
 import { OBSOLETE_PROBLEM_FIELDS } from "../../leitner/leitnerHelpers.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -78,6 +78,42 @@ describe("replayAttempts", () => {
 
     const gap = Math.round((Date.parse(result.review_schedule) - Date.parse(at(60))) / DAY);
     expect(gap).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("traceReplay", () => {
+  const history = [attempt(0), attempt(3), attempt(30, false), attempt(34)];
+
+  it("returns one row per attempt, oldest first, with the gap since the previous one", () => {
+    const rows = traceReplay(legacyProblem(), [history[2], history[0], history[3], history[1]]);
+
+    expect(rows.map((r) => r.gapDays)).toEqual([null, 3, 27, 4]);
+    expect(rows.map((r) => r.success)).toEqual([true, true, false, true]);
+    expect(rows[0].recallBefore).toBeNull();
+    expect(rows[1].recallBefore).toBeGreaterThan(0);
+  });
+
+  it("ends on the same stability and difficulty the migration writes", () => {
+    const rows = traceReplay(legacyProblem(), history);
+    const replayed = replayAttempts(legacyProblem(), history);
+
+    expect(rows[rows.length - 1].stability).toBe(replayed.stability);
+    expect(rows[rows.length - 1].difficulty).toBe(replayed.fsrs_difficulty);
+  });
+
+  it("grades a failure Again and collapses stability on it", () => {
+    const rows = traceReplay(legacyProblem(), history);
+
+    expect(rows[2].grade).toBe("Again");
+    expect(rows[2].stability).toBeLessThan(rows[1].stability);
+  });
+
+  it("does not mutate the problem and handles no attempts", () => {
+    const problem = legacyProblem();
+    traceReplay(problem, history);
+
+    expect(problem).toEqual(legacyProblem());
+    expect(traceReplay(problem, [])).toEqual([]);
   });
 });
 
