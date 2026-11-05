@@ -20,6 +20,8 @@ import {
   updateNodeRelationshipStrength,
   getNodeRelationshipStrength,
   getAllNodeRelationshipStrengths,
+  getPreviousAttempt,
+  getUserRecentAttempts,
 } from '../node_relationships.js';
 import { getChainNodeSet } from '../../../constants/problemRelatedness.js';
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
@@ -45,6 +47,15 @@ function attemptRecord(leetcodeId, { success = true, daysAgo = 1 } = {}) {
   };
 }
 
+/**
+ * The attempt being scored, shaped like the stored record attemptsService hands
+ * to updateNodeRelationships: dated now, so everything seeded with daysAgo >= 1
+ * is an earlier attempt.
+ */
+function currentAttempt(leetcodeId, { success = true } = {}) {
+  return { leetcode_id: leetcodeId, success, time_spent: 60000, attempt_date: new Date() };
+}
+
 let testDb;
 
 beforeEach(async () => {
@@ -65,12 +76,8 @@ describe('updateNodeRelationships', () => {
     await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID)]);
 
     await updateNodeRelationships({
-      attempts: [{
-        problem_id: 'db-uuid-15',   // present, and deliberately unusable
-        leetcode_id: COMPLETED_ID,
-        success: true,
-        time_spent: 60000,
-      }],
+      ...currentAttempt(COMPLETED_ID),
+      problem_id: 'db-uuid-15',   // present, and deliberately unusable
     });
 
     const expectedPairs =
@@ -93,18 +100,116 @@ describe('updateNodeRelationships', () => {
     // silently skipped every attempt before. Writing nothing is correct --
     // writing against an unresolvable id is not.
     await updateNodeRelationships({
-      attempts: [{ problem_id: 'db-uuid-15', success: true, time_spent: 60000 }],
+      problem_id: 'db-uuid-15', success: true, time_spent: 60000, attempt_date: new Date(),
     });
 
     expect(await readAll(testDb.db, 'node_relationships')).toHaveLength(0);
   });
 
-  it('writes nothing until there is a recent success to relate against', async () => {
-    await updateNodeRelationships({
-      attempts: [{ leetcode_id: COMPLETED_ID, success: true, time_spent: 60000 }],
-    });
+  it('writes nothing until there is an earlier attempt to relate against', async () => {
+    await updateNodeRelationships(currentAttempt(COMPLETED_ID));
 
     expect(await readAll(testDb.db, 'node_relationships')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the transition: this attempt against the one it followed
+// ---------------------------------------------------------------------------
+describe('previous-attempt comparison', () => {
+  const OLDER_ID = 26;   // array + two pointers
+
+  it('relates the attempt only to the one immediately before it', async () => {
+    await seedStore(testDb.db, 'attempts', [
+      attemptRecord(OLDER_ID, { daysAgo: 5 }),
+      attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 1 }),
+    ]);
+
+    await updateNodeRelationships(currentAttempt(COMPLETED_ID));
+
+    const rows = await readAll(testDb.db, 'node_relationships');
+    const expected = getChainNodeSet({ id: COMPLETED_ID }).size * getChainNodeSet({ id: RECENT_SUCCESS_ID }).size;
+    expect(rows).toHaveLength(expected);
+    // Every pair runs through the previous attempt's node; the older attempt's
+    // array/two-pointers pair would not.
+    rows.forEach((row) => {
+      expect([row.node_id1, row.node_id2]).toContain('hash table');
+    });
+  });
+
+  it('skips a retry of the same problem when finding the previous attempt', async () => {
+    await seedStore(testDb.db, 'attempts', [
+      attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 2 }),
+      { ...attemptRecord(COMPLETED_ID, { daysAgo: 1 }), id: 'attempt-15-retry' },
+    ]);
+
+    await updateNodeRelationships(currentAttempt(COMPLETED_ID));
+
+    const rows = await readAll(testDb.db, 'node_relationships');
+    expect(rows.length).toBeGreaterThan(0);
+    rows.forEach((row) => {
+      expect([row.node_id1, row.node_id2]).toContain('hash table');
+    });
+  });
+
+  it('has no recency window: a long break still leaves a previous attempt', async () => {
+    await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 60 })]);
+
+    await updateNodeRelationships(currentAttempt(COMPLETED_ID));
+
+    expect(await readAll(testDb.db, 'node_relationships')).not.toHaveLength(0);
+  });
+
+  it('counts a failed previous attempt as the transition source', async () => {
+    await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID, { success: false, daysAgo: 1 })]);
+
+    await updateNodeRelationships(currentAttempt(COMPLETED_ID));
+
+    expect(await readAll(testDb.db, 'node_relationships')).not.toHaveLength(0);
+  });
+
+  it('never finds the attempt being scored as its own predecessor', async () => {
+    const now = new Date();
+    await seedStore(testDb.db, 'attempts', [
+      { ...attemptRecord(COMPLETED_ID), id: 'attempt-now', attempt_date: now },
+    ]);
+
+    expect(await getPreviousAttempt({ leetcode_id: COMPLETED_ID, attempt_date: now })).toBeNull();
+  });
+
+  it('does not replay a session full of attempts', async () => {
+    // The writer takes the one attempt just recorded. It used to take the
+    // session and re-apply every earlier attempt on each call, so a
+    // session-shaped argument must now write nothing.
+    await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 1 })]);
+
+    await updateNodeRelationships({ attempts: [currentAttempt(COMPLETED_ID), currentAttempt(COMPLETED_ID)] });
+
+    expect(await readAll(testDb.db, 'node_relationships')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// recency ordering
+// ---------------------------------------------------------------------------
+describe('getUserRecentAttempts ordering', () => {
+  it('returns the newest successes, not the highest primary keys', async () => {
+    // The attempts keyPath is a random UUID. 'z-old' sorts last, so a
+    // primary-key cursor would hand back the five-day-old attempt first.
+    await seedStore(testDb.db, 'attempts', [
+      { ...attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 5 }), id: 'z-old' },
+      { ...attemptRecord(COMPLETED_ID, { daysAgo: 1 }), id: 'a-new' },
+    ]);
+
+    const [newest] = await getUserRecentAttempts(1);
+
+    expect(newest.leetcode_id).toBe(COMPLETED_ID);
+  });
+
+  it('stops at the 7-day window', async () => {
+    await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 9 })]);
+
+    expect(await getUserRecentAttempts(5)).toHaveLength(0);
   });
 });
 
@@ -124,9 +229,7 @@ describe('struggle gate on the failure penalty', () => {
     ...extra,
   ];
 
-  const failedAttemptOn = (leetcodeId) => ({
-    attempts: [{ leetcode_id: leetcodeId, success: false, time_spent: 60000 }],
-  });
+  const failedAttemptOn = (leetcodeId) => currentAttempt(leetcodeId, { success: false });
 
   const edgeStrength = async () => {
     const rows = await readAll(testDb.db, 'node_relationships');
@@ -134,14 +237,9 @@ describe('struggle gate on the failure penalty', () => {
   };
 
   beforeEach(async () => {
-    // Three recent successes so the confidence multiplier is a clean 1.0
-    // (length / max(min(length,5),3)); with one it would be 1/3 and every
-    // expected value below would be an unreadable fraction.
-    await seedStore(testDb.db, 'attempts', [
-      attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 1 }),
-      attemptRecord(200, { daysAgo: 2 }),
-      attemptRecord(70, { daysAgo: 3 }),
-    ]);
+    // The attempt the failure follows; every pair below runs through it, so
+    // every written row carries the same strength.
+    await seedStore(testDb.db, 'attempts', [attemptRecord(RECENT_SUCCESS_ID, { daysAgo: 1 })]);
   });
 
   it('applies only the mild penalty on a first failure', async () => {
@@ -207,10 +305,10 @@ describe('struggle gate on the failure penalty', () => {
 // distinct-edge fan-out
 // ---------------------------------------------------------------------------
 describe('per-distinct-edge deltas', () => {
-  // Two Sum II is array + two pointers. Three footholds that are ALSO
-  // array/two-pointer problems make the array<->two pointers pair come up
-  // repeatedly; each occurrence used to read back the previous write and
-  // compound, driving a +0.3 increment to roughly +1.59 in one attempt.
+  // 3Sum shares array and two pointers with the problem before it (26), so the
+  // array<->two pointers pair comes up from both sides of the cross product;
+  // each occurrence used to read back the previous write and compound, driving
+  // a +0.3 increment to roughly +1.59 in one attempt.
   const OVERLAPPING_FOOTHOLDS = [26, 283, 167];   // all array + two pointers
 
   it('applies the delta once per edge no matter how often the pair recurs', async () => {
@@ -220,9 +318,7 @@ describe('per-distinct-edge deltas', () => {
       OVERLAPPING_FOOTHOLDS.map((id, i) => attemptRecord(id, { daysAgo: i + 1 }))
     );
 
-    await updateNodeRelationships({
-      attempts: [{ leetcode_id: 15, success: true, time_spent: 60000 }],  // 3Sum, Medium
-    });
+    await updateNodeRelationships(currentAttempt(15));  // 3Sum, Medium
 
     const rows = await readAll(testDb.db, 'node_relationships');
     const edge = rows.find(
@@ -230,7 +326,7 @@ describe('per-distinct-edge deltas', () => {
     );
 
     expect(edge).toBeDefined();
-    // 2.0 baseline + one +0.3 (confidence is 1.0 at a full window), not six.
+    // 2.0 baseline + one +0.3, not two.
     expect(edge.strength).toBeCloseTo(2.3, 5);
   });
 
@@ -241,9 +337,7 @@ describe('per-distinct-edge deltas', () => {
       OVERLAPPING_FOOTHOLDS.map((id, i) => attemptRecord(id, { daysAgo: i + 1 }))
     );
 
-    await updateNodeRelationships({
-      attempts: [{ leetcode_id: 15, success: true, time_spent: 60000 }],
-    });
+    await updateNodeRelationships(currentAttempt(15));
 
     const rows = await readAll(testDb.db, 'node_relationships');
     const keys = rows.map((r) => [r.node_id1, r.node_id2].sort().join('|'));

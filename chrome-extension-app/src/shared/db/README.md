@@ -148,7 +148,7 @@ for the STRUCTURAL half (which problems/nodes are related — a pure, bundled
 ground-truth chain graph, no DB) and `relatedProblemSelection.js` for the
 orchestration layer that combines both.
 
-- `updateNodeRelationships(session)` - Reweights node pairs based on a session's attempts
+- `updateNodeRelationships(attempt)` - Reweights node pairs for one attempt, against the attempt it followed (`getPreviousAttempt`)
 - `getNodeRelationshipsForNode(nodeId)` - Gets every recorded relationship touching a node
 - `weakenNodeRelationshipsForSkip(problemId)` / `weakenNodeRelationshipsForNotRelevant(problemId)` - Skip penalties
 - `hasAttemptedChainNodes(problemId)` - Whether the learner has touched any node in a problem's real chain

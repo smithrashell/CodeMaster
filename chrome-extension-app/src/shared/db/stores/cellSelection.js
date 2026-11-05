@@ -30,8 +30,8 @@ const ACTIVE_CELLS_KEY = "active_cells";
 // 0.5-5.0 around a 2.0 neutral baseline (see node_relationships.js). Coarse
 // on purpose — see getEdgeAffinity.
 const NEUTRAL_EDGE_STRENGTH = 2.0;
-const EDGE_AFFINITY_STRONG = 2.5;
-const EDGE_AFFINITY_WEAK = 1.5;
+export const EDGE_AFFINITY_STRONG = 2.5;
+export const EDGE_AFFINITY_WEAK = 1.5;
 
 // Edge types that assert a real relationship. ENABLES is 90% of the graph and
 // means only "shares an axis" — measured, every same-axis cell pair has one and

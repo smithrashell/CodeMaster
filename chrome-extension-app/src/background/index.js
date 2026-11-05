@@ -23,6 +23,7 @@ import {
   initializeConsistencySystem,
   setupDevTestFunctions,
   registerFsrsMigrationTools,
+  registerNodeRelationshipTools,
 } from "./backgroundHelpers.js";
 
 // Hot reload
@@ -53,6 +54,7 @@ global.backgroundStartTime = Date.now();
 console.log('🚀 SERVICE WORKER: Background script loaded and ready for messages');
 
 registerFsrsMigrationTools();
+registerNodeRelationshipTools();
 
 // Setup development test functions
 setupDevTestFunctions({

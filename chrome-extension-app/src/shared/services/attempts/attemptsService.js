@@ -408,7 +408,7 @@ class SessionAttributionEngine {
     }
 
     try {
-      await updateNodeRelationships(session);
+      await updateNodeRelationships(record);
       console.log("✅ Node relationships updated for attempt");
     } catch (error) {
       console.error("❌ Error updating node relationships for attempt:", error);

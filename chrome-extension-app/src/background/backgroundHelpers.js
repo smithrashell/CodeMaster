@@ -4,8 +4,9 @@ import { dbHelper } from "../shared/db/index.js";
 import { TagService } from "../shared/services/attempts/tagServices.js";
 import { StorageService } from "../shared/services/storage/storageService.js";
 import { onboardUserIfNeeded } from "../shared/services/focus/onboardingService.js";
-import { updateProblemsWithAttemptStats, previewFsrsMigration } from "../shared/utils/leitner/leitnerSystem.js";
+import { updateProblemsWithAttemptStats, previewFsrsMigration, traceFsrsProblem } from "../shared/utils/leitner/leitnerSystem.js";
 import { backupIndexedDB } from "../shared/db/migrations/backupDB.js";
+import { previewNodeRelationships, rebuildNodeRelationships } from "../shared/db/stores/nodeRelationshipsRebuild.js";
 import { getAllNodeIds, getNodeConfig } from "../shared/constants/masteryNodes.js";
 
 // Timeout wrapper utility
@@ -214,10 +215,19 @@ export const runFsrsMigration = async () => {
   return { skipped: false };
 };
 
-// Console access from the service worker: previewFsrsMigration() is read-only.
+// Console access from the service worker: previewFsrsMigration() and
+// traceFsrsProblem(leetcodeId) are read-only.
 export const registerFsrsMigrationTools = () => {
   globalThis.previewFsrsMigration = previewFsrsMigration;
+  globalThis.traceFsrsProblem = traceFsrsProblem;
   globalThis.runFsrsMigration = runFsrsMigration;
+};
+
+// Console access from the service worker: previewNodeRelationships() is
+// read-only; rebuildNodeRelationships() replaces the stored strengths.
+export const registerNodeRelationshipTools = () => {
+  globalThis.previewNodeRelationships = previewNodeRelationships;
+  globalThis.rebuildNodeRelationships = rebuildNodeRelationships;
 };
 
 // Setup development testing functions

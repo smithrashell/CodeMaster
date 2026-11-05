@@ -28,9 +28,15 @@ jest.mock('../../shared/services/storage/storageService.js', () => ({
   },
 }));
 
+jest.mock('../../shared/db/stores/nodeRelationshipsRebuild.js', () => ({
+  previewNodeRelationships: jest.fn(),
+  rebuildNodeRelationships: jest.fn(),
+}));
+
 jest.mock('../../shared/utils/leitner/leitnerSystem.js', () => ({
   updateProblemsWithAttemptStats: jest.fn(),
   previewFsrsMigration: jest.fn(),
+  traceFsrsProblem: jest.fn(),
 }));
 
 jest.mock('../../shared/db/migrations/backupDB.js', () => ({
@@ -59,6 +65,7 @@ import {
   setupDevTestFunctions,
   runFsrsMigration,
   registerFsrsMigrationTools,
+  registerNodeRelationshipTools,
 } from '../backgroundHelpers.js';
 
 // eslint-disable-next-line no-restricted-imports -- mock-based test needs direct dbHelper reference
@@ -67,7 +74,8 @@ import { TagService } from '../../shared/services/attempts/tagServices.js';
 import { StorageService } from '../../shared/services/storage/storageService.js';
 import { getAllNodeIds, getNodeConfig } from '../../shared/constants/masteryNodes.js';
 import { onboardUserIfNeeded } from '../../shared/services/focus/onboardingService.js';
-import { updateProblemsWithAttemptStats, previewFsrsMigration } from '../../shared/utils/leitner/leitnerSystem.js';
+import { updateProblemsWithAttemptStats, previewFsrsMigration, traceFsrsProblem } from '../../shared/utils/leitner/leitnerSystem.js';
+import { previewNodeRelationships, rebuildNodeRelationships } from '../../shared/db/stores/nodeRelationshipsRebuild.js';
 import { backupIndexedDB } from '../../shared/db/migrations/backupDB.js';
 
 // ---------------------------------------------------------------------------
@@ -466,6 +474,14 @@ describe('FSRS migration', () => {
     registerFsrsMigrationTools();
 
     expect(globalThis.previewFsrsMigration).toBe(previewFsrsMigration);
+    expect(globalThis.traceFsrsProblem).toBe(traceFsrsProblem);
     expect(globalThis.runFsrsMigration).toBe(runFsrsMigration);
+  });
+
+  it('exposes the node relationship preview and rebuild on globalThis for console use', () => {
+    registerNodeRelationshipTools();
+
+    expect(globalThis.previewNodeRelationships).toBe(previewNodeRelationships);
+    expect(globalThis.rebuildNodeRelationships).toBe(rebuildNodeRelationships);
   });
 });

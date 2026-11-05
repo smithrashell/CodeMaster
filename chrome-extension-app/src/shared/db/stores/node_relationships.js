@@ -2,7 +2,6 @@ import { getChainNodeSet } from "../../constants/problemRelatedness.js";
 import { getProblemMetadata } from "../../constants/masteryNodes.js";
 import { getRecord } from "../core/common.js";
 import { dbHelper } from "../index.js";
-import { calculateSuccessRate } from "../../utils/leitner/Utils.js";
 
 const openDB = dbHelper.openDB;
 
@@ -42,43 +41,74 @@ async function getAllAttemptedProblems() {
  */
 
 /**
- * Attempts from the last N days that succeeded, newest first -- the
- * "recent successes" window every update/weaken function below compares
- * against.
+ * Every dated attempt, newest first, each carrying its parsed time.
+ *
+ * Sorts in memory on purpose. The primary key is a random UUID, so a
+ * primary-key cursor returned an arbitrary slice of the week instead of the
+ * latest; and by_attempt_date cannot be trusted either, because stored dates
+ * come in two forms (Date objects, and older string rows that sort after every
+ * Date). Parsing each one handles both. The store holds one row per attempt a
+ * learner has ever made -- thousands at most -- so one read per attempt is cheap.
+ * @returns {Promise<Array<{attempt:Object, time:number}>>}
+ */
+async function readAttemptsNewestFirst() {
+  const db = await openDB();
+  const attempts = await new Promise((resolve, reject) => {
+    const request = db.transaction("attempts", "readonly").objectStore("attempts").getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+  return attempts
+    .map((attempt) => ({ attempt, time: new Date(attempt.attempt_date || attempt.date).getTime() }))
+    .filter(({ time }) => !Number.isNaN(time))
+    .sort((a, b) => b.time - a.time);
+}
+
+/**
+ * Successful attempts from the last 7 days, newest first -- the "recent
+ * successes" the new-problem scorer relates a candidate to.
  * @param {number} [limit]
  * @returns {Promise<Array<{leetcode_id, problem_id, success, time_spent, attempt_date}>>}
  */
 export async function getUserRecentAttempts(limit = 5) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction("attempts", "readonly");
-    const store = transaction.objectStore("attempts");
-    const attempts = [];
-    const request = store.openCursor(null, "prev");
+  const windowStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const sorted = await readAttemptsNewestFirst();
+  return sorted
+    .filter(({ attempt, time }) => attempt.success && time >= windowStart)
+    .slice(0, limit)
+    .map(({ attempt }) => ({
+      leetcode_id: attempt.leetcode_id,
+      problem_id: attempt.problem_id,
+      success: attempt.success,
+      time_spent: attempt.time_spent,
+      attempt_date: attempt.attempt_date || attempt.date,
+    }));
+}
 
-    request.onsuccess = (event) => {
-      const cursor = event.target.result;
-      if (cursor && attempts.length < limit) {
-        const attempt = cursor.value;
-        const attemptDate = new Date(attempt.attempt_date || attempt.date);
-        const daysSinceAttempt = (Date.now() - attemptDate.getTime()) / (1000 * 60 * 60 * 24);
-
-        if (attempt.success && daysSinceAttempt <= 7) {
-          attempts.push({
-            leetcode_id: attempt.leetcode_id,
-            problem_id: attempt.problem_id,
-            success: attempt.success,
-            time_spent: attempt.time_spent,
-            attempt_date: attempt.attempt_date || attempt.date,
-          });
-        }
-        cursor.continue();
-      } else {
-        resolve(attempts);
-      }
-    };
-    request.onerror = () => reject(request.error);
-  });
+/**
+ * The attempt this one followed: the most recent earlier attempt on a
+ * DIFFERENT problem whose chain resolves. That pair of chains is the
+ * transition -- "I did A, then B; how did B go?" -- so it carries no recency
+ * window: a break just means the previous attempt is old, and the move is
+ * still the last thing the learner did before this. Same-problem retries are
+ * skipped because a node never relates to itself. Anything dated at or after
+ * the attempt being scored is skipped too, so the attempt (already stored)
+ * never finds itself.
+ * @param {{leetcode_id:number, attempt_date?:Date|string}} attempt
+ * @returns {Promise<{leetcode_id:number}|null>}
+ */
+export async function getPreviousAttempt(attempt) {
+  const parsed = attempt.attempt_date ? new Date(attempt.attempt_date).getTime() : Date.now();
+  const cutoff = Number.isNaN(parsed) ? Date.now() : parsed;
+  const sorted = await readAttemptsNewestFirst();
+  const match = sorted.find(
+    ({ attempt: candidate, time }) =>
+      time < cutoff &&
+      candidate.leetcode_id &&
+      Number(candidate.leetcode_id) !== Number(attempt.leetcode_id) &&
+      getChainNodeSet({ id: candidate.leetcode_id }).size > 0
+  );
+  return match ? match.attempt : null;
 }
 
 /**
@@ -235,7 +265,7 @@ function getRecommendedTimeForDifficulty(difficulty) {
  * @param {number|null} [excludeProblemId] - skip this id within otherProblems
  * @returns {Array<[string, string]>} canonical [first, second] pairs
  */
-function collectDistinctPairs(nodeSet, otherProblems, excludeProblemId = null) {
+export function collectDistinctPairs(nodeSet, otherProblems, excludeProblemId = null) {
   const seen = new Map();
   for (const other of otherProblems) {
     if (!other?.leetcode_id) continue;
@@ -275,7 +305,7 @@ function collectDistinctPairs(nodeSet, otherProblems, excludeProblemId = null) {
  * @param {number|null} consolidationFloor - null when there's too little history to judge
  * @returns {boolean}
  */
-function isStrugglingWithProblem(problemRecord, consolidationFloor) {
+export function isStrugglingWithProblem(problemRecord, consolidationFloor) {
   if (!problemRecord || consolidationFloor === null) return false;
   const stats = problemRecord.attempt_stats || {};
   const total = stats.total_attempts ?? 0;
@@ -299,7 +329,7 @@ function isStrugglingWithProblem(problemRecord, consolidationFloor) {
  * @param {Array<Object>} problemRecords
  * @returns {number|null}
  */
-function personalConsolidationFloor(problemRecords) {
+export function personalConsolidationFloor(problemRecords) {
   const boxes = problemRecords
     .filter((p) => (p.attempt_stats?.total_attempts ?? 0) > 0)
     .map((p) => p.box_level ?? 1)
@@ -309,10 +339,49 @@ function personalConsolidationFloor(problemRecords) {
 }
 
 /**
+ * How far one attempt moves the strength of every pair it touches: +0.3 for a
+ * solve inside the recommended time, +0.1 inside 1.3x, +0.05 for a slow solve,
+ * and a penalty for a failure or a solve past 1.5x. The penalty is the full
+ * -0.4 only when `struggling` (see isStrugglingWithProblem), else -0.1.
+ * Pure, and shared with the history rebuild so both apply the same constants.
+ * @param {{success:boolean, time_spent?:number}} attempt
+ * @param {number} completedProblemId - leetcode id, for the recommended time
+ * @param {boolean} struggling
+ * @returns {number}
+ */
+export function strengthDelta(attempt, completedProblemId, struggling) {
+  const metadata = getProblemMetadata({ id: completedProblemId });
+  const recommendedTime = getRecommendedTimeForDifficulty(metadata?.difficulty || "Medium");
+  const timeSpent = attempt.time_spent || 0;
+  const penalty = struggling ? -0.4 : -0.1;
+
+  if (attempt.success && timeSpent <= recommendedTime) return 0.3;
+  if (attempt.success && timeSpent <= recommendedTime * 1.3) return 0.1;
+  if (!attempt.success || timeSpent > recommendedTime * 1.5) return penalty;
+  return 0.05;
+}
+
+/**
+ * A pair's next strength: the delta, plus a 5% pull back toward the 2.0
+ * neutral baseline, held to the 0.5-5.0 band. A pair never recorded starts at
+ * the baseline.
+ * @param {number|null|undefined} currentStrength
+ * @param {number} delta
+ * @returns {number}
+ */
+export function applyStrengthDelta(currentStrength, delta) {
+  const baseStrength = currentStrength ?? 2.0;
+  const neutralDecay = (2.0 - baseStrength) * 0.05;
+  return Math.max(0.5, Math.min(5.0, baseStrength + neutralDecay + delta));
+}
+
+/**
  * Adjusts pairwise node strength between the just-completed problem's chain
- * nodes and each of the last 5 recent successful attempts' chain nodes, based
- * on how well/fast this attempt went, applied once per distinct edge (see
- * collectDistinctPairs).
+ * nodes and the chain nodes of the attempt it FOLLOWED (getPreviousAttempt),
+ * based on how well/fast this attempt went, applied once per distinct edge (see
+ * collectDistinctPairs). One attempt is one transition, so there is no
+ * confidence scaling: the old one existed because a window of recent successes
+ * could be short, and each attempt now carries exactly one comparison.
  *
  * The full failure penalty is gated on isStrugglingWithProblem: success
  * deltas are unambiguous and always apply, but a failure is ambiguous until
@@ -322,82 +391,65 @@ function personalConsolidationFloor(problemRecords) {
  * down easily.
  */
 async function updateNodePatternsForAttempt(completedProblemId, completedNodeSet, attempt, context = {}) {
-  const recentProblems = await getUserRecentAttempts(5);
-  if (recentProblems.length === 0) return;
+  const previous = await getPreviousAttempt({ ...attempt, leetcode_id: completedProblemId });
+  if (!previous) return;
 
-  const metadata = getProblemMetadata({ id: completedProblemId });
-  const recommendedTime = getRecommendedTimeForDifficulty(metadata?.difficulty || "Medium");
-  const timeSpent = attempt.time_spent || 0;
   const struggling = isStrugglingWithProblem(
     context.problemRecord ?? null,
     context.consolidationFloor ?? null
   );
-  const penalty = struggling ? -0.4 : -0.1;
+  const delta = strengthDelta(attempt, completedProblemId, struggling);
 
-  let strengthDelta;
-  if (attempt.success && timeSpent <= recommendedTime) strengthDelta = 0.3;
-  else if (attempt.success && timeSpent <= recommendedTime * 1.3) strengthDelta = 0.1;
-  else if (!attempt.success || timeSpent > recommendedTime * 1.5) strengthDelta = penalty;
-  else strengthDelta = 0.05;
-
-  const recentAttemptCount = Math.min(recentProblems.length, 5);
-  const confidence = calculateSuccessRate(recentProblems.length, Math.max(recentAttemptCount, 3));
-  strengthDelta *= Math.max(0.3, Math.min(1.0, confidence));
-
-  const pairs = collectDistinctPairs(completedNodeSet, recentProblems, completedProblemId);
+  const pairs = collectDistinctPairs(completedNodeSet, [previous], completedProblemId);
   for (const [first, second] of pairs) {
     const currentStrength = await getNodeRelationshipStrength(first, second);
-    const baseStrength = currentStrength ?? 2.0;
-    const neutralDecay = (2.0 - baseStrength) * 0.05;
-    const newStrength = Math.max(0.5, Math.min(5.0, baseStrength + neutralDecay + strengthDelta));
-    await updateNodeRelationshipStrength(first, second, newStrength);
+    await updateNodeRelationshipStrength(first, second, applyStrengthDelta(currentStrength, delta));
   }
 }
 
 /**
  * Per-attempt entry point, replaces updateProblemRelationships -- called from
- * attemptsService.js on every real attempt. Resolves each attempt's problem
- * to its real chain nodes (bundled lookup, no DB read needed) and reweights
- * against recent successes.
- * @param {Object} session - the session the attempt(s) belong to
+ * attemptsService.js once per real attempt. Resolves the attempt's problem to
+ * its real chain nodes (bundled lookup, no DB read needed) and reweights
+ * against the attempt it followed.
+ *
+ * Takes the ONE attempt just recorded, not the session. It used to take the
+ * session and loop its whole attempts array, but attemptsService calls this
+ * after every attempt and that array only grows, so each earlier attempt was
+ * re-applied on every later call -- the 3rd attempt of a session re-scored the
+ * 1st and 2nd as well.
+ * @param {{leetcode_id:number, success:boolean, time_spent:number, attempt_date:Date|string}} attempt - the stored attempt record
  */
-export async function updateNodeRelationships(session) {
-  // Read once for the whole session, not per attempt. The `problems` store
-  // only holds problems this learner has actually attempted, so it's bounded
-  // by their history rather than the ~3,000-problem catalogue. Both values
-  // reflect the current attempt already: attemptsService writes the problem
-  // record (line 381) well before calling this (line 429).
-  const problemRecords = await getAllAttemptedProblems();
-  const consolidationFloor = personalConsolidationFloor(problemRecords);
-  const recordByLeetcodeId = new Map(problemRecords.map((p) => [Number(p.leetcode_id), p]));
+export async function updateNodeRelationships(attempt) {
+  // Must be leetcode_id, not problem_id: the latter is the database UUID
+  // (attemptsService.js writes it as "Database UUID"), and the bundled
+  // classification data is keyed in leetcode-id space, so a UUID resolves to
+  // no chain at all and the attempt gets silently skipped.
+  const problemId = attempt?.leetcode_id ?? attempt?.leetcodeId;
+  if (!problemId) {
+    console.warn("Skipping attempt with missing leetcode_id:", attempt);
+    return;
+  }
 
-  for (const attempt of session.attempts || []) {
-    // Must be leetcode_id, not problem_id: the latter is the database UUID
-    // (attemptsService.js writes it as "Database UUID"), and the bundled
-    // classification data is keyed in leetcode-id space, so a UUID resolves
-    // to no chain at all and every attempt gets silently skipped.
-    // attemptsService puts leetcode_id on each session attempt record for
-    // exactly this kind of lookup.
-    const problemId = attempt.leetcode_id ?? attempt.leetcodeId;
-    if (!problemId) {
-      console.warn("Skipping attempt with missing leetcode_id:", attempt);
-      continue;
-    }
+  const chainSet = getChainNodeSet({ id: problemId });
+  if (chainSet.size === 0) {
+    console.warn(`No chain nodes for problem ${problemId} -- skipping relationship update`);
+    return;
+  }
 
-    const chainSet = getChainNodeSet({ id: problemId });
-    if (chainSet.size === 0) {
-      console.warn(`No chain nodes for problem ${problemId} -- skipping relationship update`);
-      continue;
-    }
-
-    try {
-      await updateNodePatternsForAttempt(problemId, chainSet, attempt, {
-        problemRecord: recordByLeetcodeId.get(Number(problemId)) ?? null,
-        consolidationFloor,
-      });
-    } catch (error) {
-      console.error(`Error updating node relationships for problem ${problemId}:`, error);
-    }
+  try {
+    // The `problems` store only holds problems this learner has actually
+    // attempted, so it's bounded by their history rather than the
+    // ~3,000-problem catalogue. attemptsService writes the problem record
+    // before calling this, so it already reflects the current attempt.
+    const problemRecords = await getAllAttemptedProblems();
+    const recordByLeetcodeId = new Map(problemRecords.map((p) => [Number(p.leetcode_id), p]));
+    await updateNodePatternsForAttempt(problemId, chainSet, attempt, {
+      problemRecord: recordByLeetcodeId.get(Number(problemId)) ?? null,
+      consolidationFloor: personalConsolidationFloor(problemRecords),
+    });
+  } catch (error) {
+    console.error(`Error updating node relationships for problem ${problemId}:`, error);
   }
 }
 
@@ -408,12 +460,14 @@ async function weakenNodeRelationships(problemId, penalty) {
     const skippedNodeSet = getChainNodeSet({ id: Number(problemId) });
     if (skippedNodeSet.size === 0) return { updated: 0 };
 
-    const recentSuccesses = await getUserRecentAttempts(5);
-    if (recentSuccesses.length === 0) return { updated: 0 };
+    // A skip is a refused transition: from the last thing the learner did to
+    // this suggestion. Same comparison as an attempt, with "now" as the date.
+    const previous = await getPreviousAttempt({ leetcode_id: Number(problemId), attempt_date: new Date() });
+    if (!previous) return { updated: 0 };
 
     // Same per-distinct-edge rule as the strengthen path -- a skip penalty
     // compounded exactly the same way before.
-    const pairs = collectDistinctPairs(skippedNodeSet, recentSuccesses, Number(problemId));
+    const pairs = collectDistinctPairs(skippedNodeSet, [previous], Number(problemId));
     for (const [first, second] of pairs) {
       const currentStrength = await getNodeRelationshipStrength(first, second);
       const newStrength = Math.max(0.5, (currentStrength ?? 2.0) + penalty);
