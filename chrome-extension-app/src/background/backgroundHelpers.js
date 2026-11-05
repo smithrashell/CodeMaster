@@ -215,6 +215,29 @@ export const runFsrsMigration = async () => {
   return { skipped: false };
 };
 
+// Runs on extension install/update. Users updating from the pre-FSRS build carry
+// the old scheduler's unitless stability, so replay their history once. A fresh
+// install has nothing to replay and is marked done so a later update can't
+// re-run it. Never throws: a failed migration must not break startup, and the
+// flag stays unset so the next update retries.
+export const migrateFsrsOnInstallOrUpdate = async (reason) => {
+  try {
+    if (reason === 'install') {
+      await StorageService.set(FSRS_MIGRATION_KEY, {
+        completed: true,
+        timestamp: new Date().toISOString(),
+        fresh_install: true
+      });
+      return { skipped: true };
+    }
+    if (reason === 'update') return await runFsrsMigration();
+    return { skipped: true };
+  } catch (error) {
+    console.error("❌ FSRS migration failed (will retry on next update):", error);
+    return { skipped: true, error: error.message };
+  }
+};
+
 // Console access from the service worker: previewFsrsMigration() and
 // traceFsrsProblem(leetcodeId) are read-only.
 export const registerFsrsMigrationTools = () => {

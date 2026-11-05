@@ -64,6 +64,7 @@ import {
   createBackgroundScriptHealth,
   setupDevTestFunctions,
   runFsrsMigration,
+  migrateFsrsOnInstallOrUpdate,
   registerFsrsMigrationTools,
   registerNodeRelationshipTools,
 } from '../backgroundHelpers.js';
@@ -468,6 +469,49 @@ describe('FSRS migration', () => {
 
     await expect(runFsrsMigration()).rejects.toThrow('boom');
     expect(StorageService.set).not.toHaveBeenCalled();
+  });
+
+  describe('migrateFsrsOnInstallOrUpdate', () => {
+    beforeEach(() => {
+      StorageService.get.mockReset();
+      StorageService.set.mockReset().mockResolvedValue();
+      backupIndexedDB.mockReset().mockResolvedValue();
+      updateProblemsWithAttemptStats.mockReset().mockResolvedValue();
+    });
+
+    it('replays history on update', async () => {
+      StorageService.get.mockResolvedValue(undefined);
+
+      const result = await migrateFsrsOnInstallOrUpdate('update');
+
+      expect(result).toEqual({ skipped: false });
+      expect(updateProblemsWithAttemptStats).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks a fresh install done without replaying', async () => {
+      const result = await migrateFsrsOnInstallOrUpdate('install');
+
+      expect(result).toEqual({ skipped: true });
+      expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+      expect(StorageService.set).toHaveBeenCalledWith('fsrs_migration_v1', expect.objectContaining({ completed: true }));
+    });
+
+    it('ignores other reasons such as chrome_update', async () => {
+      await migrateFsrsOnInstallOrUpdate('chrome_update');
+
+      expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+      expect(StorageService.set).not.toHaveBeenCalled();
+    });
+
+    it('swallows a failed replay and leaves the flag unset so the next update retries', async () => {
+      StorageService.get.mockResolvedValue(undefined);
+      updateProblemsWithAttemptStats.mockRejectedValue(new Error('boom'));
+
+      const result = await migrateFsrsOnInstallOrUpdate('update');
+
+      expect(result).toEqual({ skipped: true, error: 'boom' });
+      expect(StorageService.set).not.toHaveBeenCalled();
+    });
   });
 
   it('exposes the preview and run functions on globalThis for console use', () => {

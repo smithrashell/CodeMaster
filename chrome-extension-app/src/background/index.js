@@ -24,6 +24,7 @@ import {
   setupDevTestFunctions,
   registerFsrsMigrationTools,
   registerNodeRelationshipTools,
+  migrateFsrsOnInstallOrUpdate,
 } from "./backgroundHelpers.js";
 
 // Hot reload
@@ -195,7 +196,11 @@ chrome.action.onClicked.addListener(async (_tab) => {
       console.warn("⚠️ Could not clear badge:", clearError);
     }
 
-    const existingTabs = await chrome.tabs.query({ url: chrome.runtime.getURL("app.html") });
+    // Without the "tabs" permission the url filter can be ignored, so re-check each
+    // result and fall back to opening a new tab rather than focusing an unrelated one.
+    const appUrl = chrome.runtime.getURL("app.html");
+    const candidateTabs = await chrome.tabs.query({ url: appUrl });
+    const existingTabs = candidateTabs.filter((tab) => tab.url && tab.url.startsWith(appUrl));
 
     if (existingTabs.length > 0) {
       const existingTab = existingTabs[0];
@@ -260,4 +265,5 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.tabs.create({ url: chrome.runtime.getURL("app.html") });
   }
 
+  migrateFsrsOnInstallOrUpdate(details.reason);
 });
