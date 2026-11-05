@@ -1,7 +1,7 @@
 {
   "name": "CodeMaster - Algorithm Learning Assistant",
   "version": "1.1.0",
-  "description": "Master algorithms with personalized spaced repetition and pattern ladders. Track your LeetCode progress with smart analytics.",
+  "description": "Master data structures and algorithms with FSRS spaced repetition and adaptive sessions. Track your LeetCode progress with smart analytics.",
   "manifest_version": 3,
   "homepage_url": "https://github.com/smithrashell/CodeMaster",
   "icons": {
@@ -15,7 +15,6 @@
     "https://leetcode.com/*"
   ],
   "permissions": [
-    "tabs",
     "activeTab",
     "storage",
     "notifications"
