@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import "../../css/theme.css";
 import { useNavigate, useLocation, Link, Outlet } from "react-router-dom";
+import { IconRefresh, IconPlus } from "@tabler/icons-react";
 import ContentThemeToggle from "../../components/ui/ContentThemeToggle.jsx";
 import { useNav } from "../../../shared/provider/navprovider.jsx";
 import Header from "../../components/navigation/header.jsx";
@@ -192,7 +193,7 @@ const ProblemLink = ({ currentProblem, problemData, problemFound, loading, probl
     if (problemData && problemFound) {
       return (
         <>
-          <span className="cm-nav-icon cm-retry-icon"></span>New Attempt
+          <IconRefresh size={16} stroke={1.75} className="cm-nav-icon" aria-hidden="true" />New Attempt
         </>
       );
     }
@@ -200,7 +201,7 @@ const ProblemLink = ({ currentProblem, problemData, problemFound, loading, probl
     if (problemData && !problemFound) {
       return (
         <>
-          <span className="cm-nav-icon cm-plus-icon"></span>New Problem
+          <IconPlus size={16} stroke={1.75} className="cm-nav-icon" aria-hidden="true" />New Problem
         </>
       );
     }

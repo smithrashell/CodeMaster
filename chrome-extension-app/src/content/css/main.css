@@ -844,71 +844,9 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
   width: 16px !important;
   height: 16px !important;
   margin-right: 8px !important;
-  position: relative !important;
-  top: 2px !important;
+  vertical-align: middle !important;
   flex-shrink: 0 !important;
-}
-
-.cm-extension .cm-plus-icon::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 10px !important;
-  height: 2px !important;
-  background-color: var(--cm-highlight) !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-plus-icon::after {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 2px !important;
-  height: 10px !important;
-  background-color: var(--cm-highlight) !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-retry-icon::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 12px !important;
-  height: 12px !important;
-  border: 2px solid var(--cm-highlight) !important;
-  border-top: 2px solid transparent;
-  border-radius: 50% !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-retry-icon::after {
-  content: "" !important;
-  position: absolute !important;
-  right: -1px !important;
-  top: 2px !important;
-  width: 0 !important;
-  height: 0 !important;
-  border-left: 4px solid var(--cm-highlight);
-  border-top: 2px solid transparent;
-  border-bottom: 2px solid transparent !important;
-}
-
-/* Dark theme adjustments for icons */
-body[data-theme="dark"] .cm-extension .cm-plus-icon::before,
-body[data-theme="dark"] .cm-extension .cm-plus-icon::after {
-  background-color: var(--cm-highlight) !important;
-}
-
-body[data-theme="dark"] .cm-extension .cm-retry-icon::before {
-  border-color: var(--cm-highlight) !important;
-  border-top: 2px solid transparent;
-}
-
-body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
-  border-left-color: var(--cm-highlight);
+  color: var(--cm-highlight) !important;
 }
 
 /* Problem Details Page Styling */
