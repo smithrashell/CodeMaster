@@ -32,7 +32,7 @@ export function InterviewModeControls({ settings, updateSettings, interviewReadi
   }
 
   return (
-    <div className="cm-form-group">
+    <div id="tour-settings-interview" className="cm-form-group">
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px', fontSize: '14px', fontWeight: '500' }}>
         <IconTrophy size={14} />
         Interview Mode
@@ -300,7 +300,7 @@ export const RemindersSection = ({ settings, setSettings }) => {
   };
 
   return (
-    <div className="cm-form-group">
+    <div id="tour-settings-reminders" className="cm-form-group">
       <div style={{ fontSize: '14px', fontWeight: '500', marginBottom: '8px', color: 'var(--cm-text)' }}>Reminders</div>
       <LearningProgressDisplay learningStatus={learningStatus} />
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '5px' }}>

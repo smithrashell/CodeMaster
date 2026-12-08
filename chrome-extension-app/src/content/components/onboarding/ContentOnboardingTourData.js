@@ -72,7 +72,7 @@ export const TOUR_STEPS = [
     id: "statistics-feature",
     title: "Statistics & Box Levels",
     content:
-      "View your learning progress through Leitner box levels, which show how well you've mastered different problems and your total problem count.",
+      "View your learning progress through box levels, which show how well you've mastered different problems and your total problem count.",
     target: "a[href='/Probstat']",
     position: "auto",
     highlightType: "outline",
@@ -85,7 +85,7 @@ export const TOUR_STEPS = [
     id: "settings-feature",
     title: "Settings & Preferences",
     content:
-      "Customize your CodeMaster experience, adjust difficulty preferences, and configure your learning goals.",
+      "Tune adaptive sessions, time limits, interview mode and practice reminders. Goals and focus areas live in the dashboard.",
     target: "a[href='/Settings']",
     position: "auto",
     highlightType: "outline",

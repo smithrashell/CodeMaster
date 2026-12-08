@@ -64,7 +64,7 @@ const Settings = () => {
           maxNewProblems={maxNewProblems}
         />
 
-        <div className="cm-form-group">
+        <div id="tour-settings-time-limits" className="cm-form-group">
           <div style={{ fontSize: '14px', fontWeight: '500', marginBottom: '8px' }}>Time Limits</div>
           <SegmentedControl
             value={workingSettings.limit}

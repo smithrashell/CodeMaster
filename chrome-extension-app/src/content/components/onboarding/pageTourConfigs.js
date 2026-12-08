@@ -24,7 +24,7 @@ export const PAGE_TOURS = {
       {
         id: "problem-cards",
         title: "Problem Cards & Icons",
-        content: "Each problem card shows key information: difficulty level, your attempt history, and success indicators. Look for the icons that guide your selection.",
+        content: "Each card shows the problem title, a difficulty badge, a NEW tag if you haven't attempted it, and an info icon explaining why it was picked.",
         target: ".cm-simple-problem-item-container, .cm-simple-problem-item",
         position: "auto",
         highlightType: "outline",
@@ -42,7 +42,7 @@ export const PAGE_TOURS = {
       {
         id: "info-icon",
         title: "Problem Info Icon",
-        content: "This info icon (🔍) shows detailed problem analysis when you hover over it. Let's see it in action!",
+        content: "Hover the blue 'i' icon to see why this problem was selected for you, plus similar problems. Let's see it in action!",
         target: ".cm-simple-problem-item-container:first-child .cm-problem-info-icon",
         position: "auto",
         highlightType: "spotlight",
@@ -55,7 +55,10 @@ export const PAGE_TOURS = {
         id: "new-badge",
         title: "NEW Problem Badge",
         content: "The 'NEW' badge indicates problems you haven't attempted yet - perfect for expanding your experience!",
-        target: ".cm-simple-problem-item-container:first-child .cm-new-tag",
+        // Any NEW badge in the list, not just the first problem's: the first
+        // problem often has attempt history and so no badge. If none exist the
+        // step is skipped automatically (see useSkipMissingTarget).
+        target: ".cm-simple-problem-item-container .cm-new-tag",
         position: "auto",
         highlightType: "spotlight",
         type: "feature",
@@ -72,7 +75,7 @@ export const PAGE_TOURS = {
       {
         id: "select-problem",
         title: "Choose Your Challenge",
-        content: "Now you understand all the indicators! Click on any problem to see detailed analysis, strategy suggestions, and start your solving journey.",
+        content: "Now you know the indicators! Click any problem to open it on LeetCode, where CodeMaster shows its strategy primers and lets you start an attempt.",
         target: ".cm-simple-problem-item-container, .cm-simple-problem-link",
         position: "auto", 
         highlightType: "outline",
@@ -98,7 +101,7 @@ export const PAGE_TOURS = {
       {
         id: "problem-metadata",
         title: "Problem Information",
-        content: "See the problem's difficulty, acceptance rate, and your attempt history. This helps you understand what you're working with.",
+        content: "See the problem's difficulty, your successful and total attempts, and when you last attempted and solved it.",
         target: ".problem-info, .difficulty, .acceptance, [class*='meta'], [class*='stat']",
         position: "auto",
         highlightType: "outline",
@@ -132,9 +135,20 @@ export const PAGE_TOURS = {
         type: "strategy"
       },
       {
+        id: "solution-approaches",
+        title: "Solution Approaches",
+        content: "This is the problem's verified solution chain: the optimal approach plus any alternatives, with their time and space trade-offs. Before you solve it, opening one counts as a hint (recorded, not scored); afterward it's free.",
+        // Absent in full-interview mode and for problems without a classified
+        // chain; the step is then skipped automatically (useSkipMissingTarget).
+        target: "#tour-solution-approaches-section",
+        position: "auto",
+        highlightType: "outline",
+        type: "strategy",
+      },
+      {
         id: "timer-launch",
         title: "Ready to Solve?",
-        content: "When you've reviewed the strategies, click here to start the timer. You'll enter solving mode with access to progressive hints and timing controls.",
+        content: "When you've reviewed the strategies, click New Attempt to open the timer page, then press Start. You'll get progressive hints and timing controls.",
         target: "[class*='timer'], [class*='start'], button[class*='primary'], .start-button",
         position: "auto",
         highlightType: "spotlight",
@@ -169,7 +183,7 @@ export const PAGE_TOURS = {
       {
         id: "hint-system-complete",
         title: "Smart Hint System",
-        content: "Here's CodeMaster's secret weapon! This hint system provides progressive, contextual help tailored to each problem. Hints start with gentle nudges and become more specific as needed. You'll see different approaches, patterns, and step-by-step guidance based on the problem's tags - from subtle direction to detailed solutions.",
+        content: "Stuck? Hints are a ladder revealed one rung at a time: Structure, then Technique, then Target complexity, then Approach. Reveal only what you need. Interview modes limit hints (2 in interview-like, none in full interview).",
         target: "#smart-popover-hints",
         position: "auto",
         highlightType: "spotlight",
@@ -200,7 +214,7 @@ export const PAGE_TOURS = {
       {
         id: "analytics-overview",
         title: "Your Learning Analytics",
-        content: "Here's your learning progress! You can see your Leitner box levels showing how well you've mastered different problems, and your total problem count tracking how many challenges you've completed.",
+        content: "Here's your learning progress! Box levels show how well each problem is remembered: boxes 1-5 are still being learned, and boxes 6-8 are mastered and only reviewed every few months. Next to your total problem count you'll also see predicted recall - the average chance you'd remember a problem if tested today - and how many have slipped below 70%.",
         target: null,
         position: "center",
         highlightType: null,
@@ -229,7 +243,7 @@ export const PAGE_TOURS = {
         id: "adaptive-sessions",
         title: "Adaptive Sessions Toggle",
         content: "This toggle controls whether CodeMaster automatically adjusts your sessions. When ON (blue), sessions adapt based on performance. When OFF, you get manual control over session settings.",
-        target: "div[style*='flex-direction: column'][style*='gap: 6px']",
+        target: "#tour-settings-adaptive",
         position: "right",
         highlightType: "spotlight",
         type: "feature",
@@ -237,8 +251,8 @@ export const PAGE_TOURS = {
       {
         id: "time-limits-control",
         title: "Time Limits",
-        content: "Choose your timing preference: Auto (intelligent timing), Off (no time pressure), or Fixed (specific time limits). This affects how much time pressure you feel during problems.",
-        target: ".cm-form-group:nth-child(2)",
+        content: "Choose your timing preference: Auto (intelligent timing), Off (no time pressure), or Fixed (specific time limits). This is locked while an interview mode is on, since the mode sets the timer.",
+        target: "#tour-settings-time-limits",
         position: "right",
         highlightType: "outline",
         type: "feature",
@@ -246,17 +260,17 @@ export const PAGE_TOURS = {
       {
         id: "interview-mode",
         title: "Interview Mode",
-        content: "🎯 Practice under interview conditions! Disabled = normal learning, Practice = limited hints, Interview = realistic interview pressure with strict timing.",
-        target: ".cm-form-group:nth-child(3)",
+        content: "🎯 Practice under interview conditions! Disabled = normal learning, Practice = limited hints, Interview = strict timing and no hints. Full interviews unlock once your accuracy and readiness thresholds are met.",
+        target: "#tour-settings-interview",
         position: "right",
         highlightType: "spotlight",
         type: "feature",
       },
       {
         id: "reminders-toggle",
-        title: "Daily Reminders",
-        content: "Enable daily practice reminders to stay consistent. You can set your preferred reminder time to maintain a regular coding practice schedule.",
-        target: ".cm-form-group:nth-child(4)",
+        title: "Practice Reminders",
+        content: "Reminders unlock once CodeMaster has learned your practice habits, so this switch may be greyed out at first. After that, turn it on and choose which kinds you want: streak alerts, cadence reminders, weekly goal check-ins, or a gentle nudge when you've been away.",
+        target: "#tour-settings-reminders",
         position: "right",
         highlightType: "outline",
         type: "feature",

@@ -205,7 +205,7 @@ function SolutionApproaches({
   const selectedRowIndex = selectedIndex === null ? -1 : getRowIndex(selectedIndex);
 
   return (
-    <div className={`problem-sidebar-section tag-strategy-container ${className}`}>
+    <div id="tour-solution-approaches-section" className={`problem-sidebar-section tag-strategy-container ${className}`}>
       <div className="problem-sidebar-section-header">
         <span className="problem-sidebar-section-title">
           Solution approaches ({approaches.length})
