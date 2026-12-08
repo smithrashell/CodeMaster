@@ -1073,6 +1073,12 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
     margin-top: 6px !important;
     border-top: 1px solid var(--cm-border);
     border-top-color: transparent;
+    /* Mask the strip below the bar. A bottom margin can't do this (it just
+       adds more scrollable space the content still shows through, and the
+       inline marginTop in ProblemDetail.jsx fights the margin rules anyway).
+       A shadow is painted-only, so it covers content scrolling under the gap
+       without extending the scroll height; the scroller clips any excess. */
+    box-shadow: 0 32px 0 0 var(--cm-bg);
   }
 
   /* .cm-extension .cm-sidenav.problink (3 classes) already outranks the
