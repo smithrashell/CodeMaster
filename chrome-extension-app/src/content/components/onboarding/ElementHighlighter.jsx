@@ -25,9 +25,9 @@ const getSpotlightStyles = (elementRect) => ({
     )`
   },
   border: {
-    position: "absolute",
-    top: elementRect.top - 4,
-    left: elementRect.left - 4,
+    position: "fixed",
+    top: elementRect.viewportTop - 4,
+    left: elementRect.viewportLeft - 4,
     width: elementRect.width + 8,
     height: elementRect.height + 8,
     border: "2px solid #339af0",
@@ -40,9 +40,9 @@ const getSpotlightStyles = (elementRect) => ({
 });
 
 const getOutlineStyle = (elementRect) => ({
-  position: "absolute",
-  top: elementRect.top - 3,
-  left: elementRect.left - 3,
+  position: "fixed",
+  top: elementRect.viewportTop - 3,
+  left: elementRect.viewportLeft - 3,
   width: elementRect.width + 6,
   height: elementRect.height + 6,
   border: "3px solid #339af0",
@@ -55,9 +55,9 @@ const getOutlineStyle = (elementRect) => ({
 
 const getPointerStyles = (elementRect) => ({
   outline: {
-    position: "absolute",
-    top: elementRect.top - 2,
-    left: elementRect.left - 2,
+    position: "fixed",
+    top: elementRect.viewportTop - 2,
+    left: elementRect.viewportLeft - 2,
     width: elementRect.width + 4,
     height: elementRect.height + 4,
     border: "2px solid #339af0",
@@ -67,9 +67,9 @@ const getPointerStyles = (elementRect) => ({
     backgroundColor: "rgba(51, 154, 240, 0.05)"
   },
   arrow: {
-    position: "absolute",
-    top: elementRect.top - 30,
-    left: elementRect.left + elementRect.width / 2 - 12,
+    position: "fixed",
+    top: elementRect.viewportTop - 30,
+    left: elementRect.viewportLeft + elementRect.width / 2 - 12,
     width: 0,
     height: 0,
     borderLeft: "12px solid transparent",
@@ -118,6 +118,51 @@ const CSS_ANIMATIONS = `
 `;
 
 /**
+ * Scrolls `element` into view and keeps `onMeasure(element)` current while its
+ * on-screen rect changes. Returns a cleanup function.
+ */
+const watchElement = (element, onMeasure) => {
+  // Coalesce measurements into one per frame
+  let frame = null;
+  const scheduleMeasure = () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      onMeasure(element);
+    });
+  };
+
+  // Measure again as fonts/styles settle and as the smooth scroll below
+  // finishes. A single early measurement goes stale once the scroll lands.
+  const settleTimers = [100, 400, 800].map((ms) => setTimeout(scheduleMeasure, ms));
+
+  // Scroll element into view if needed
+  element.scrollIntoView({
+    behavior: "smooth",
+    block: "center",
+    inline: "center",
+  });
+
+  // Scroll events do not bubble, and the problem sidebar scrolls inside its
+  // own container, so a plain window listener never hears it. Capture phase
+  // catches scrolling anywhere. Resizes of the target (an approach panel
+  // expanding, say) are picked up by the observer.
+  window.addEventListener("scroll", scheduleMeasure, true);
+  window.addEventListener("resize", scheduleMeasure);
+  const resizeObserver =
+    typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleMeasure) : null;
+  if (resizeObserver) resizeObserver.observe(element);
+
+  return () => {
+    settleTimers.forEach(clearTimeout);
+    if (frame !== null) cancelAnimationFrame(frame);
+    window.removeEventListener("scroll", scheduleMeasure, true);
+    window.removeEventListener("resize", scheduleMeasure);
+    if (resizeObserver) resizeObserver.disconnect();
+  };
+};
+
+/**
  * ElementHighlighter - Creates visual highlighting for target elements during onboarding
  * Supports spotlight effect, outline highlighting, and animated indicators
  */
@@ -140,28 +185,7 @@ export function ElementHighlighter({
     if (element) {
       setTargetElement(element);
 
-      // Delay measurement until fonts/styles fully settle
-      // Fixes cut-off on first render due to style application timing
-      setTimeout(() => {
-        updateElementRect(element);
-      }, 100);
-
-      // Scroll element into view if needed
-      element.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-        inline: "center",
-      });
-
-      // Update rect on scroll/resize
-      const updateRect = () => updateElementRect(element);
-      window.addEventListener("scroll", updateRect);
-      window.addEventListener("resize", updateRect);
-
-      return () => {
-        window.removeEventListener("scroll", updateRect);
-        window.removeEventListener("resize", updateRect);
-      };
+      return watchElement(element, updateElementRect);
     }
   }, [targetSelector, isActive]);
 
