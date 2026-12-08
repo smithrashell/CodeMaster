@@ -19,14 +19,10 @@ export function ProductivityKPIs({ totalSessions, avgAccuracy, peakHour, timeRan
   // Calculate actual study streak from session dates
   const studyStreak = calculateStudyStreak(appState?.allSessions || []);
 
-  // Calculate reflection rate using actual problem count instead of assuming 3 per session
-  const totalProblems = (appState?.allSessions || [])
-    .filter(s => s.status === 'completed')
-    .reduce((sum, s) => sum + (s.problems?.length || 0), 0);
-
-  const reflectionRate = totalProblems > 0
-    ? Math.round(((appState?.reflectionData?.reflectionsCount || 0) / totalProblems) * 100)
-    : 0;
+  // Use the service's rate (commented attempts / all attempts) so numerator and
+  // denominator count the same thing. Dividing attempts by session problems
+  // could exceed 100% when a problem has several commented attempts.
+  const reflectionRate = Math.round(appState?.reflectionData?.reflectionRate || 0);
 
   return (
     <SimpleGrid cols={{ base: 2, sm: 5 }} spacing="sm">
