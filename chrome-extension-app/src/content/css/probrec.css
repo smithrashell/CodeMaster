@@ -238,7 +238,10 @@ body[data-theme="dark"] .cm-extension .cm-new-tag {
   /* Remove scaling to prevent gap issues */
   transform: none !important;
   transition: transform 0.2s ease-out !important;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1) !important;
+  /* Downward-only: the card paints above its tab (z-index 10 vs 2), so a shadow
+     that reaches past the card's top edge lands on the tab's bottom edge and
+     shows as a smudge at the seam. The negative spread keeps it below the card. */
+  box-shadow: 0 6px 8px -6px rgba(0, 0, 0, 0.1) !important;
 }
 
 .cm-extension .tag-strategy-hint.expanded .tag-strategy-hint-content {
@@ -1349,7 +1352,11 @@ body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
 html body .cm-extension .cm-sidenav.problink .cm-sidenav__content {
   /* CRITICAL: Force maximum height and scrolling */
   overflow-y: auto !important;
-  overflow-x: hidden;
+  /* Must be !important: `.cm-extension .cm-sidenav__content { overflow: visible
+     !important }` in main.css would otherwise win for the x axis, and visible-x
+     next to auto-y computes to auto, which adds a horizontal scrollbar to
+     Settings and the problem pages. */
+  overflow-x: hidden !important;
   max-height: calc(100vh - 60px) !important;
   height: calc(100vh - 60px) !important;
   scroll-behavior: smooth;
