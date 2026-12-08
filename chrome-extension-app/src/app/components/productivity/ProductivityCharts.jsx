@@ -1,9 +1,18 @@
-import React from "react";
-import { Grid, Card, Group, Title, Badge, Text, Stack } from "@mantine/core";
+import React, { useState } from "react";
+import { Grid, Card, Group, Title, Badge, Text, Stack, SegmentedControl } from "@mantine/core";
 import TimeGranularChartCard from "../charts/TimeGranularChartCard";
 import { HeatmapChart } from "./HeatmapChart";
+import { CalendarHeatmap } from "./CalendarHeatmap";
 
-export function ProductivityCharts({ difficultyProgressionData, heatmapData, timeRange }) {
+const VIEW_TYPICAL_WEEK = "Typical week";
+const VIEW_BY_WEEK = "By week";
+
+export function ProductivityCharts({ difficultyProgressionData, heatmapData, activityData, timeRange }) {
+  const [patternView, setPatternView] = useState(VIEW_TYPICAL_WEEK);
+  const weeks = activityData?.weeks || 1;
+  const weeksLabel = weeks >= 10 ? Math.round(weeks) : weeks.toFixed(1);
+  const isTypicalWeek = patternView === VIEW_TYPICAL_WEEK;
+
   return (
     <Grid gutter="lg">
       <Grid.Col span={{ base: 12, lg: 6 }}>
@@ -49,16 +58,30 @@ export function ProductivityCharts({ difficultyProgressionData, heatmapData, tim
         <Card p="md" radius="md" style={{ backgroundColor: 'var(--cm-card-bg)', border: '1px solid var(--cm-border)' }}>
           <Group justify="space-between" align="center" mb="sm">
             <Title order={4}>Weekly Pattern</Title>
-            <Badge variant="light" color="gray" size="sm">{timeRange}</Badge>
+            <Group gap="xs">
+              <SegmentedControl
+                size="xs"
+                value={patternView}
+                onChange={setPatternView}
+                data={[VIEW_TYPICAL_WEEK, VIEW_BY_WEEK]}
+              />
+              <Badge variant="light" color="gray" size="sm">{timeRange}</Badge>
+            </Group>
           </Group>
           <Text size="xs" mb="sm">
-            Heatmap: Hour (0-23) by Day of week, Color intensity = attempt count
+            {isTypicalWeek
+              ? `Average attempts per week by day and hour, over ${weeksLabel} week${weeks < 1.5 ? '' : 's'} (${activityData?.total || 0} attempts)`
+              : `Attempts per day, one column per week (${activityData?.total || 0} attempts over ${weeksLabel} week${weeks < 1.5 ? '' : 's'})`}
           </Text>
           <div style={{ height: 300, overflowY: 'auto' }}>
-            <HeatmapChart data={heatmapData} />
+            {isTypicalWeek
+              ? <HeatmapChart data={heatmapData} weeks={weeks} />
+              : <CalendarHeatmap activityData={activityData} />}
           </div>
           <Text size="xs" mt="sm">
-            💡 Darker cells indicate more study activity - use this to identify your productive time slots
+            {isTypicalWeek
+              ? '💡 Darker cells are the slots you study in most often - use this to find your productive time'
+              : '💡 Look for streaks and gaps - darker days are your busiest'}
           </Text>
         </Card>
       </Grid.Col>

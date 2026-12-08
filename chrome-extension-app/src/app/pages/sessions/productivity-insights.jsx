@@ -14,7 +14,7 @@ export function ProductivityInsights() {
   const [timeRange, setTimeRange] = useState("Last 7 days");
 
   // Use custom hooks for data processing
-  const { productivityData, heatmapData, difficultyProgressionData, totalSessions, studyStreak, avgAccuracy, peakHour } = useProductivityData(appState, timeRange);
+  const { productivityData, heatmapData, activityData, difficultyProgressionData, totalSessions, studyStreak, avgAccuracy, peakHour } = useProductivityData(appState, timeRange);
   const insights = useProductivityInsights(appState, productivityData, totalSessions);
 
   if (loading) return <Container size="xl" p="md"><Text>Loading productivity insights...</Text></Container>;
@@ -75,6 +75,7 @@ export function ProductivityInsights() {
         <ProductivityCharts
           difficultyProgressionData={difficultyProgressionData}
           heatmapData={heatmapData}
+          activityData={activityData}
           timeRange={timeRange}
           peakHour={peakHour}
         />

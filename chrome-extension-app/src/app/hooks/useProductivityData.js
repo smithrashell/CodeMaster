@@ -1,5 +1,12 @@
 import { useState, useEffect } from "react";
 import { calculateStudyStreak } from "../utils/productivityUtils";
+import {
+  collectAttemptDates,
+  getRangeStart,
+  getRangeWeeks,
+  buildWeeklyHeatmap,
+  buildDailyActivity,
+} from "../utils/heatmapUtils";
 
 // Function to filter sessions based on time range
 const filterSessionsByTimeRange = (sessions, timeRange) => {
@@ -81,47 +88,6 @@ const calculateHourlyPerformance = (sessions) => {
   })).sort((a, b) => parseInt(a.time) - parseInt(b.time));
 };
 
-// Calculate weekly heatmap data using attempt timestamps (day of week x hour)
-const calculateWeeklyHeatmap = (sessions) => {
-  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const heatmapData = [];
-
-  // Initialize heatmap structure: 7 days x 24 hours
-  for (let day = 0; day < 7; day++) {
-    for (let hour = 0; hour < 24; hour++) {
-      heatmapData.push({
-        day: dayNames[day],
-        dayIndex: day,
-        hour: hour,
-        hourLabel: `${hour.toString().padStart(2, '0')}:00`,
-        count: 0
-      });
-    }
-  }
-
-  // Populate with problem attempt data (when problems were actually solved)
-  sessions.forEach(session => {
-    const problems = session.problems || [];
-
-    problems.forEach(problem => {
-      // Only count problems that have been attempted
-      if (problem.attempted && problem.attempt_date) {
-        const date = new Date(problem.attempt_date);
-        const dayOfWeek = date.getDay(); // 0 = Sunday, 6 = Saturday
-        const hour = date.getHours();
-
-        // Find matching cell and increment count
-        const cell = heatmapData.find(d => d.dayIndex === dayOfWeek && d.hour === hour);
-        if (cell) {
-          cell.count += 1;
-        }
-      }
-    });
-  });
-
-  return heatmapData;
-};
-
 // Calculate difficulty progression over time (sessions)
 const calculateDifficultyProgression = (sessions) => {
   // Sort sessions by date (oldest to newest)
@@ -164,6 +130,7 @@ const calculateDifficultyProgression = (sessions) => {
 export function useProductivityData(appState, timeRange) {
   const [productivityData, setProductivityData] = useState([]);
   const [heatmapData, setHeatmapData] = useState([]);
+  const [activityData, setActivityData] = useState(null);
   const [difficultyProgressionData, setDifficultyProgressionData] = useState([]);
 
   useEffect(() => {
@@ -177,9 +144,20 @@ export function useProductivityData(appState, timeRange) {
     const chartData = calculateHourlyPerformance(sessions);
     setProductivityData(chartData);
 
-    // Calculate weekly heatmap data
-    const heatmap = calculateWeeklyHeatmap(sessions);
-    setHeatmapData(heatmap);
+    // Weekly pattern (typical week) and per-day activity (calendar) share one
+    // set of attempt dates and one range definition
+    const now = new Date();
+    const attemptDates = collectAttemptDates(sessions);
+    const rangeStart = getRangeStart(timeRange, attemptDates, now);
+    const weeks = getRangeWeeks(rangeStart, now);
+    setHeatmapData(buildWeeklyHeatmap(attemptDates, weeks));
+    setActivityData({
+      daily: buildDailyActivity(attemptDates),
+      start: rangeStart,
+      end: now,
+      weeks,
+      total: attemptDates.length,
+    });
 
     // Calculate difficulty progression
     const difficultyProgression = calculateDifficultyProgression(sessions);
@@ -207,6 +185,7 @@ export function useProductivityData(appState, timeRange) {
   return {
     productivityData,
     heatmapData,
+    activityData,
     difficultyProgressionData,
     totalSessions,
     studyStreak,

@@ -1,7 +1,15 @@
 import React from "react";
 import { Text, Stack, Group, Box } from "@mantine/core";
+import { DAY_NAMES, heatColor } from "../../utils/heatmapUtils";
 
-export function HeatmapChart({ data }) {
+const HOURS = [...Array(24)].map((_, i) => i);
+const formatRate = (value) => (value >= 10 ? value.toFixed(0) : value.toFixed(1));
+
+/**
+ * "Typical week" grid: day of week x hour, colored by average attempts per
+ * week in the selected range (so 7-day and all-time views share one scale).
+ */
+export function HeatmapChart({ data, weeks = 1 }) {
   if (!data || data.length === 0) {
     return (
       <Stack gap="xs" align="center" style={{ height: '100%', justifyContent: 'center' }}>
@@ -11,40 +19,30 @@ export function HeatmapChart({ data }) {
     );
   }
 
-  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const hours = [...Array(24)].map((_, i) => i);
+  const maxRate = Math.max(...data.map(d => d.perWeek), 0);
+  const weeksLabel = weeks >= 10 ? Math.round(weeks) : weeks.toFixed(1);
 
-  // Get max count for color scaling
-  const maxCount = Math.max(...data.map(d => d.count), 1);
-
-  // Get cell color based on count
-  const getCellColor = (count) => {
-    if (count === 0) return 'var(--cm-bg-secondary)';
-    const intensity = count / maxCount;
-    // Use green color with varying opacity
-    return `rgba(130, 202, 157, ${0.2 + intensity * 0.8})`;
-  };
-
-  // Group data by day for easier rendering
   const dataByDay = {};
-  dayNames.forEach(day => {
+  DAY_NAMES.forEach(day => {
     dataByDay[day] = data.filter(d => d.day === day);
   });
+
+  const cellTitle = (day, hour, cell) => {
+    if (!cell || cell.count === 0) return `${day} ${hour}:00 - no attempts`;
+    return `${day} ${hour}:00 - ${formatRate(cell.perWeek)} attempts/week (${cell.count} total over ${weeksLabel} weeks)`;
+  };
 
   return (
     <Box style={{ width: '100%', height: '100%', overflowX: 'auto' }}>
       <Stack gap={4}>
-        {/* Heatmap grid */}
-        {dayNames.map(day => (
+        {DAY_NAMES.map(day => (
           <Group key={day} gap={2} wrap="nowrap">
-            {/* Day label */}
             <Text size="11px" style={{ width: '35px', textAlign: 'right', paddingRight: '5px' }}>
               {day}
             </Text>
 
-            {/* Hour cells */}
             <Group gap={2} wrap="nowrap">
-              {hours.map(hour => {
+              {HOURS.map(hour => {
                 const cell = dataByDay[day]?.find(d => d.hour === hour);
                 const count = cell?.count || 0;
 
@@ -54,13 +52,13 @@ export function HeatmapChart({ data }) {
                     style={{
                       width: '18px',
                       height: '18px',
-                      backgroundColor: getCellColor(count),
+                      backgroundColor: heatColor(cell?.perWeek || 0, maxRate),
                       borderRadius: '3px',
                       border: '1px solid var(--cm-border)',
                       cursor: count > 0 ? 'pointer' : 'default',
                       transition: 'transform 0.1s',
                     }}
-                    title={count > 0 ? `${day} ${hour}:00 - ${count} session${count > 1 ? 's' : ''}` : ''}
+                    title={cellTitle(day, hour, cell)}
                     onMouseEnter={(e) => {
                       if (count > 0) e.currentTarget.style.transform = 'scale(1.2)';
                     }}
@@ -74,24 +72,22 @@ export function HeatmapChart({ data }) {
           </Group>
         ))}
 
-        {/* Legend */}
+        {/* Legend with real numbers: 0 up to the busiest slot's weekly rate */}
         <Group gap="xs" justify="center" mt="sm">
-          <Text size="10px">Less</Text>
-          {[0, 0.25, 0.5, 0.75, 1].map((intensity, i) => (
+          <Text size="10px">0</Text>
+          {[0, 0.25, 0.5, 0.75, 1].map((step, i) => (
             <Box
               key={i}
               style={{
                 width: '14px',
                 height: '14px',
-                backgroundColor: intensity === 0
-                  ? 'var(--cm-bg-secondary)'
-                  : `rgba(130, 202, 157, ${0.2 + intensity * 0.8})`,
+                backgroundColor: heatColor(step * maxRate, maxRate),
                 borderRadius: '2px',
-                border: '1px solid var(--cm-border)'
+                border: '1px solid var(--cm-border)',
               }}
             />
           ))}
-          <Text size="10px">More</Text>
+          <Text size="10px">{maxRate > 0 ? `${formatRate(maxRate)} attempts/week` : 'no attempts yet'}</Text>
         </Group>
       </Stack>
     </Box>
