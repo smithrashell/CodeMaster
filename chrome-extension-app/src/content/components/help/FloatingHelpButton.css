@@ -70,7 +70,10 @@
 }
 
 /* Help Menu Items */
-.cm-help-menu-item {
+/* Prefixed with .cm-floating-help so it outranks the global
+   `.cm-extension button { color: var(--cm-btn-text) }` rule, which is yellow
+   in light mode and unreadable on the white menu. */
+.cm-floating-help .cm-help-menu-item {
   width: 100%;
   padding: 12px 16px;
   background: transparent;
@@ -85,11 +88,11 @@
   text-align: left;
 }
 
-.cm-help-menu-item:hover {
+.cm-floating-help .cm-help-menu-item:hover {
   background: var(--cm-link-hover-bg, #f3f4f6);
 }
 
-.cm-help-menu-item svg {
+.cm-floating-help .cm-help-menu-item svg {
   flex-shrink: 0;
   color: var(--cm-btn-bg, #0b7199);
 }
