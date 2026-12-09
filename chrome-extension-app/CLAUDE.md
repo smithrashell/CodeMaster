@@ -65,16 +65,15 @@ See `.githooks/README.md` for more details.
 
 ### Chrome Extension Structure
 
-This is a Chrome extension with multiple entry points:
-- **popup**: Extension popup interface (`src/popup/`)
-- **content**: Content script for LeetCode integration (`src/content/`)
-- **background**: Service worker (`public/background.js`)
-- **app**: Standalone dashboard application (`src/app/`)
+This is a Chrome extension with three webpack entry points (see `webpack.config.js`). There is no popup: clicking the toolbar button opens the dashboard.
+- **content**: Content script for LeetCode integration (`src/content/content.jsx`)
+- **background**: Service worker (`src/background/`). Webpack builds `background.development.js` in dev and `background.production.js` in production; the in-extension test harness (`core-business-tests.js`) is only imported by the development entry. Messages are routed by `messageRouter.js` to the files in `handlers/`.
+- **app**: Standalone dashboard application (`src/app/app.jsx`)
 
 ### Core Architecture Components
 
 **Database Layer** (`src/shared/db/`):
-- Uses IndexedDB, currently at version 56 — check `src/shared/db/index.js`'s `version` field before quoting a number here, it moves often
+- Uses IndexedDB, currently at version 56 — the number lives in `src/shared/db/core/dbVersion.js` (`DB_VERSION`, shared by the production helper, `openDatabase()` and the test DB). Check it before quoting a number here, it moves often
 - Key stores: `problems`, `sessions`, `attempts`, `tag_mastery` (now holds DS/technique **node** mastery records, not flat LeetCode tags), `standard_problems`, `cell_progress`, `node_relationships`, `hint_interactions`, `session_analytics`
 - `pattern_ladders` and `tag_taxonomy` (formerly `tag_relationships`) were both deleted (migrations v51 and v54) — see `docs/traversal-algorithm-spec.md` for what replaced them
 - Central database helper in `index.js` manages schema and connections
@@ -92,7 +91,7 @@ This is a Chrome extension with multiple entry points:
 - All dashboard data access goes through background script Chrome messaging
 
 **Key Business Logic**:
-- **Leitner System**: Spaced repetition using box levels and cooldown periods
+- **FSRS scheduling**: Each attempt updates a per-problem stability and difficulty through the `ts-fsrs` adapter (`src/shared/utils/fsrs/fsrsAdapter.js`); review dates follow from them, and box levels (1-8) are derived from stability
 - **DS×Technique Cell System**: Problem selection and progression tracked over a data-structure × technique grid, not flat tags — see `docs/traversal-algorithm-spec.md`. Replaced the old tag-based Pattern Ladders system (deleted).
 - **Adaptive Sessions**: Dynamic session length and content based on performance
 - **Node Mastery Engine**: Tracks per-node windowed success rate (ring buffer + hysteresis), not ladder completion
@@ -123,7 +122,6 @@ This is a Chrome extension with multiple entry points:
 
 **Content Script**: Overlays on LeetCode pages to capture problem data and provide timer functionality
 **Background Script**: Handles inter-tab communication and data persistence
-**Popup**: Quick access interface for basic extension controls
 
 ## Dashboard Architecture
 
@@ -224,12 +222,12 @@ const { data, loading, error, refresh } = usePageData('page-type');
 
 #### ✅ ALLOWED Direct Database Access:
 - **Services**: `src/shared/services/` and `src/app/services/` (business logic layer)
-- **Background Script**: `public/background.js` (Chrome messaging handlers)
+- **Background Script**: `src/background/` (Chrome messaging handlers)
 - **Test Files**: Direct access for test setup and assertions
 - **Migration/Utility Scripts**: Backup, restore, and maintenance operations
 
 #### ❌ PROHIBITED Direct Database Access:
-- **All UI Components**: Content scripts, dashboard pages, popup components
+- **All UI Components**: Content scripts and dashboard pages
 - **All React Components**: Must use Chrome messaging instead
 
 ### Required Architecture Flow
@@ -240,10 +238,19 @@ UI Components/Pages → useChromeMessage/ChromeAPIErrorHandler → Background Sc
 ```
 
 ### How to Add New Database Operations
-1. Create function in `src/app/services/dashboardService.js` and export it
-2. Import the function in `public/background.js`  
-3. Add message handler case: `case "newOperation": newFunction(request.options).then().catch().finally()`
-4. UI calls via: `ChromeAPIErrorHandler.sendMessageWithRetry({ type: 'newOperation' })`
+1. Create the function in `src/app/services/dashboard/` (for example `dashboardService.js`) and export it
+2. Import it in `src/background/handlers/dashboardHandlers.js` and add an entry to `dashboardHandlers`, keyed by the message type. `getStatsData` is the pattern to copy:
+   ```javascript
+   getStatsData: (request, _dependencies, sendResponse, finishRequest) => {
+     getStatsData(request.options || {})
+       .then((result) => sendResponse({ result }))
+       .catch((error) => sendResponse({ error: error.message }))
+       .finally(finishRequest);
+     return true;
+   },
+   ```
+3. `src/background/messageRouter.js` already spreads every handler map into one registry, so there is nothing else to register. A handler for a different domain goes in the matching file (`problemHandlers.js`, `sessionHandlers.js`, and so on)
+4. UI calls via: `ChromeAPIErrorHandler.sendMessageWithRetry({ type: 'getStatsData', options })`
 
 ### Examples of Correct Usage
 ```javascript
