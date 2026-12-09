@@ -61,7 +61,7 @@ Extend `sessionAnalytics` to record:
 
 - **New problem count cap** (`sessionAdaptiveHelpers.js:116-122`): base the `< 0.6` threshold on `new_accuracy` alone, not blended accuracy
 - **Difficulty cap ceiling**: continue using blended accuracy (both new and review performance reflect readiness for harder problems)
-- **Escape hatch promotion** (`sessionsEscapeHatch.js`): consider blocking promotion if `new_accuracy` is below threshold even if blended passes, to prevent promotion driven purely by easy review recalls
+- **Escape hatch promotion** (`sessionEscapeHatchHelpers.js`): consider blocking promotion if `new_accuracy` is below threshold even if blended passes, to prevent promotion driven purely by easy review recalls
 
 ### Phase 4: Surface in UI (optional, future)
 

@@ -1,9 +1,10 @@
 /**
- * Real tests for sessionsEscapeHatch.js
+ * Real tests for sessionEscapeHatchHelpers.js
  *
- * Tests the three exported functions:
+ * Tests the four exported functions:
  *   - applyEscapeHatchLogic (pure state mutation, no DB)
  *   - checkForDemotion (calls getRecentSessionAnalytics, mocked)
+ *   - checkNewProblemDifficultyAdjustment (calls getRecentSessionAnalytics, mocked)
  *   - analyzePerformanceTrend (pure function)
  */
 
@@ -31,8 +32,9 @@ import { getRecentSessionAnalytics } from '../sessionAnalytics.js';
 import {
   applyEscapeHatchLogic,
   checkForDemotion,
+  checkNewProblemDifficultyAdjustment,
   analyzePerformanceTrend,
-} from '../sessionsEscapeHatch.js';
+} from '../sessionEscapeHatchHelpers.js';
 
 // -- Helpers -----------------------------------------------------------------
 
@@ -399,102 +401,124 @@ describe('checkForDemotion', () => {
   });
 });
 
+// -- checkNewProblemDifficultyAdjustment -------------------------------------
+
+describe('checkNewProblemDifficultyAdjustment', () => {
+  // getRecentSessionAnalytics returns the newest session first.
+  const sessions = (...accuracies) => accuracies.map((a) => ({ new_problem_accuracy: a }));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('seeds new_problem_difficulty_cap from current_difficulty_cap', async () => {
+    getRecentSessionAnalytics.mockResolvedValue([]);
+    const state = await checkNewProblemDifficultyAdjustment({ current_difficulty_cap: 'Medium' });
+    expect(state.new_problem_difficulty_cap).toBe('Medium');
+  });
+
+  it('skips when fewer than 2 sessions have new-problem accuracy', async () => {
+    getRecentSessionAnalytics.mockResolvedValue([{ new_problem_accuracy: 0.2 }, { new_problem_accuracy: null }]);
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Hard',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Hard');
+  });
+
+  it('demotes one level after 2 sessions under 60% new-problem accuracy', async () => {
+    getRecentSessionAnalytics.mockResolvedValue(sessions(0.5, 0.4));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Hard',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Medium');
+  });
+
+  it('stays at Easy when already at the floor and still struggling', async () => {
+    getRecentSessionAnalytics.mockResolvedValue(sessions(0.1, 0.2));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Easy',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Easy');
+  });
+
+  it('promotes one level after 2 sessions at 75% or better', async () => {
+    getRecentSessionAnalytics.mockResolvedValue(sessions(0.8, 0.75));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Easy',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Medium');
+  });
+
+  it('never promotes above current_difficulty_cap', async () => {
+    getRecentSessionAnalytics.mockResolvedValue(sessions(0.9, 0.9));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Medium', new_problem_difficulty_cap: 'Medium',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Medium');
+  });
+
+  it('holds the cap when results are between the two thresholds', async () => {
+    getRecentSessionAnalytics.mockResolvedValue(sessions(0.7, 0.65));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Medium',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Medium');
+  });
+
+  it('returns the state unchanged when loading analytics throws', async () => {
+    getRecentSessionAnalytics.mockRejectedValue(new Error('db down'));
+    const state = await checkNewProblemDifficultyAdjustment({
+      current_difficulty_cap: 'Hard', new_problem_difficulty_cap: 'Hard',
+    });
+    expect(state.new_problem_difficulty_cap).toBe('Hard');
+  });
+});
+
 // -- analyzePerformanceTrend -------------------------------------------------
 
 describe('analyzePerformanceTrend', () => {
-  it('returns "stable" for null input', () => {
-    expect(analyzePerformanceTrend(null)).toBe('stable');
+  // Input is newest-first, the order getRecentSessionAnalytics returns.
+  const acc = (...values) => values.map((accuracy) => ({ accuracy }));
+
+  it('returns sustained_excellence for a high average with 2+ sessions at 90%+', () => {
+    const result = analyzePerformanceTrend(acc(0.95, 0.92, 0.8));
+    expect(result.trend).toBe('sustained_excellence');
+    expect(result.consecutiveExcellent).toBe(2);
   });
 
-  it('returns "stable" for empty array', () => {
-    expect(analyzePerformanceTrend([])).toBe('stable');
+  it('counts consecutive excellent sessions only from the newest', () => {
+    const result = analyzePerformanceTrend(acc(0.95, 0.5, 0.95));
+    expect(result.consecutiveExcellent).toBe(1);
   });
 
-  it('returns "stable" for single session', () => {
-    expect(analyzePerformanceTrend([{ accuracy: 0.5 }])).toBe('stable');
+  it('returns improving when the average is 70%+ and the newest beats the third', () => {
+    const result = analyzePerformanceTrend(acc(0.85, 0.75, 0.6));
+    expect(result.trend).toBe('improving');
   });
 
-  it('returns "improving" when last 3 accuracies consistently increase by > 0.05', () => {
-    const analytics = [
-      { accuracy: 0.5 },
-      { accuracy: 0.6 },
-      { accuracy: 0.7 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('improving');
+  it('returns struggling when the average is below 50%', () => {
+    const result = analyzePerformanceTrend(acc(0.3, 0.4, 0.45));
+    expect(result.trend).toBe('struggling');
   });
 
-  it('returns "declining" when last 3 accuracies consistently decrease by > 0.05', () => {
-    const analytics = [
-      { accuracy: 0.8 },
-      { accuracy: 0.7 },
-      { accuracy: 0.5 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('declining');
+  it('returns stable otherwise', () => {
+    const result = analyzePerformanceTrend(acc(0.6, 0.6, 0.6));
+    expect(result.trend).toBe('stable');
   });
 
-  it('returns "stable" when changes are small (<= 0.05)', () => {
-    const analytics = [
-      { accuracy: 0.5 },
-      { accuracy: 0.52 },
-      { accuracy: 0.54 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('stable');
+  it('reports the average of the sessions given', () => {
+    const result = analyzePerformanceTrend(acc(0.8, 0.6));
+    expect(result.avgRecent).toBeCloseTo(0.7);
   });
 
-  it('returns "stable" when trend is mixed', () => {
-    const analytics = [
-      { accuracy: 0.5 },
-      { accuracy: 0.7 },
-      { accuracy: 0.55 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('stable');
-  });
-
-  it('uses only the last 3 sessions from a longer array', () => {
-    const analytics = [
-      { accuracy: 0.1 }, // ignored (beyond last 3)
-      { accuracy: 0.2 }, // ignored (beyond last 3)
-      { accuracy: 0.5 },
-      { accuracy: 0.6 },
-      { accuracy: 0.7 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('improving');
-  });
-
-  it('treats missing accuracy as 0', () => {
-    const analytics = [
-      { accuracy: 0.5 },
-      {},
-      {},
-    ];
-
-    // 0.5 -> 0 (decline of 0.5), 0 -> 0 (no change)
-    // Only 1 declining, 0 improving => stable
-    expect(analyzePerformanceTrend(analytics)).toBe('stable');
-  });
-
-  it('returns "declining" when 2+ consecutive drops exceed 0.05', () => {
-    const analytics = [
-      { accuracy: 0.9 },
-      { accuracy: 0.7 },
-      { accuracy: 0.4 },
-    ];
-
-    expect(analyzePerformanceTrend(analytics)).toBe('declining');
+  it('treats a missing accuracy as 0.5 for the average but not as excellent', () => {
+    const result = analyzePerformanceTrend([{}, { accuracy: 0.5 }]);
+    expect(result.avgRecent).toBeCloseTo(0.5);
+    expect(result.consecutiveExcellent).toBe(0);
   });
 
   it('handles exactly 2 sessions', () => {
-    const analytics = [
-      { accuracy: 0.3 },
-      { accuracy: 0.8 },
-    ];
-
-    // Only 1 improving step, need >= 2 for 'improving'
-    expect(analyzePerformanceTrend(analytics)).toBe('stable');
+    const result = analyzePerformanceTrend(acc(0.95, 0.95));
+    expect(result.trend).toBe('sustained_excellence');
   });
 });

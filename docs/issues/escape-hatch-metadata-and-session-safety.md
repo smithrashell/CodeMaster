@@ -75,7 +75,7 @@ Generated session had all Hard problems despite 33% accuracy:
 
 ### Issue 1: Metadata Clearing
 
-In `sessionsEscapeHatch.js`, the `promoteDifficulty` function (line 122-136):
+In `sessionEscapeHatchHelpers.js`, the `promoteDifficulty` function (line 122-136):
 
 ```javascript
 function promoteDifficulty(context, newDifficulty) {
@@ -106,7 +106,7 @@ The pattern ladder for "array" was regenerated with mostly Hard problems remaini
 
 ### Fix 1: Track Promotion Type for Current Difficulty
 
-**File**: `sessionsEscapeHatch.js`
+**File**: `sessionEscapeHatchHelpers.js`
 
 **Changes**:
 
@@ -228,7 +228,7 @@ This is lower priority since Fix 2 prevents the issue upstream.
 
 | File | Change |
 |------|--------|
-| `sessionsEscapeHatch.js` | Add `current_promotion_type`, preserve escape hatch info |
+| `sessionEscapeHatchHelpers.js` | Add `current_promotion_type`, preserve escape hatch info |
 | `problemServiceSession.js` | Add `applyPoorPerformanceProtection` helper, integrate into `addNewProblemsToSession` |
 
 ## Testing Plan

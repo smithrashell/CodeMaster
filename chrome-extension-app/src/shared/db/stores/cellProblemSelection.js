@@ -34,7 +34,7 @@ const PRIMARY_CELL_SHARE = 0.6;
  * @param {number} count - total new problems wanted this session
  * @param {Object[]} availableProblems - standard_problems already filtered for attempted-exclusion (loadAvailableProblemsForSelection's availableProblems, NOT difficulty-capped -- that's applied per-cell below)
  * @param {string} [settingsMaxDifficulty] - settings.maxDifficulty, the hard ceiling from the Goals/Progress page
- * @param {string} [newProblemDifficultyCap] - the adaptive new-problem circuit breaker cap (sessionsEscapeHatch.js), composed as a second ceiling alongside settingsMaxDifficulty -- never applied as a pool pre-filter, so a cell's own computed target difficulty is always evaluated against the real pool first
+ * @param {string} [newProblemDifficultyCap] - the adaptive new-problem circuit breaker cap (sessionEscapeHatchHelpers.js), composed as a second ceiling alongside settingsMaxDifficulty -- never applied as a pool pre-filter, so a cell's own computed target difficulty is always evaluated against the real pool first
  * @returns {Promise<Object[]>} selected standard_problems records, length <= count
  */
 export async function selectProblemsFromActiveCells(count, availableProblems, settingsMaxDifficulty, newProblemDifficultyCap) {
