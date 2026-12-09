@@ -1,15 +1,11 @@
 /**
- * Comprehensive tests for Leitner Spaced Repetition System
- * Tests core business logic for problem difficulty progression and box level calculations
+ * Database-boundary tests for evaluateAttempts. Scheduling behavior itself is
+ * covered by the FSRS adapter/replay tests and the real-IndexedDB suite in
+ * utils/leitner/__tests__/leitnerSystem.real.test.js.
  */
 
-import "fake-indexeddb/auto";
-
-// Mock all database dependencies
 jest.mock("../../db/stores/problems.js", () => ({
-  updateStabilityFSRS: jest.fn(),
   fetchAllProblems: jest.fn(),
-  saveUpdatedProblem: jest.fn(),
 }));
 
 jest.mock("../../db/index.js", () => ({
@@ -18,213 +14,46 @@ jest.mock("../../db/index.js", () => ({
   },
 }));
 
-import {
-  calculateLeitnerBox as _calculateLeitnerBox,
-  reassessBoxLevel,
-  evaluateAttempts,
-} from "../leitner/leitnerSystem.js";
+import { evaluateAttempts } from "../leitner/leitnerSystem.js";
 // eslint-disable-next-line no-restricted-imports
 import { dbHelper } from "../../db/index.js";
-import { updateStabilityFSRS } from "../../db/stores/problems.js";
 
-// Mock setup helpers
-const createMockIndex = () => ({
-  openCursor: jest.fn(),
-});
-
-const createMockObjectStore = (mockIndex) => ({
-  index: jest.fn(() => mockIndex),
-});
-
-const createMockTransaction = (mockObjectStore) => ({
-  objectStore: jest.fn(() => mockObjectStore),
-});
-
-const createMockDB = (mockTransaction) => ({
-  transaction: jest.fn(() => mockTransaction),
-});
-
-const setupMockDatabase = () => {
-  const mockIndex = createMockIndex();
-  const mockObjectStore = createMockObjectStore(mockIndex);
-  const mockTransaction = createMockTransaction(mockObjectStore);
-  const mockDB = createMockDB(mockTransaction);
-
-  dbHelper.openDB.mockResolvedValue(mockDB);
-  updateStabilityFSRS.mockResolvedValue();
-
-  return { mockDB, mockTransaction, mockObjectStore, mockIndex };
+const mockDbWithGetAll = (request) => {
+  const objectStore = { index: jest.fn(() => ({ getAll: jest.fn(() => request) })) };
+  dbHelper.openDB.mockResolvedValue({ transaction: jest.fn(() => ({ objectStore: jest.fn(() => objectStore) })) });
 };
 
-// Test data factories
-const _createProblem = (id, title, boxLevel, difficulty = 0) => ({
-  id,
-  title,
-  box_level: boxLevel,
-  difficulty: difficulty,
-});
-
-const _createAttempts = (attemptsData) =>
-  attemptsData.map(({ date, success, difficulty }) => ({
-    attempt_date: date,
-    success: success,
-    perceived_difficulty: difficulty,
-  }));
-
-const _expectAttemptStats = (result, total, successful, unsuccessful) => {
-  expect(result.attempt_stats.total_attempts).toBe(total);
-  expect(result.attempt_stats.successful_attempts).toBe(successful);
-  expect(result.attempt_stats.unsuccessful_attempts).toBe(unsuccessful);
-};
-
-// Cursor simulation helpers
-const createMockCursor = (attemptData) => ({
-  value: attemptData,
-  continue: jest.fn()
-});
-
-const _simulateCursorWithAttempts = (mockAttempts, mockIndex) => {
-  let cursorCallCount = 0;
-  
-  mockIndex.openCursor.mockImplementation((_range, _direction) => ({
-    onsuccess: null,
-    onerror: null,
-  }));
-
-  setTimeout(() => {
-    const request = mockIndex.openCursor.mock.results[0].value;
-    
-    const simulateCursorTraversal = () => {
-      if (cursorCallCount < mockAttempts.length) {
-        const mockCursor = createMockCursor(mockAttempts[cursorCallCount]);
-        mockCursor.continue = () => {
-          cursorCallCount++;
-          setTimeout(simulateCursorTraversal, 0);
-        };
-        if (request.onsuccess) {
-          request.onsuccess({ target: { result: mockCursor } });
-        }
-      } else {
-        if (request.onsuccess) {
-          request.onsuccess({ target: { result: null } });
-        }
-      }
-    };
-
-    simulateCursorTraversal();
-  }, 0);
-};
-
-const _simulateEmptyCursor = (mockIndex) => {
-  mockIndex.openCursor.mockImplementation(() => ({
-    onsuccess: null,
-    onerror: null,
-  }));
-
-  setTimeout(() => {
-    const request = mockIndex.openCursor.mock.results[0].value;
-    if (request.onsuccess) {
-      request.onsuccess({ target: { result: null } });
-    }
-  }, 0);
-};
-
-const simulateCursorError = (mockIndex, errorCode = "DB_ERROR") => {
-  if (mockIndex && mockIndex.openCursor) {
-    const mockRequest = {
-      onsuccess: null,
-      onerror: null,
-    };
-
-    mockIndex.openCursor.mockImplementation(() => mockRequest);
-
-    setTimeout(() => {
-      if (mockRequest.onerror) {
-        mockRequest.onerror({ target: { errorCode } });
-      }
-    }, 0);
-  }
-};
-
-// Test group functions
-
-
-
-// Removed duplicate runEvaluateAttemptsTests function - tests inlined below
-
-const runBoxLevelIntervalsTests = () => {
-  describe("Box Level Intervals", () => {
-    it("should use correct intervals for each box level", () => {
-      const testCases = [
-        { boxLevel: 1, expectedMinInterval: 1 },
-        { boxLevel: 3, expectedMinInterval: 7 },
-        { boxLevel: 5, expectedMinInterval: 30 },
-        { boxLevel: 8, expectedMinInterval: 120 },
-      ];
-
-      testCases.forEach(({ boxLevel, _expectedMinInterval }) => {
-        const problem = { id: "test", boxLevel, title: "Test" };
-        const attempts = Array(boxLevel)
-          .fill()
-          .map((_, i) => ({
-            attempt_date: `2024-01-0${i + 1}`,
-            success: true,
-            perceived_difficulty: 5,
-          }));
-
-        const result = reassessBoxLevel(problem, attempts);
-        expect(result.box_level).toBeGreaterThanOrEqual(boxLevel);
-      });
-    });
-  });
-};
-
-const runEdgeCasesTests = () => {
-  describe("Edge Cases", () => {
-
-    it("should handle malformed attempt data", () => {
-      const problem = { id: "test", boxLevel: 2, title: "Test" };
-      const attempts = [
-        { attempt_date: "invalid-date", success: true, perceived_difficulty: "invalid" },
-        { attempt_date: "2024-01-01", success: null, perceived_difficulty: 5 },
-      ];
-
-      expect(() => reassessBoxLevel(problem, attempts)).not.toThrow();
-    });
-
-  });
-};
-
-describe("Leitner System", function() {
-  let _mockDB;
-  let _mockObjectStore;
-  let _mockIndex;
-
+describe("evaluateAttempts", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    const mocks = setupMockDatabase();
-    _mockDB = mocks.mockDB;
-    _mockObjectStore = mocks.mockObjectStore;
-    _mockIndex = mocks.mockIndex;
+    global.IDBKeyRange = { only: jest.fn((value) => value) };
   });
 
-  
-  describe("evaluateAttempts", () => {
+  it("rejects when reading the attempts fails", async () => {
+    const request = { error: new Error("DB_ERROR") };
+    mockDbWithGetAll(request);
 
-    it("should handle database errors gracefully", async () => {
-      const problem = { id: "prob-123", title: "Test Problem", boxLevel: 2 };
-      
-      // Create a fresh mock index for this test
-      const localMockIndex = createMockIndex();
-      _mockObjectStore.index.mockReturnValue(localMockIndex);
-      
-      simulateCursorError(localMockIndex, "DB_ERROR");
+    const pending = evaluateAttempts({ problem_id: "prob-123", title: "Test Problem" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    request.onerror();
 
-      await expect(evaluateAttempts(problem)).rejects.toBe("DB_ERROR");
-    });
-
+    await expect(pending).rejects.toThrow("DB_ERROR");
   });
-  
-  runBoxLevelIntervalsTests();
-  runEdgeCasesTests();
+
+  it("replays the attempts it reads and returns the rebuilt problem", async () => {
+    const request = {};
+    mockDbWithGetAll(request);
+
+    const pending = evaluateAttempts({ problem_id: "prob-123", title: "Test Problem", box_level: 4, stability: 3 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    request.result = [
+      { success: true, attempt_date: "2026-01-01T12:00:00.000Z", time_spent: 600, difficulty: 2 },
+      { success: false, attempt_date: "2026-01-04T12:00:00.000Z", time_spent: 1800, difficulty: 2 },
+    ];
+    request.onsuccess();
+
+    const result = await pending;
+    expect(result.attempt_stats).toEqual({ total_attempts: 2, successful_attempts: 1, unsuccessful_attempts: 1 });
+    expect(result.last_attempt_date).toBe("2026-01-04T12:00:00.000Z");
+  });
 });

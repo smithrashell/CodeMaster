@@ -3,8 +3,8 @@
  *
  * Tests the AttemptsService and SessionAttributionEngine logic using a real
  * in-memory IndexedDB. External service dependencies (SessionService,
- * ProblemService, FocusCoordinationService, etc.) are mocked so we can
- * isolate the attempt routing and DB persistence logic.
+ * ProblemService, etc.) are mocked so we can isolate the attempt routing
+ * and DB persistence logic.
  */
 
 // ---------------------------------------------------------------------------
@@ -71,26 +71,16 @@ jest.mock('../../problem/problemService.js', () => ({
   },
 }));
 
-jest.mock('../../focus/focusCoordinationService.js', () => ({
-  __esModule: true,
-  default: {
-    getFocusDecision: jest.fn().mockResolvedValue({
-      recommendedTags: ['array'],
-      reasoning: 'test reasoning',
-    }),
-  },
-}));
-
 jest.mock('../../../db/stores/tag_mastery.js', () => ({
   updateTagMasteryForAttempt: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../../../db/stores/problem_relationships.js', () => ({
-  updateProblemRelationships: jest.fn().mockResolvedValue(undefined),
+jest.mock('../../../db/stores/cellSelection.js', () => ({
+  advanceActiveCellsAfterAttempt: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock('../../problem/problemladderService.js', () => ({
-  updatePatternLaddersOnAttempt: jest.fn().mockResolvedValue(undefined),
+jest.mock('../../../db/stores/node_relationships.js', () => ({
+  updateNodeRelationships: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('uuid', () => ({
@@ -107,8 +97,8 @@ import { ProblemService } from '../../problem/problemService.js';
 import { calculateLeitnerBox as _calculateLeitnerBox } from '../../../utils/leitner/leitnerSystem.js';
 import { createAttemptRecord } from '../../../utils/leitner/Utils.js';
 import { updateTagMasteryForAttempt } from '../../../db/stores/tag_mastery.js';
-import { updateProblemRelationships } from '../../../db/stores/problem_relationships.js';
-import { updatePatternLaddersOnAttempt } from '../../problem/problemladderService.js';
+import { advanceActiveCellsAfterAttempt } from '../../../db/stores/cellSelection.js';
+import { updateNodeRelationships } from '../../../db/stores/node_relationships.js';
 import { AttemptsService } from '../attemptsService.js';
 import {
   createTestDb,
@@ -373,20 +363,29 @@ describe('AttemptsService.addAttempt - post-attempt updates', () => {
     expect(updateTagMasteryForAttempt).toHaveBeenCalled();
   });
 
+  it('should advance active cells after attempt', async () => {
+    getLatestSessionByType.mockResolvedValue(null);
+
+    await AttemptsService.addAttempt(buildAttemptData({ success: true }), buildProblem());
+
+    expect(advanceActiveCellsAfterAttempt).toHaveBeenCalled();
+  });
+
+  it('should not fail attempt if advancing active cells throws', async () => {
+    getLatestSessionByType.mockResolvedValue(null);
+    advanceActiveCellsAfterAttempt.mockRejectedValueOnce(new Error('active cell error'));
+
+    const result = await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
+
+    expect(result.message).toBe('Attempt added and problem updated successfully');
+  });
+
   it('should update problem relationships after attempt', async () => {
     getLatestSessionByType.mockResolvedValue(null);
 
     await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
 
-    expect(updateProblemRelationships).toHaveBeenCalled();
-  });
-
-  it('should update pattern ladders after attempt', async () => {
-    getLatestSessionByType.mockResolvedValue(null);
-
-    await AttemptsService.addAttempt(buildAttemptData(), buildProblem({ leetcode_id: 42 }));
-
-    expect(updatePatternLaddersOnAttempt).toHaveBeenCalledWith(42);
+    expect(updateNodeRelationships).toHaveBeenCalled();
   });
 
   it('should not fail attempt if tag mastery update throws', async () => {
@@ -399,23 +398,15 @@ describe('AttemptsService.addAttempt - post-attempt updates', () => {
     expect(result.message).toBe('Attempt added and problem updated successfully');
   });
 
-  it('should not fail attempt if problem relationships update throws', async () => {
+  it('should not fail attempt if node relationships update throws', async () => {
     getLatestSessionByType.mockResolvedValue(null);
-    updateProblemRelationships.mockRejectedValueOnce(new Error('relationship error'));
+    updateNodeRelationships.mockRejectedValueOnce(new Error('relationship error'));
 
     const result = await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
 
     expect(result.message).toBe('Attempt added and problem updated successfully');
   });
 
-  it('should not fail attempt if pattern ladder update throws', async () => {
-    getLatestSessionByType.mockResolvedValue(null);
-    updatePatternLaddersOnAttempt.mockRejectedValueOnce(new Error('ladder error'));
-
-    const result = await AttemptsService.addAttempt(buildAttemptData(), buildProblem());
-
-    expect(result.message).toBe('Attempt added and problem updated successfully');
-  });
 });
 
 // ---------------------------------------------------------------------------

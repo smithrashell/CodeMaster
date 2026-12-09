@@ -31,7 +31,7 @@ Session types include:
 **Purpose:** Interview preparation with realistic constraints
 
 #### Interview-Like Mode
-- **Readiness:** 70%+ accuracy, 3+ mastered tags
+- **Readiness:** 70%+ accuracy, 3+ DS×technique cells with real attempts (see `docs/features/interview-sessions.md` — this was rewritten off a cell model in 2026-09; Full-Interview separately requires 2+ *mastered* cells)
 - **Constraints:** Max 2 hints, 1.5x time allowance
 - **Problems:** 3-5 problems, mastery-based selection
 - **Focus:** Building interview confidence
@@ -282,16 +282,16 @@ const attributeAttemptToSession = async (problem) => {
 ## 📈 Session Analytics Integration
 
 ### Real-Time Updates
-Session completion triggers comprehensive analytics updates:
+Session completion triggers comprehensive analytics updates. **Note:** the function names below are illustrative — the real entry point is `SessionService.completeSession()`/`checkAndCompleteSession()` in `sessionService.js`, and mastery recalculation is `calculateTagMastery()` in `tag_mastery.js`, not a session-specific variant:
 
 ```javascript
 const completeSession = async (sessionId) => {
   // 1. Calculate session performance
   const performance = await calculateSessionPerformance(sessionId);
-  
-  // 2. Update tag mastery based on attempts
-  await updateTagMasteryFromSession(sessionId, performance);
-  
+
+  // 2. Update node mastery based on attempts
+  await calculateTagMastery();
+
   // 3. Store detailed analytics
   await storeSessionAnalytics(sessionId, performance);
   

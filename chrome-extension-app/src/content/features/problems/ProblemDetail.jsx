@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ChevronLeftIcon,
@@ -13,7 +13,9 @@ import Badge from "../../components/ui/Badge.jsx";
 import Separator from "../../components/ui/Separator.jsx";
 import WhyThisProblem from "../../components/problem/WhyThisProblem";
 import TagStrategyGrid from "../../components/problem/TagStrategyGrid";
+import SolutionApproaches from "../../components/problem/SolutionApproaches.jsx";
 import { usePageTour } from "../../components/onboarding/usePageTour";
+import { useInterviewModeResolution } from "./useInterviewModeResolution.js";
 import ChromeAPIErrorHandler from "../../../shared/services/chrome/chromeAPIErrorHandler.js";
 import logger from "../../../shared/utils/logging/logger.js";
 import styles from "./ProblemCard.module.css";
@@ -31,57 +33,10 @@ const getProblemProperty = (routeState, ...keys) => {
 };
 
 const useProblemData = (routeState) => {
-  // State for interview mode loaded from storage (fallback when route state is missing)
-  const [storedInterviewMode, setStoredInterviewMode] = useState(null);
-
   const routeInterviewConfig = getProblemProperty(routeState, 'interviewConstraints');
   const routeSessionType = getProblemProperty(routeState, 'sessionType');
 
-  // Load interview mode from storage if not in route state
-  // This handles navigation via window.location.href which doesn't preserve React Router state
-  useEffect(() => {
-    // Initial load from storage
-    if (!routeSessionType && !routeInterviewConfig) {
-      chrome.storage.local.get(['currentInterviewMode'], (result) => {
-        if (result.currentInterviewMode && result.currentInterviewMode.sessionType) {
-          logger.info('ProblemDetail: Loaded interview mode from storage:', result.currentInterviewMode);
-          setStoredInterviewMode(result.currentInterviewMode);
-        } else {
-          // Fallback: fetch active session from background script if storage is empty
-          logger.info('ProblemDetail: Storage empty, fetching active session from background');
-          if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-            chrome.runtime.sendMessage({ type: 'getActiveSession' }, (response) => {
-              if (response?.session) {
-                const sessionInfo = {
-                  sessionType: response.session.session_type || 'standard',
-                  interviewConfig: response.session.interviewConfig || null
-                };
-                logger.info('ProblemDetail: Loaded interview mode from active session:', sessionInfo);
-                setStoredInterviewMode(sessionInfo);
-                // Also update storage for future consistency
-                chrome.storage.local.set({ currentInterviewMode: sessionInfo });
-              }
-            });
-          }
-        }
-      });
-    }
-
-    // Listen for storage changes to sync across tabs
-    const handleStorageChange = (changes, areaName) => {
-      if (areaName === 'local' && changes.currentInterviewMode) {
-        logger.info('ProblemDetail: Interview mode changed in storage:', changes.currentInterviewMode.newValue);
-        setStoredInterviewMode(changes.currentInterviewMode.newValue);
-      }
-    };
-
-    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
-      chrome.storage.onChanged.addListener(handleStorageChange);
-      return () => {
-        chrome.storage.onChanged.removeListener(handleStorageChange);
-      };
-    }
-  }, [routeSessionType, routeInterviewConfig]);
+  const interviewMode = useInterviewModeResolution(routeSessionType, routeInterviewConfig);
 
   const problemData = useMemo(() => {
     const data = routeState?.problemData;
@@ -95,12 +50,7 @@ const useProblemData = (routeState) => {
     };
   }, [routeState]);
 
-  // Prefer route state, fall back to storage
-  const interviewConfig = routeInterviewConfig || storedInterviewMode?.interviewConfig || null;
-  const sessionType = routeSessionType || storedInterviewMode?.sessionType || null;
-  const isInterviewMode = sessionType && sessionType !== 'standard';
-
-  return { problemData, interviewConfig, sessionType, isInterviewMode };
+  return { problemData, ...interviewMode };
 };
 
 const useProblemActions = ({ navigate, problemData, interviewConfig, sessionType, showPageTour }) => {
@@ -369,7 +319,7 @@ function useProblemAttemptStats(problemId) {
 const ProbDetail = ({ isLoading }) => {
   const { state: routeState } = useLocation();
   const navigate = useNavigate();
-  const { problemData, interviewConfig, sessionType, isInterviewMode } = useProblemData(routeState);
+  const { problemData, interviewConfig, sessionType, isInterviewMode, interviewModeResolved } = useProblemData(routeState);
 
   const fetchedProblemData = useFetchProblemIfNeeded(!problemData?.leetcode_id, routeState);
   const finalProblemData = fetchedProblemData || problemData;
@@ -382,6 +332,14 @@ const ProbDetail = ({ isLoading }) => {
   const problemId = useMemo(() => finalProblemData?.leetcode_id, [finalProblemData?.leetcode_id]);
   const attemptStats = useProblemAttemptStats(problemId);
   const showSkip = useShowSkip(routeState, problemId);
+
+  // One reveal budget shared by both pre-solve surfaces (concept primers and
+  // the solution-approach reveal). It lives here rather than inside either
+  // component because interviewConfig.primers.max is an allowance for the
+  // PROBLEM, not per widget — two components each counting to 2 would quietly
+  // hand out four reveals in interview-like mode.
+  const [strategiesUsed, setStrategiesUsed] = useState(0);
+  const onStrategyUsed = useCallback(() => setStrategiesUsed((prev) => prev + 1), []);
 
 
   if (isLoading && !problemData.LeetCodeID && !problemData.leetCodeID) {
@@ -411,12 +369,30 @@ const ProbDetail = ({ isLoading }) => {
           getDifficultyColor={getDifficultyColor}
           attemptStats={attemptStats}
         />
-        <TagStrategyGrid
-          problemTags={problemTags}
-          problemId={problemId}
-          interviewConfig={interviewConfig}
-          sessionType={sessionType}
-        />
+        {/* Both reveal surfaces wait until the interview mode is known. An
+            unresolved mode is indistinguishable from "standard" downstream, so
+            rendering early would flash the answer for a frame in a mode that
+            permits no reveals. */}
+        {interviewModeResolved && (
+          <>
+            <TagStrategyGrid
+              problemTags={problemTags}
+              problemId={problemId}
+              interviewConfig={interviewConfig}
+              sessionType={sessionType}
+              strategiesUsed={strategiesUsed}
+              onStrategyUsed={onStrategyUsed}
+            />
+            <SolutionApproaches
+              problemId={problemId}
+              hasSolved={attemptStats.successful > 0}
+              interviewConfig={interviewConfig}
+              sessionType={sessionType}
+              strategiesUsed={strategiesUsed}
+              onStrategyUsed={onStrategyUsed}
+            />
+          </>
+        )}
         {routeState?.problemData?.selectionReason && (
           <WhyThisProblem
             selectionReason={routeState.problemData.selectionReason}

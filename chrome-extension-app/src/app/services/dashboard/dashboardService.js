@@ -38,9 +38,7 @@ import {
   getGoalsData as getGoalsDataHelper,
   getStatsData as getStatsDataHelper,
   getSessionHistoryData as getSessionHistoryDataHelper,
-  getProductivityInsightsData as getProductivityInsightsDataHelper,
-  getTagMasteryData as getTagMasteryDataHelper,
-  getLearningPathData as getLearningPathDataHelper
+  getProductivityInsightsData as getProductivityInsightsDataHelper
 } from "./dashboardPageDataHelpers.js";
 
 // Simple in-memory cache for focus area analytics
@@ -388,14 +386,6 @@ export async function getSessionHistoryData(options = {}) {
 
 export async function getProductivityInsightsData(options = {}) {
   return await getProductivityInsightsDataHelper(options, getDashboardStatistics);
-}
-
-export async function getTagMasteryData(options = {}) {
-  return await getTagMasteryDataHelper(options, getDashboardStatistics);
-}
-
-export async function getLearningPathData(options = {}) {
-  return await getLearningPathDataHelper(options, getDashboardStatistics);
 }
 
 export { getInterviewAnalyticsData };

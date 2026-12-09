@@ -44,7 +44,7 @@ export const ServiceName = {
 
 ### Stateful service — class with singleton (rare)
 
-Only use this when the service must hold instance state across calls (e.g. an in-memory cache, a cleanup timer, running counters). See `StrategyCacheService` and `AdaptiveLimitsService` as examples.
+Only use this when the service must hold instance state across calls (e.g. an in-memory cache, a cleanup timer, running counters). See `AdaptiveLimitsService` and `HabitLearningCircuitBreaker` (`sessionHabitLearning.js`) as examples. (`StrategyCacheService` used to be the example here — it was deleted; strategy/primer reads are synchronous over bundled constants now, so there's nothing async left to cache.)
 
 ```javascript
 class ServiceName {

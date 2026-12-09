@@ -1,6 +1,6 @@
 import { dbHelper } from "../index.js";
 import logger from "../../utils/logging/logger.js";
-import STANDARD_PROBLEMS_DATA from "../../constants/LeetCode_Tags_Combined.json";
+import STANDARD_PROBLEMS_DATA from "../../constants/standard_problems_classified.json";
 
 // Standard problems data
 let STANDARD_PROBLEMS = STANDARD_PROBLEMS_DATA;
@@ -220,6 +220,40 @@ export async function normalizeTagForStandardProblems() {
   });
 }
 
+/**
+ * True when `existingRecords` (already-stored standard_problems) need to be
+ * re-seeded from the bundled JSON: either they predate the DS×Technique
+ * classification entirely (missing primary_ds), or a record's cell no
+ * longer matches the bundled ground truth (e.g. a reclassification changed
+ * primary_ds/primary_technique for existing problems). Missing-field alone
+ * can't detect the second case -- pre-reclassification records already HAD
+ * a primary_ds/cell, just a stale one, so the field is present but wrong.
+ * Only records the bundle still recognizes (by id) are compared; an id
+ * absent from the current bundle has nothing to compare against and is left
+ * alone. Exported so onboardingService.js's own "does this user need a
+ * reseed" gate checks the exact same condition insertStandardProblems will
+ * act on, rather than a narrower copy that can silently drift out of sync.
+ * @param {Object[]} existingRecords
+ * @returns {boolean}
+ */
+export function needsStandardProblemsRefresh(existingRecords) {
+  if (!existingRecords || existingRecords.length === 0) return false;
+  const bundledById = new Map(loadStandardProblems().map((p) => [p.id, p]));
+  return existingRecords.some((p) => {
+    if (p.primary_ds === undefined) return true;
+    // Records seeded before the ground-truth reclassification landed carry
+    // primary_ds/cell but never got a solutions[] array -- their cell can
+    // still match the current bundled data, so the cell-diff check alone
+    // would never catch them. getProblemChain/getProblemClassification
+    // (masteryNodes.js) fall back to the single primary_ds/primary_technique
+    // pair when solutions is absent, silently degrading every compound
+    // problem to look like a single-pair one for chain-readiness/relatedness.
+    if (!Array.isArray(p.solutions) || p.solutions.length === 0) return true;
+    const bundled = bundledById.get(p.id);
+    return !!bundled && bundled.cell !== p.cell;
+  });
+}
+
 export async function insertStandardProblems(passedDb = null) {
   // Use passed database connection (for test scenarios) or default openDB
   const db = passedDb || await openDB();
@@ -233,7 +267,10 @@ export async function insertStandardProblems(passedDb = null) {
     request.onerror = () => reject(request.error);
   });
 
-  if (existingCheck.length > 0) {
+  // put() overwrites by id, so a refresh is a plain re-put.
+  const needsClassificationRefresh = needsStandardProblemsRefresh(existingCheck);
+
+  if (existingCheck.length > 0 && !needsClassificationRefresh) {
     logger.info("📚 standard_problems already seeded.");
     console.log(`📚 SEEDING SKIPPED: ${existingCheck.length} problems already exist in ${db.name}`);
     return;
@@ -242,6 +279,9 @@ export async function insertStandardProblems(passedDb = null) {
   // Lazy load the large JSON file only when seeding
   const standardProblems = await loadStandardProblems();
 
+  if (needsClassificationRefresh) {
+    console.log(`🔄 RESEEDING: refreshing ${existingCheck.length} standard problems with classification fields...`);
+  }
   console.log(`🌱 SEEDING: Starting to insert ${standardProblems.length} standard problems...`);
 
   // Create a new readwrite transaction for inserting

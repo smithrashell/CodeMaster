@@ -23,12 +23,33 @@ jest.mock('../../shared/services/attempts/tagServices.js', () => ({
 
 jest.mock('../../shared/services/storage/storageService.js', () => ({
   StorageService: {
+    get: jest.fn(),
     set: jest.fn(),
   },
 }));
 
+jest.mock('../../shared/db/stores/nodeRelationshipsRebuild.js', () => ({
+  previewNodeRelationships: jest.fn(),
+  rebuildNodeRelationships: jest.fn(),
+}));
+
+jest.mock('../../shared/utils/leitner/leitnerSystem.js', () => ({
+  updateProblemsWithAttemptStats: jest.fn(),
+  previewFsrsMigration: jest.fn(),
+  traceFsrsProblem: jest.fn(),
+}));
+
+jest.mock('../../shared/db/migrations/backupDB.js', () => ({
+  backupIndexedDB: jest.fn(),
+}));
+
 jest.mock('../../shared/services/focus/onboardingService.js', () => ({
   onboardUserIfNeeded: jest.fn(),
+}));
+
+jest.mock('../../shared/constants/masteryNodes.js', () => ({
+  getAllNodeIds: jest.fn(),
+  getNodeConfig: jest.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -42,13 +63,21 @@ import {
   initializeConsistencySystem,
   createBackgroundScriptHealth,
   setupDevTestFunctions,
+  runFsrsMigration,
+  migrateFsrsOnInstallOrUpdate,
+  registerFsrsMigrationTools,
+  registerNodeRelationshipTools,
 } from '../backgroundHelpers.js';
 
 // eslint-disable-next-line no-restricted-imports -- mock-based test needs direct dbHelper reference
 import { dbHelper } from '../../shared/db/index.js';
 import { TagService } from '../../shared/services/attempts/tagServices.js';
 import { StorageService } from '../../shared/services/storage/storageService.js';
+import { getAllNodeIds, getNodeConfig } from '../../shared/constants/masteryNodes.js';
 import { onboardUserIfNeeded } from '../../shared/services/focus/onboardingService.js';
+import { updateProblemsWithAttemptStats, previewFsrsMigration, traceFsrsProblem } from '../../shared/utils/leitner/leitnerSystem.js';
+import { previewNodeRelationships, rebuildNodeRelationships } from '../../shared/db/stores/nodeRelationshipsRebuild.js';
+import { backupIndexedDB } from '../../shared/db/migrations/backupDB.js';
 
 // ---------------------------------------------------------------------------
 // 3. Helpers
@@ -112,62 +141,31 @@ describe('backgroundHelpers', () => {
   // getStrategyMapData
   // -----------------------------------------------------------------------
   describe('getStrategyMapData', () => {
-    it('aggregates tier, learning state, and mastery data', async () => {
+    it('aggregates focus tags and mastery data grouped by bundled classification', async () => {
       TagService.getCurrentTier.mockResolvedValue({
-        classification: 'Fundamental Technique',
         focusTags: ['BFS', 'DFS'],
       });
-      TagService.getCurrentLearningState.mockResolvedValue({
-        masteryData: [],
-      });
 
-      // Mock IndexedDB transaction
-      const mockTagRelationships = [
-        { id: 'BFS', classification: 'Core Concept' },
-        { id: 'DFS', classification: 'Core Concept' },
-        { id: 'Topo Sort', classification: 'Fundamental Technique' },
-      ];
+      getAllNodeIds.mockReturnValue(['BFS', 'DFS', 'Topo Sort']);
+      getNodeConfig.mockImplementation((id) => ({
+        classification: id === 'Topo Sort' ? 'Fundamental Technique' : 'Core Concept',
+      }));
+
       const mockTagMastery = [
-        { tag: 'BFS', totalAttempts: 10, successfulAttempts: 8 },
-        { tag: 'DFS', totalAttempts: 5, successfulAttempts: 2 },
+        { tag: 'BFS', total_attempts: 10, successful_attempts: 8 },
+        { tag: 'DFS', total_attempts: 5, successful_attempts: 2 },
       ];
 
-      const _mockStore = (data) => ({
-        getAll: jest.fn().mockReturnValue({
-          result: data,
-          onerror: null,
-          set onsuccess(fn) { this._onsuccess = fn; },
-          get onsuccess() { return this._onsuccess; },
-        }),
-      });
-
-      const tagRelStore = {
-        getAll: jest.fn(),
-      };
-      const tagMasteryStore = {
-        getAll: jest.fn(),
-      };
-
+      const tagMasteryStore = { getAll: jest.fn() };
       const mockDB = {
-        transaction: jest.fn((storeName) => ({
-          objectStore: jest.fn(() => {
-            if (storeName === 'tag_relationships') {
-              return tagRelStore;
-            }
-            return tagMasteryStore;
-          }),
+        transaction: jest.fn(() => ({
+          objectStore: jest.fn(() => tagMasteryStore),
         })),
       };
 
       dbHelper.openDB.mockResolvedValue(mockDB);
 
       // Simulate IDB request pattern via mock implementation
-      tagRelStore.getAll.mockReturnValue({
-        set onsuccess(fn) { setTimeout(() => { fn(); }, 0); },
-        set onerror(_fn) { /* no-op */ },
-        get result() { return mockTagRelationships; },
-      });
-
       tagMasteryStore.getAll.mockReturnValue({
         set onsuccess(fn) { setTimeout(() => { fn(); }, 0); },
         set onerror(_fn) { /* no-op */ },
@@ -176,17 +174,19 @@ describe('backgroundHelpers', () => {
 
       const data = await getStrategyMapData();
 
-      expect(data.currentTier).toBe('Fundamental Technique');
       expect(data.focusTags).toEqual(['BFS', 'DFS']);
       expect(data.masteryData).toEqual(mockTagMastery);
       expect(data.tierData).toHaveProperty('Core Concept');
       expect(data.tierData).toHaveProperty('Fundamental Technique');
       expect(data.tierData).toHaveProperty('Advanced Technique');
+      expect(data.tierData['Core Concept'].find(t => t.tag === 'BFS').mastery).toBeCloseTo(0.8);
     });
 
-    it('uses default tier when classification missing', async () => {
+    it('defaults to empty focus tags when TagService returns nothing useful', async () => {
       TagService.getCurrentTier.mockResolvedValue({});
-      TagService.getCurrentLearningState.mockResolvedValue({});
+
+      getAllNodeIds.mockReturnValue([]);
+      getNodeConfig.mockReturnValue(null);
 
       const emptyReq = {
         result: [],
@@ -205,7 +205,6 @@ describe('backgroundHelpers', () => {
       dbHelper.openDB.mockResolvedValue(mockDB);
 
       const data = await getStrategyMapData();
-      expect(data.currentTier).toBe('Core Concept');
       expect(data.focusTags).toEqual([]);
     });
 
@@ -433,5 +432,100 @@ describe('backgroundHelpers', () => {
       delete globalThis.svc1;
       delete globalThis.svc2;
     });
+  });
+});
+
+describe('FSRS migration', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  it('backs up problems, replays history, then records completion', async () => {
+    StorageService.get.mockResolvedValue(undefined);
+    const order = [];
+    backupIndexedDB.mockImplementation(() => { order.push('backup'); return Promise.resolve(); });
+    updateProblemsWithAttemptStats.mockImplementation(() => { order.push('replay'); return Promise.resolve(); });
+    StorageService.set.mockImplementation(() => { order.push('flag'); return Promise.resolve(); });
+
+    const result = await runFsrsMigration();
+
+    expect(result).toEqual({ skipped: false });
+    expect(order).toEqual(['backup', 'replay', 'flag']);
+    expect(backupIndexedDB).toHaveBeenCalledWith(['problems']);
+    expect(StorageService.set).toHaveBeenCalledWith('fsrs_migration_v1', expect.objectContaining({ completed: true }));
+  });
+
+  it('does nothing once it has completed', async () => {
+    StorageService.get.mockResolvedValue({ completed: true });
+
+    const result = await runFsrsMigration();
+
+    expect(result).toEqual({ skipped: true });
+    expect(backupIndexedDB).not.toHaveBeenCalled();
+    expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+  });
+
+  it('does not mark the migration complete when the replay fails', async () => {
+    StorageService.get.mockResolvedValue(undefined);
+    updateProblemsWithAttemptStats.mockRejectedValue(new Error('boom'));
+
+    await expect(runFsrsMigration()).rejects.toThrow('boom');
+    expect(StorageService.set).not.toHaveBeenCalled();
+  });
+
+  describe('migrateFsrsOnInstallOrUpdate', () => {
+    beforeEach(() => {
+      StorageService.get.mockReset();
+      StorageService.set.mockReset().mockResolvedValue();
+      backupIndexedDB.mockReset().mockResolvedValue();
+      updateProblemsWithAttemptStats.mockReset().mockResolvedValue();
+    });
+
+    it('replays history on update', async () => {
+      StorageService.get.mockResolvedValue(undefined);
+
+      const result = await migrateFsrsOnInstallOrUpdate('update');
+
+      expect(result).toEqual({ skipped: false });
+      expect(updateProblemsWithAttemptStats).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks a fresh install done without replaying', async () => {
+      const result = await migrateFsrsOnInstallOrUpdate('install');
+
+      expect(result).toEqual({ skipped: true });
+      expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+      expect(StorageService.set).toHaveBeenCalledWith('fsrs_migration_v1', expect.objectContaining({ completed: true }));
+    });
+
+    it('ignores other reasons such as chrome_update', async () => {
+      await migrateFsrsOnInstallOrUpdate('chrome_update');
+
+      expect(updateProblemsWithAttemptStats).not.toHaveBeenCalled();
+      expect(StorageService.set).not.toHaveBeenCalled();
+    });
+
+    it('swallows a failed replay and leaves the flag unset so the next update retries', async () => {
+      StorageService.get.mockResolvedValue(undefined);
+      updateProblemsWithAttemptStats.mockRejectedValue(new Error('boom'));
+
+      const result = await migrateFsrsOnInstallOrUpdate('update');
+
+      expect(result).toEqual({ skipped: true, error: 'boom' });
+      expect(StorageService.set).not.toHaveBeenCalled();
+    });
+  });
+
+  it('exposes the preview and run functions on globalThis for console use', () => {
+    registerFsrsMigrationTools();
+
+    expect(globalThis.previewFsrsMigration).toBe(previewFsrsMigration);
+    expect(globalThis.traceFsrsProblem).toBe(traceFsrsProblem);
+    expect(globalThis.runFsrsMigration).toBe(runFsrsMigration);
+  });
+
+  it('exposes the node relationship preview and rebuild on globalThis for console use', () => {
+    registerNodeRelationshipTools();
+
+    expect(globalThis.previewNodeRelationships).toBe(previewNodeRelationships);
+    expect(globalThis.rebuildNodeRelationships).toBe(rebuildNodeRelationships);
   });
 });

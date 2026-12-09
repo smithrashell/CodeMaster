@@ -8,12 +8,9 @@ import { SessionService } from "../shared/services/session/sessionService.js";
 import { AttemptsService } from "../shared/services/attempts/attemptsService.js";
 import { TagService } from "../shared/services/attempts/tagServices.js";
 import { HintInteractionService } from "../shared/services/hints/hintInteractionService.js";
-import { AlertingService } from "../shared/services/monitoring/alertingService.js";
 import { NavigationService } from "../shared/services/chrome/navigationService.js";
-import FocusCoordinationService from "../shared/services/focus/focusCoordinationService.js";
 import AccurateTimer from "../shared/utils/timing/AccurateTimer.js";
 import ChromeAPIErrorHandler from "../shared/services/chrome/chromeAPIErrorHandler.js";
-import { checkAndApplyDecay } from "../shared/services/schedule/recalibrationService.js";
 
 // Onboarding (only functions passed as dependencies to messageRouter)
 import { checkOnboardingStatus, completeOnboarding } from "../shared/services/focus/onboardingService.js";
@@ -25,7 +22,9 @@ import {
   getStrategyMapData,
   initializeConsistencySystem,
   setupDevTestFunctions,
-  runStabilityRecalculation,
+  registerFsrsMigrationTools,
+  registerNodeRelationshipTools,
+  migrateFsrsOnInstallOrUpdate,
 } from "./backgroundHelpers.js";
 
 // Hot reload
@@ -46,33 +45,17 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   console.log('🔧 SERVICE WORKER: Activated background script...');
   event.waitUntil(
-    self.clients.claim().then(async () => {
+    self.clients.claim().then(() => {
       console.log('✅ SERVICE WORKER: All clients claimed, service worker active');
-
-      try {
-        console.log('🔄 Checking if passive decay needed...');
-        const decayResult = await checkAndApplyDecay();
-
-        if (decayResult.decayApplied) {
-          console.log(`✅ Passive decay applied: ${decayResult.problemsAffected} problems affected`);
-        } else {
-          console.log(`✅ No decay needed (${decayResult.daysSinceLastUse} days since last use)`);
-        }
-      } catch (error) {
-        console.error('❌ Passive decay check failed:', error);
-      }
-
-      try {
-        await runStabilityRecalculation();
-      } catch (error) {
-        console.error('❌ Stability recalculation failed:', error);
-      }
     })
   );
 });
 
 global.backgroundStartTime = Date.now();
 console.log('🚀 SERVICE WORKER: Background script loaded and ready for messages');
+
+registerFsrsMigrationTools();
+registerNodeRelationshipTools();
 
 // Setup development test functions
 setupDevTestFunctions({
@@ -81,11 +64,9 @@ setupDevTestFunctions({
   AttemptsService,
   TagService,
   HintInteractionService,
-  AlertingService,
   NavigationService,
   AccurateTimer,
   ChromeAPIErrorHandler,
-  FocusCoordinationService,
 });
 
 // Force service worker to stay active with PING handler
@@ -146,10 +127,7 @@ const handleRequest = async (request, sender, sendResponse) => {
   backgroundScriptHealth.recordRequest();
   const requestStartTime = Date.now();
 
-  let requestId = `${request.type}-${sender.tab?.id || "background"}`;
-  if (request.type === "getStrategyForTag" && request.tag) {
-    requestId = `${request.type}-${request.tag}-${sender.tab?.id || "background"}`;
-  }
+  const requestId = `${request.type}-${sender.tab?.id || "background"}`;
 
   if (activeRequests[requestId]) return;
   activeRequests[requestId] = true;
@@ -183,6 +161,7 @@ const handleRequest = async (request, sender, sendResponse) => {
 };
 
 chrome.action.onClicked.addListener(async (_tab) => {
+  console.log("🖱️ Toolbar button clicked");
   try {
     const onboardingStatus = await StorageService.get('installation_onboarding_complete');
     const isOnboardingComplete = onboardingStatus === true || (onboardingStatus && onboardingStatus.completed === true);
@@ -218,7 +197,11 @@ chrome.action.onClicked.addListener(async (_tab) => {
       console.warn("⚠️ Could not clear badge:", clearError);
     }
 
-    const existingTabs = await chrome.tabs.query({ url: chrome.runtime.getURL("app.html") });
+    // Without the "tabs" permission the url filter can be ignored, so re-check each
+    // result and fall back to opening a new tab rather than focusing an unrelated one.
+    const appUrl = chrome.runtime.getURL("app.html");
+    const candidateTabs = await chrome.tabs.query({ url: appUrl });
+    const existingTabs = candidateTabs.filter((tab) => tab.url && tab.url.startsWith(appUrl));
 
     if (existingTabs.length > 0) {
       const existingTab = existingTabs[0];
@@ -283,4 +266,5 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.tabs.create({ url: chrome.runtime.getURL("app.html") });
   }
 
+  migrateFsrsOnInstallOrUpdate(details.reason);
 });

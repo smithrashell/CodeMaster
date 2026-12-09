@@ -63,7 +63,7 @@
   --cm-timer-bg: #ffffff;
   --cm-timer-text: #000000;
   --cm-timer-border: #cccccc;
-  
+
   /* Text dimmed/muted colors - light mode */
   --cm-text-dimmed: #6b7280;
 
@@ -239,7 +239,7 @@ body[data-theme="dark"] {
   --cm-timer-bg: #374151;
   --cm-timer-text: #ffffff;
   --cm-timer-border: #4b5563;
-  
+
   /* Text dimmed/muted colors - dark mode */
   --cm-text-dimmed: #d1d5db;
 
@@ -508,17 +508,12 @@ body[data-theme="dark"] {
 }
 
 
-
-
-
-
 /* Ensure proper text colors in specific contexts - scoped to extension */
 /* Removed !important to allow component-level color overrides in dark mode */
 body[data-theme="dark"] .cm-extension .mantine-Text-root,
 body[data-theme="dark"] .cm-extension .mantine-Title-root {
   color: var(--cm-text);
 }
-
 
 
 /* ScrollArea within tables - scoped to extension */
@@ -825,10 +820,10 @@ body[data-theme="dark"] {
 }
 
 /* Specific overrides for modal content and forms */
-.modal-content, 
-.form-container, 
-.scrollable-content, 
-.mantine-Modal-content, 
+.modal-content,
+.form-container,
+.scrollable-content,
+.mantine-Modal-content,
 .mantine-ScrollArea-viewport {
   scrollbar-width: thin !important;
   scrollbar-color: var(--cm-scrollbar-thumb) var(--cm-scrollbar-track) !important;

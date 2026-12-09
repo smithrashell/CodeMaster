@@ -1,5 +1,7 @@
 # Emergency Fix for Strategy System Failures
 
+> **Obsolete (2026-09)**: this entire doc assumes the old async, retry-and-cache strategy pipeline (`RetryDiagnostics.js`, `StrategyCacheService`, `window.strategyService.messaging`/`.cache`) that these commands targeted. Both files are deleted. Node primer content is now read synchronously from bundled constants (`nodePrimers.js`/`strategy_data.json`) with no network round trip, retry mechanism, or cache to reset — so the failure mode described below can no longer occur. Kept for historical reference rather than deleted outright; do not run the commands below expecting them to work.
+
 ## Immediate Problem
 
 The retry mechanisms are correctly detecting failures but the timeouts are too aggressive for current network/system conditions, causing the extension to fail to retrieve strategy data.

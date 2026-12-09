@@ -74,7 +74,7 @@
 
   min-width: 0 !important;
   word-wrap: break-word !important;
-  overflow-wrap: break-word !important;
+  overflow-wrap: break-word;
   white-space: normal !important;
   display: block !important;
   text-align: left !important;
@@ -160,42 +160,6 @@ body[data-theme="dark"] .cm-extension .cm-new-tag {
   color: var(--cm-btn-text) !important;
 }
 
-.cm-extension .cd-problem-info-icon {
-  flex-shrink: 0 !important;
-  order: -1 !important;
-  --cm-info-icon-bg: #3b82f6 !important; /* Blue for light mode */
-}
-
-body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
-  --cm-info-icon-bg: #60a5fa !important; /* Lighter blue for dark mode */
-}
-
-/* Problem Sidebar Styling - scoped to extension */
-.cm-extension .problem-sidebar {
-  width: clamp(240px, 22vw, 320px) !important;
-  background-color: var(--cm-bg) !important;
-  color: var(--cm-text) !important;
-  height: 100vh !important;
-  display: flex !important;
-  flex-direction: column !important;
-  padding: 0 !important;
-  padding-top: var(--cm-content-padding, 10px) !important;
-  margin: 0 !important;
-  position: fixed !important;
-  left: 0 !important;
-  top: 0 !important;
-  z-index: var(--cm-z-sidebar, 9200) !important;
-  overflow-y: hidden !important;
-  overflow-x: hidden !important;
-  border-right: 1px solid var(--cm-dropdown-bg) !important;
-  box-sizing: border-box !important;
-  word-wrap: break-word !important;
-  overflow-wrap: break-word !important;
-}
-
-
-
-
 
 /* Problem sidebar section - scoped to extension */
 .cm-extension .problem-sidebar-section {
@@ -248,34 +212,10 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   z-index: 20 !important;
 }
 
-/* Ensure problem sidebar maintains proper scrolling with expanded content */
-.cm-extension .cd-sidenav.problem-sidebar-view {
-  /* Ensure the sidebar itself doesn't grow beyond viewport */
-  max-height: 100vh !important;
-  overflow: visible !important;
-}
-
-.cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content {
-  /* Enable smooth scrolling within the content area */
-  scroll-behavior: smooth !important;
-  /* Add subtle scroll padding for better UX */
-  scroll-padding-top: 8px !important;
-  scroll-padding-bottom: 8px !important;
-  /* Optimize padding to fit content */
-  padding: 2px 0 !important;
-  overflow-x: hidden !important;
-  width: 100% !important;
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-}
-
-/* Override height constraints when tiers are expanded in strategy map */
-.cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content:has(.tag-strategy-container .tag-strategy-simple-grid) {
-  /* Allow full expansion when strategy content is expanded */
-  max-height: none !important;
-  height: auto !important;
-  overflow-y: visible !important;
-}
+/* Removed: this matched whenever the tag grid was on screen -- i.e. always, on
+   the problem sidebar -- and forced `overflow-y: visible`, so the panel could
+   never scroll and simply overflowed instead. Sizing is owned by the
+   problem-sidebar-view rule in main.css. */
 
 /* Specific override for strategy map expansion */
 .cm-extension .cm-sidenav .tag-strategy-simple-grid {
@@ -289,7 +229,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
 .cm-extension .problem-sidebar-section.tag-strategy-container .tag-strategy-hint-content {
   max-width: calc(100% - 4px) !important;
   word-wrap: break-word !important;
-  overflow-wrap: break-word !important;
+  overflow-wrap: break-word;
   box-sizing: border-box !important;
 }
 
@@ -298,7 +238,10 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   /* Remove scaling to prevent gap issues */
   transform: none !important;
   transition: transform 0.2s ease-out !important;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1) !important;
+  /* Downward-only: the card paints above its tab (z-index 10 vs 2), so a shadow
+     that reaches past the card's top edge lands on the tab's bottom edge and
+     shows as a smudge at the seam. The negative spread keeps it below the card. */
+  box-shadow: 0 6px 8px -6px rgba(0, 0, 0, 0.1) !important;
 }
 
 .cm-extension .tag-strategy-hint.expanded .tag-strategy-hint-content {
@@ -342,7 +285,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   gap: 8px !important;
   max-width: 100% !important;
   word-wrap: break-word !important;
-  overflow-wrap: break-word !important;
+  overflow-wrap: break-word;
 }
 
 .cm-extension .problem-sidebar-tag {
@@ -354,12 +297,12 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   transition: background-color 0.2s ease !important;
   opacity: 0.8 !important;
   word-wrap: break-word !important;
-  overflow-wrap: break-word !important;
+  overflow-wrap: break-word;
   max-width: 100% !important;
   flex-shrink: 1 !important;
   white-space: nowrap !important;
   overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  text-overflow: ellipsis;
 }
 
 .cm-extension .problem-sidebar-tag:hover {
@@ -401,7 +344,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   transition: background-color 0.2s ease !important;
   box-sizing: border-box !important;
   outline: none !important;
-  align-self: center !important;
+  align-self: center;
 }
 
 .cm-extension .problem-sidebar-primary-btn:hover {
@@ -442,7 +385,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   font-weight: normal !important;
   text-decoration: none !important;
   display: block !important;
-  align-self: center !important;
+  align-self: center;
   width: auto !important;
   min-width: 100px !important;
 }
@@ -459,24 +402,6 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   clip: rect(0, 0, 0, 0) !important;
   white-space: nowrap !important;
   border: 0 !important;
-}
-
-/* Force all child elements to respect width constraints - scoped to extension */
-.cm-extension .problem-sidebar * {
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-}
-
-/* ============================================================================
-   MANTINE COMPONENT OVERRIDES - Consolidated
-   ============================================================================ */
-
-/* General Mantine component widths and sizing - scoped to extension */
-.cm-extension .problem-sidebar .mantine-Badge-root,
-.cm-extension .problem-sidebar .mantine-Button-root {
-  max-width: 100% !important;
-  box-sizing: border-box !important;
-  overflow: hidden !important;
 }
 
 /* Mantine button focus/active state overrides */
@@ -544,7 +469,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
 .cm-extension .tag-strategy-simple-grid {
   /* Force CSS Grid layout - single column for wider buttons */
   display: grid !important;
-  grid-template-columns: 1fr !important;
+  grid-template-columns: 1fr;
   grid-gap: 8px !important;
   gap: 8px !important;
   margin-bottom: 12px !important;
@@ -590,8 +515,8 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   min-width: 100% !important;
   max-width: 100% !important;
   flex-shrink: 0 !important;
-  flex-grow: 0 !important;
-  flex-basis: 100% !important;
+  flex-grow: 0;
+  flex-basis: 100%;
   padding: 12px 20px !important;
   border: 1px solid transparent !important;
   border-radius: 20px !important;
@@ -611,7 +536,7 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
   white-space: normal !important;
   word-wrap: break-word !important;
   overflow: visible !important;
-  text-overflow: unset !important;
+  text-overflow: unset;
 }
 
 /* Remove focus outline on tag strategy buttons - aggressive override for LeetCode */
@@ -624,8 +549,8 @@ body[data-theme="dark"] .cm-extension .cd-problem-info-icon {
 button.tag-strategy-button:focus,
 button.tag-strategy-button:focus-visible {
   outline: none !important;
-  outline-width: 0 !important;
-  outline-style: none !important;
+  outline-width: 0;
+  outline-style: none;
   box-shadow: none !important;
   border-color: transparent !important;
 }
@@ -713,7 +638,7 @@ body[data-theme="light"] .cm-extension .tag-strategy-button {
 }
 
 .cm-extension .tag-strategy-hint {
-  grid-column: 1 / -1 !important;
+  grid-column: 1 / -1;
   width: 100% !important;
   margin-top: 0px !important;
   margin-bottom: 8px !important;
@@ -813,6 +738,114 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-body {
   font-weight: 400 !important;
 }
 
+/* Post-solve solution approaches — spoilers by design, gated on a successful
+   attempt in SolutionApproaches.jsx.
+
+   The pills ARE .tag-strategy-button: shape, sizing, theming, hover, and the
+   expanded tab state all come from the tag styling above, so the two sidebar
+   sections stay identical. The only difference is stacking the complexity under
+   the role inside the pill, which needs a column direction and its own type
+   sizes. Font properties are pinned on the inner spans because a <button>
+   doesn't inherit font and LeetCode's own button styles reach into the
+   injected sidebar. */
+html body .cm-extension .solution-approach-button {
+  flex-direction: column !important;
+  gap: 2px !important;
+  padding: 8px 10px !important;
+}
+
+html body .cm-extension .solution-approach-button .solution-approach-role {
+  font-family: inherit !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.5px !important;
+  line-height: 1.3 !important;
+  text-transform: uppercase !important;
+  opacity: 0.7 !important;
+}
+
+html body .cm-extension .solution-approach-button .solution-approach-cost {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  font-size: 10px !important;
+  font-weight: 500 !important;
+  line-height: 1.3 !important;
+  letter-spacing: normal !important;
+}
+
+.cm-extension .solution-approach-nodes {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  margin-bottom: 8px !important;
+}
+
+/* The strategy card sits as a grid item next to .tag-strategy-button, which is
+   centered on purpose; the card's prose must not inherit that. Forced left
+   here rather than chased up the cascade. */
+.cm-extension .tag-strategy-hint-content,
+.cm-extension .tag-strategy-hint-header,
+.cm-extension .tag-strategy-hint-title,
+.cm-extension .tag-strategy-hint-body {
+  text-align: left !important;
+}
+
+/* Recognition cue — collapsed behind a toggle so the card stays scannable.
+   Sized to match .tag-strategy-hint-title exactly (14px/600).
+
+   Needs the file's high-specificity form, and needs the size set on the inner
+   spans too: a plain `.cm-extension .class` rule lost both font-size and width
+   here, leaving the label rendering oversized and wrapping to three lines with
+   the chevron stranded mid-text. A <button> doesn't inherit font by default and
+   LeetCode's own button styles reach into the injected sidebar, so the font
+   properties are pinned rather than left to inherit. */
+html body .cm-extension .tag-strategy-hint-content .tag-strategy-hint-trigger-toggle,
+html body .cm-extension .tag-strategy-hint-content .tag-strategy-hint-trigger-toggle span {
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  letter-spacing: normal !important;
+}
+
+html body .cm-extension .tag-strategy-hint-content .tag-strategy-hint-trigger-toggle {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  white-space: normal !important;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0 0 6px 0 !important;
+  cursor: pointer !important;
+  text-align: left !important;
+  color: var(--cm-text, #374151) !important;
+}
+
+html body .cm-extension .tag-strategy-hint-content .tag-strategy-hint-trigger-toggle:hover {
+  opacity: 0.75 !important;
+}
+
+.cm-extension .tag-strategy-hint-trigger {
+  color: var(--cm-text, #374151) !important;
+  border-left: 2px solid #d1d5db;
+  padding-left: 8px !important;
+  margin: 0 0 10px 0 !important;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+  text-align: left !important;
+}
+
+body[data-theme="dark"] .cm-extension .tag-strategy-hint-trigger {
+  color: var(--cm-text, #f3f4f6) !important;
+  border-left-color: #4b5563;
+}
+
 .cm-extension .tag-strategy-hint-patterns {
   margin-top: 6px !important;
 }
@@ -876,16 +909,8 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
 
 .cm-extension .tag-strategy-hint-empty {
   color: rgba(255, 255, 255, 0.6) !important;
-  font-style: italic !important;
+  font-style: italic;
   text-align: center !important;
-  padding: 8px !important;
-}
-
-.cm-extension .tag-strategy-loading {
-  grid-column: 1 / -1 !important;
-  text-align: center !important;
-  color: rgba(255, 255, 255, 0.7) !important;
-  font-size: 12px !important;
   padding: 8px !important;
 }
 
@@ -912,17 +937,17 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
   margin-bottom: 8px !important;
   /* Clear floats */
   overflow: hidden !important;
-  zoom: 1 !important; /* IE fix */
+  zoom: 1; /* IE fix */
 }
 
 .tag-strategy-simple-grid.use-float::after {
   content: "" !important;
   display: table !important;
-  clear: both !important;
+  clear: both;
 }
 
 .tag-strategy-simple-grid.use-float .tag-strategy-button {
-  float: left !important;
+  float: left;
   width: calc(50% - 1px) !important;
   margin-right: 2px !important;
   margin-bottom: 2px !important;
@@ -931,26 +956,7 @@ body[data-theme="light"] .cm-extension .tag-strategy-hint-pattern {
 
 .tag-strategy-simple-grid.use-float .tag-strategy-button:nth-child(2n) {
   margin-right: 0 !important;
-  float: right !important;
-}
-
-/* SOLUTION 4: SUPER AGGRESSIVE OVERRIDE FOR STUBBORN CASES */
-body .problem-sidebar .problem-sidebar-section .cm-extension .tag-strategy-simple-grid {
-  display: grid !important;
-  grid-template-columns: repeat(2, 1fr) !important;
-  grid-gap: 0px !important;
-  width: 100% !important;
-  box-sizing: border-box !important;
-}
-
-body
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button {
-  grid-column: span 1 !important;
-  width: auto !important;
-  box-sizing: border-box !important;
+  float: right;
 }
 
 /* SOLUTION 5: INLINE-BLOCK APPROACH */
@@ -975,107 +981,25 @@ body
   width: calc(50% - 1px) !important;
   font-size: 10px !important; /* Restore font size */
   text-align: center !important;
-  vertical-align: top !important;
+  vertical-align: top;
   box-sizing: border-box !important;
-}
-
-/* NUCLEAR OPTION: FORCE 2-COLUMN WITH MAXIMUM SPECIFICITY */
-html
-  body
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .cm-extension .tag-strategy-simple-grid {
-  display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
-  grid-gap: 4px !important;
-  gap: 4px !important;
-  width: 100% !important;
-  box-sizing: border-box !important;
-  /* Ensure adequate height for all tags */
-  min-height: fit-content !important;
-  height: auto !important;
-  /* Override any possible flex properties */
-  flex-direction: unset !important;
-  flex-wrap: unset !important;
-  justify-content: unset !important;
-  align-items: unset !important;
-  align-content: unset !important;
-}
-
-html
-  body
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button {
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  flex-basis: auto !important;
-  flex-grow: 0 !important;
-  flex-shrink: 0 !important;
-  grid-column: span 1 !important;
-  box-sizing: content-box !important;
-  padding: 12px 16px !important;
-  font-size: 13px !important;
-  min-height: 40px !important;
-  height: auto !important;
-  line-height: 1.3 !important;
-  white-space: normal !important;
-  word-wrap: break-word !important;
 }
 
 /* Responsive adjustments for tag grid */
 @media screen and (max-width: 220px) {
   .tag-strategy-simple-grid,
-  .tag-strategy-simple-grid.use-flexbox,
-  .tag-strategy-simple-grid.use-float,
-  .tag-strategy-simple-grid.use-inline-block,
-  html
-    body
-    .problem-sidebar
-    .problem-sidebar-section.tag-strategy-container
-    .cm-extension .tag-strategy-simple-grid {
-    grid-template-columns: 1fr !important;
+.tag-strategy-simple-grid.use-flexbox,
+.tag-strategy-simple-grid.use-float,
+.tag-strategy-simple-grid.use-inline-block {
+    grid-template-columns: 1fr;
   }
 
   .tag-strategy-simple-grid.use-float .tag-strategy-button,
   .tag-strategy-simple-grid.use-inline-block .tag-strategy-button {
     width: 100% !important;
-    float: none !important;
+    float: none;
     margin-right: 0 !important;
   }
-}
-
-/* ============================================================================
-   COMPREHENSIVE TAG STRATEGY FIXES - DEFINITIVE SOLUTION
-   ============================================================================ */
-
-/* CRITICAL SCROLLING FIXES - Allow content scrolling - scoped to extension */
-.cm-extension .problem-sidebar {
-  /* Allow scrolling behavior */
-  overflow-y: visible !important;
-  overflow-x: hidden !important;
-  /* Smooth scrolling for better UX */
-  scroll-behavior: smooth !important;
-  /* Ensure content doesn't get cut off */
-  height: 100vh !important;
-  max-height: 100vh !important;
-}
-
-.cm-extension .cd-sidenav__content {
-  /* Critical: Allow proper scrolling when content expands */
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  /* Ensure full height usage with proper padding */
-  height: calc(100vh - 90px) !important;
-  max-height: calc(100vh - 90px) !important;
-  /* Add padding to prevent content cutoff */
-  padding-bottom: 5px !important;
-  /* Enable smooth scrolling */
-  scroll-behavior: smooth !important;
-  /* Fix webkit scrolling issues */
-  -webkit-overflow-scrolling: touch !important;
 }
 
 /* REMOVED - Using simplified .tag-strategy-button selector instead */
@@ -1115,7 +1039,7 @@ html
 
 /* FORCE VISIBILITY AND PREVENT HIDDEN BUTTONS */
 .tag-strategy-button {
-  visibility: visible !important;
+  visibility: visible;
   opacity: 1 !important;
   display: flex !important;
   position: relative !important;
@@ -1129,42 +1053,43 @@ html
 
 }
 
-/* PREVENT CONTENT CUTOFF ON SMALL SCREENS */
+/* PREVENT CONTENT CUTOFF ON SMALL SCREENS
+   Sticky on purpose -- the button needs to stay reachable without scrolling
+   on short viewports, and overlapping content behind it is fine by design.
+   What isn't fine is a visible sliver of content still showing past the bar:
+   `bottom: 0` only reaches the padding edge of .cm-sidenav__content, and the
+   panel around it (.cm-sidenav) carries its own var(--cm-content-padding)
+   (8-20px) below that content, at height:100vh -- real screen space between
+   the sticky bar and the actual bottom of the screen. A negative margin
+   can't close that gap: .cm-sidenav__content is `overflow-y: auto`, so
+   anything pushed past ITS OWN edge would just get clipped, not revealed.
+   The panel's own bottom padding has to shrink instead -- see the
+   .problink-scoped rule further down, same breakpoint. */
 @media screen and (max-height: 700px) {
-  .cd-sidenav__content {
-    padding-bottom: 5px !important;
-  }
 
   .problem-sidebar-actions {
     position: sticky !important;
-    bottom: 0 !important;
+    bottom: 0;
     background: var(--cm-bg) !important;
     z-index: 15 !important;
     padding-top: 4px !important;
     margin-top: 6px !important;
-    border-top: 1px solid var(--cm-border) !important;
-    border-top-color: transparent !important;
+    border-top: 1px solid var(--cm-border);
+    border-top-color: transparent;
+    /* Mask the strip below the bar. A bottom margin can't do this (it just
+       adds more scrollable space the content still shows through, and the
+       inline marginTop in ProblemDetail.jsx fights the margin rules anyway).
+       A shadow is painted-only, so it covers content scrolling under the gap
+       without extending the scroll height; the scroller clips any excess. */
+    box-shadow: 0 32px 0 0 var(--cm-bg);
   }
-}
 
-/* CUSTOM SCROLLBAR FOR BETTER UX */
-.cd-sidenav__content::-webkit-scrollbar {
-  width: 12px !important;
-}
-
-.cd-sidenav__content::-webkit-scrollbar-track {
-  background: var(--cm-dropdown-bg) !important;
-  border-radius: 6px !important;
-}
-
-.cd-sidenav__content::-webkit-scrollbar-thumb {
-  background: var(--cm-btn-bg) !important;
-  border-radius: 6px !important;
-  border: 2px solid var(--cm-dropdown-bg) !important;
-}
-
-.cd-sidenav__content::-webkit-scrollbar-thumb:hover {
-  background: var(--cm-active-blue) !important;
+  /* .cm-extension .cm-sidenav.problink (3 classes) already outranks the
+     unqualified base rule (main.css, 2 classes, no !important) that sets
+     this panel's padding -- no !important needed here either. */
+  .cm-extension .cm-sidenav.problink {
+    padding-bottom: 4px;
+  }
 }
 
 /* FINAL NUCLEAR APPROACH: ATTRIBUTE SELECTORS */
@@ -1198,107 +1123,18 @@ button[class*="tag-strategy"][type="button"] {
   border: 1px solid blue !important;
   background-color: rgba(0, 0, 255, 0.1) !important;
 }
-*/
-
-/* NUCLEAR SOLUTION: FORCE LARGE TAG BUTTONS - MAXIMUM SPECIFICITY */
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button {
-  /* Force large button sizing */
-  padding: 8px 16px !important;
-  font-size: 13px !important;
-  min-height: 40px !important;
-  height: auto !important;
-  line-height: 1.3 !important;
-
-  /* Override all width constraints */
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: none !important;
-  flex-basis: auto !important;
-  flex-grow: 1 !important;
-  flex-shrink: 0 !important;
-
-  /* Force proper display and sizing */
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  box-sizing: border-box !important;
-
-  /* Allow text wrapping for better display */
-  white-space: normal !important;
-  word-wrap: break-word !important;
-  text-align: center !important;
-
-  /* Enhanced visual styling */
-  font-weight: 600 !important;
-  border-radius: 8px !important;
-
-}
 
 /* Override the responsive media query that forces single column */
-@media screen and (max-width: 220px) {
-  html
-    body
-    div.cd-sidenav
-    div.cd-sidenav__content
-    .problem-sidebar-section.tag-strategy-container
-    .cm-extension .tag-strategy-simple-grid {
-    grid-template-columns: 1fr 1fr !important; /* Keep 2 columns even on narrow screens */
-  }
 
-  html
-    body
-    div.cd-sidenav
-    div.cd-sidenav__content
-    .problem-sidebar-section.tag-strategy-container
-    .tag-strategy-simple-grid
-    .tag-strategy-button {
-    width: auto !important;
-    min-width: 0 !important;
-    padding: 6px 12px !important; /* Adjusted padding for very narrow screens while still readable */
-    font-size: 12px !important;
-  }
-}
-
-/* Tag Strategy Grid - Compact layout with theme-appropriate styling */
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .cm-extension .tag-strategy-simple-grid {
-  display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
-  gap: 0px !important; /* Critical: No gap between grid items */
-  grid-gap: 0px !important; /* Fallback for older browsers */
-  width: 100% !important;
-  box-sizing: border-box !important;
-}
-
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-body
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button"],
+/* NOTE: despite sitting inside the "DEBUG MODE" comment above, this rule (and
+   everything below it down to this file's end) is NOT actually disabled --
+   the inline comment two lines up (starting "Override the responsive media
+   query") closed the outer comment early, since CSS comments don't nest, so
+   real parsing resumes right here. Confirmed live and left in place; only
+   the white-space/overflow/text-overflow below were wrong, truncating long
+   concept/complexity text instead of letting it wrap (main.css's earlier
+   .tag-strategy-button rule already tries to allow wrapping; this rule's
+   higher specificity was overriding it). */
 .tag-strategy-simple-grid .tag-strategy-button[type="button"] {
   /* Smaller, more compact pill styling */
   width: auto !important;
@@ -1314,9 +1150,10 @@ body
   font-weight: 500 !important;
   line-height: 1.2 !important;
   text-align: center !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  word-wrap: break-word !important;
+  overflow-wrap: break-word !important;
 
   /* Pill shape with smaller radius */
   border-radius: 16px !important;
@@ -1341,32 +1178,6 @@ body
   border: none !important; /* Remove border for cleaner look */
 }
 
-/* NUCLEAR HOVER STATE: Maximum Specificity - Removed yellow background */
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
-    .tag-strategy-no-hover
-  ),
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
-    .tag-strategy-no-hover
-  ),
-body
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button"]:hover:not(
-    .tag-strategy-button-expanded
-  ):not(.tag-strategy-no-hover),
 .tag-strategy-simple-grid
   .tag-strategy-button[type="button"]:hover:not(
     .tag-strategy-button-expanded
@@ -1377,26 +1188,6 @@ body
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
 }
 
-/* NUCLEAR EXPANDED STATE: Transform to tab shape with maximum specificity */
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-body
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"],
 .tag-strategy-simple-grid .tag-strategy-button-expanded[type="button"],
 .tag-strategy-button-expanded {
   /* TAB SHAPE: Rounded top corners, square bottom for seamless connection */
@@ -1420,26 +1211,6 @@ body
   border-bottom: none !important;
 }
 
-/* NUCLEAR EXPANDED HOVER: Prevent hover effects on expanded buttons */
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-body
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"]:hover,
 .tag-strategy-simple-grid .tag-strategy-button-expanded[type="button"]:hover,
 .tag-strategy-button-expanded:hover {
   transform: none !important;
@@ -1449,26 +1220,6 @@ body
   border-radius: 8px 8px 0 0 !important;
 }
 
-/* NUCLEAR DARK THEME: Maximum Specificity */
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-html
-  body[data-theme="dark"]
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-body[data-theme="dark"]
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button"],
 body[data-theme="dark"]
   .tag-strategy-simple-grid
   .tag-strategy-button[type="button"] {
@@ -1477,31 +1228,6 @@ body[data-theme="dark"]
   border: 1px solid var(--cm-link) !important;
 }
 
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
-    .tag-strategy-no-hover
-  ),
-html
-  body[data-theme="dark"]
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
-    .tag-strategy-no-hover
-  ),
-body[data-theme="dark"]
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button"]:hover:not(
-    .tag-strategy-button-expanded
-  ):not(.tag-strategy-no-hover),
 body[data-theme="dark"]
   .tag-strategy-simple-grid
   .tag-strategy-button[type="button"]:hover:not(
@@ -1511,25 +1237,6 @@ body[data-theme="dark"]
   color: var(--cm-text) !important;
 }
 
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-html
-  body[data-theme="dark"]
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-body[data-theme="dark"]
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"],
 body[data-theme="dark"]
   .tag-strategy-simple-grid
   .tag-strategy-button-expanded[type="button"],
@@ -1543,25 +1250,6 @@ body[data-theme="dark"] .tag-strategy-button-expanded {
   border-radius: 8px 8px 0 0 !important;
 }
 
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-html
-  body[data-theme="dark"]
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-body[data-theme="dark"]
-  .problem-sidebar
-  .problem-sidebar-section
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"]:hover,
 body[data-theme="dark"]
   .tag-strategy-simple-grid
   .tag-strategy-button-expanded[type="button"]:hover,
@@ -1575,7 +1263,7 @@ body[data-theme="dark"] .tag-strategy-button-expanded:hover {
 
 /* Strategy hint container - spans full grid width with seamless connection */
 .cm-extension .tag-strategy-hint {
-  grid-column: 1 / -1 !important;
+  grid-column: 1 / -1;
   width: 100% !important;
   margin-top: 0px !important; /* No gap between tab and content */
   margin-bottom: 16px !important;
@@ -1620,23 +1308,6 @@ body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
   }
 }
 
-/* Enhanced scrolling for problem sidebar - FIXED */
-.cd-sidenav__content {
-  /* Core scrolling setup */
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  scroll-behavior: smooth !important;
-  scrollbar-width: thin !important;
-
-  /* Ensure proper height and padding to prevent content cutoff */
-  height: calc(100vh - 90px) !important;
-  max-height: calc(100vh - 90px) !important;
-  padding-bottom: 5px !important;
-
-  /* Enable smooth scrolling on webkit */
-  -webkit-overflow-scrolling: touch !important;
-}
-
 /* Fix for strategy expansion - ensure smooth auto-scroll */
 .cm-extension .tag-strategy-hint {
   /* Smooth expansion animation */
@@ -1671,16 +1342,6 @@ body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
   }
 }
 
-/* Prevent sidebar from growing beyond viewport */
-.cd-sidenav.problem-sidebar-view {
-  height: 100vh !important;
-  max-height: 100vh !important;
-  overflow-x: hidden !important;
-  overflow-y: visible !important;
-  width: 100% !important;
-  max-width: 320px !important;
-}
-
 .cm-extension .problem-sidebar-section.tag-strategy-container {
   overflow: visible !important;
   position: relative !important;
@@ -1688,43 +1349,30 @@ body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
   margin-bottom: 4px !important;
 }
 
-/* ULTIMATE FIX: Force container height and scrolling - TARGET CORRECT CLASS */
-html body .cm-extension .cm-sidenav.problink .cm-sidenav__content,
-html body .cm-extension .cd-sidenav.problink .cd-sidenav__content,
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content {
+html body .cm-extension .cm-sidenav.problink .cm-sidenav__content {
   /* CRITICAL: Force maximum height and scrolling */
   overflow-y: auto !important;
+  /* Must be !important: `.cm-extension .cm-sidenav__content { overflow: visible
+     !important }` in main.css would otherwise win for the x axis, and visible-x
+     next to auto-y computes to auto, which adds a horizontal scrollbar to
+     Settings and the problem pages. */
   overflow-x: hidden !important;
   max-height: calc(100vh - 60px) !important;
   height: calc(100vh - 60px) !important;
-  scroll-behavior: smooth !important;
+  scroll-behavior: smooth;
   /* Ensure content can't escape container */
   position: relative !important;
   /* Use paint/style containment only - layout containment breaks native <select> dropdowns */
   contain: paint style !important;
 }
 
-/* Override height constraints when strategy map content is expanded */
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content:has(.expanded),
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content:has(.expanded),
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content.strategy-expanded,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content.strategy-expanded {
-  /* Allow full expansion without scroll bars when strategy content is expanded */
-  max-height: none !important;
-  height: auto !important;
-  overflow-y: visible !important;
-  /* Maintain horizontal constraints and remove layout containment */
-  overflow-x: hidden !important;
-  contain: none !important;
-}
-
-/* Ensure expanded strategy container takes full available space */
-.tag-strategy-container.expanded {
-  max-height: none !important;
-  height: auto !important;
-  overflow: visible !important;
-}
+/* Removed: a `:has(.expanded)` override that switched the panel to
+   `overflow-y: visible; max-height: none` the moment a strategy card opened, so
+   expanding one pushed content past the viewport instead of scrolling. The
+   panel now grows to fit and scrolls at the viewport edge, which covers the
+   case this was working around. Its `.strategy-expanded` variants and the
+   `.tag-strategy-container.expanded` rule went with it -- neither class is ever
+   applied; only .tag-strategy-hint receives `expanded`. */
 
 /* Ensure smooth transition when expanding/collapsing */
 .tag-strategy-container {
@@ -1732,88 +1380,62 @@ html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content.st
 }
 
 html body .cm-extension .cm-sidenav.problink,
-html body .cm-extension .cd-sidenav.problink,
-html body .cm-extension .cm-sidenav.problem-sidebar-view,
-html body .cm-extension .cd-sidenav.problem-sidebar-view,
-html body .problem-sidebar {
+html body .cm-extension .cm-sidenav.problem-sidebar-view {
   overflow-y: visible !important;
   /* Use paint/style containment only - layout containment breaks native <select> dropdowns */
   contain: paint style !important;
 }
 
-/* COPY EXISTING APP SCROLLBAR STYLING FOR PROBLEM SIDEBAR */
 html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar,
-html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar,
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar {
+html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar {
   width: 8px !important;
 }
 
 html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-track,
-html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-track,
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-track {
+html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track {
   background: var(--cm-bg) !important;
   border-radius: 4px !important;
 }
 
 html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb,
-html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb,
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb {
+html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb {
   background: var(--cm-dropdown-bg) !important;
   border-radius: 4px !important;
   transition: background-color 0.3s ease !important;
 }
 
 html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb:hover,
-html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb:hover {
+html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover {
   background: var(--cm-link) !important;
 }
 
-/* Dark theme scrollbar for problem sidebar */
 body[data-theme="dark"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-track {
+body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track {
   background: #1f2937 !important;
 }
 
 body[data-theme="dark"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb {
+body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb {
   background: #374151 !important;
 }
 
 body[data-theme="dark"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="dark"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb:hover {
+body[data-theme="dark"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover {
   background: #4b5563 !important;
 }
 
-/* Light theme scrollbar for problem sidebar */
 body[data-theme="light"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-track {
+body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-track {
   background: #f8fafc !important;
 }
 
 body[data-theme="light"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb {
+body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb {
   background: #e2e8f0 !important;
 }
 
 body[data-theme="light"] html body .cm-extension .cm-sidenav.problink .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problink .cd-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover,
-body[data-theme="light"] html body .cm-extension .cd-sidenav.problem-sidebar-view .cd-sidenav__content::-webkit-scrollbar-thumb:hover {
+body[data-theme="light"] html body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content::-webkit-scrollbar-thumb:hover {
   background: #cbd5e1 !important;
 }
 
@@ -1824,7 +1446,7 @@ body[data-theme="light"] html body .cm-extension .cd-sidenav.problem-sidebar-vie
   margin-bottom: 12px !important;
   position: relative !important;
   z-index: 1 !important;
-  grid-column: 1 / -1 !important;
+  grid-column: 1 / -1;
 }
 
 @keyframes expandStrategy {
@@ -1840,8 +1462,6 @@ body[data-theme="light"] html body .cm-extension .cd-sidenav.problem-sidebar-vie
   }
 }
 
-/* ===== NUCLEAR OVERRIDE: FORCE TAG BUTTON THEME COLORS ===== */
-/* Maximum specificity to override any existing rules */
 html
   body
   div.cm-sidenav
@@ -1849,13 +1469,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
 .cm-extension .tag-strategy-button,
 button.tag-strategy-button,
 [class*="tag-strategy-button"] {
@@ -1865,7 +1478,6 @@ button.tag-strategy-button,
   border-radius: 16px !important;
 }
 
-/* NUCLEAR OVERRIDE: Hover states */
 html
   body
   div.cm-sidenav
@@ -1873,15 +1485,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
-    .tag-strategy-no-hover
-  ),
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
     .tag-strategy-no-hover
   ),
 .cm-extension
@@ -1914,12 +1517,9 @@ button.tag-strategy-button:hover:not(.tag-strategy-button-expanded):not(
   margin-bottom: 16px !important; /* Space after content but not before */
 }
 
-/* ULTRA NUCLEAR: Override ALL possible conflicting rules with maximum specificity */
 html body[data-theme="light"] .tag-strategy-hint-content,
 html body[data-theme="dark"] .tag-strategy-hint-content,
-html body .problem-sidebar .tag-strategy-hint-content,
 html body .cm-extension .tag-strategy-hint-content,
-html body div.cd-sidenav div.cd-sidenav__content .tag-strategy-hint-content,
 body[data-theme="light"] .tag-strategy-hint-content,
 body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
   background-color: var(--cm-dropdown-bg) !important;
@@ -1932,116 +1532,6 @@ body[data-theme="dark"] .cm-extension .tag-strategy-hint-content {
   padding: 12px !important;
 }
 
-/* ULTRA NUCLEAR: Tag buttons with absolute maximum specificity */
-html
-  body[data-theme="light"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button[type="button"],
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button"] {
-  padding: 8px 12px !important;
-  margin: 4px !important;
-  min-height: 36px !important;
-  border-radius: 16px !important;
-  background-color: var(--cm-dropdown-bg) !important;
-  color: var(--cm-text) !important;
-  border: none !important;
-
-}
-
-/* ULTRA NUCLEAR: Expanded tab state with absolute maximum specificity */
-html
-  body[data-theme="light"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[type="button"],
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"] {
-  border-radius: 10px 10px 0px 0px !important; /* Updated for better connection */
-  margin: 0px !important;
-  margin-bottom: 0px !important;
-  background-color: var(--cm-dropdown-bg) !important;
-  color: var(--cm-text) !important;
-  border: none !important;
-  border-bottom: none !important;
-  z-index: 2 !important;
-}
-
-/* ULTRA NUCLEAR: Remove hover effects on expanded/active tabs - Maximum Specificity */
-html
-  body[data-theme="light"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[type="button"]:hover,
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded[class*="tag-strategy-button"]:hover,
 html
   body
   div.cm-sidenav
@@ -2049,13 +1539,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button-expanded:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
 .cm-extension .tag-strategy-button-expanded:hover,
 button.tag-strategy-button-expanded:hover,
 [class*="tag-strategy-button-expanded"]:hover {
@@ -2071,7 +1554,6 @@ button.tag-strategy-button-expanded:hover,
   border-radius: 10px 10px 0px 0px !important; /* Maintain tab shape on hover */
 }
 
-/* ULTIMATE NUCLEAR: Override the specific hover rule - NO YELLOW HOVER ON ANY EXPANDED TABS */
 html
   body
   div.cm-sidenav
@@ -2079,13 +1561,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button-expanded:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded:hover,
 .cm-extension .tag-strategy-button-expanded:hover,
 button.tag-strategy-button-expanded:hover,
 [class*="tag-strategy-button-expanded"]:hover,
@@ -2103,13 +1578,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   .tag-strategy-simple-grid button[aria-expanded="true"]:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  button[aria-expanded="true"]:hover,
 .cm-extension .tag-strategy-simple-grid button[aria-expanded="true"]:hover,
 .tag-strategy-simple-grid button[aria-expanded="true"]:hover,
 [class*="tag-strategy-button"][aria-expanded="true"]:hover {
@@ -2122,7 +1590,6 @@ html
   box-shadow: none !important; /* No hover shadow */
 }
 
-/* MEGA NUCLEAR: Target expanded tabs by class AND aria-expanded attribute */
 html
   body
   div.cm-sidenav
@@ -2130,13 +1597,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button-expanded,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button-expanded,
 .cm-extension .tag-strategy-button-expanded,
 button.tag-strategy-button-expanded,
 [class*="tag-strategy-button-expanded"],
@@ -2147,13 +1607,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   .tag-strategy-simple-grid button[aria-expanded="true"],
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  button[aria-expanded="true"],
 .cm-extension .tag-strategy-simple-grid button[aria-expanded="true"],
 .tag-strategy-simple-grid button[aria-expanded="true"],
 [class*="tag-strategy-button"][aria-expanded="true"] {
@@ -2165,7 +1618,6 @@ html
   z-index: 2 !important;
 }
 
-/* ULTIMATE NUCLEAR: Override the exact hover rule that's causing yellow with maximum specificity */
 html
   body
   div.cm-sidenav
@@ -2173,13 +1625,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button.tag-strategy-button-expanded:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button.tag-strategy-button-expanded:hover,
 .cm-extension .tag-strategy-button.tag-strategy-button-expanded:hover,
 button.tag-strategy-button.tag-strategy-button-expanded:hover,
 html
@@ -2189,13 +1634,6 @@ html
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
   button.tag-strategy-button[aria-expanded="true"]:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button[aria-expanded="true"]:hover,
 .cm-extension .tag-strategy-button[aria-expanded="true"]:hover,
 button.tag-strategy-button[aria-expanded="true"]:hover,
 html
@@ -2204,14 +1642,7 @@ html
   div.cm-sidenav__content
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
-  button.tag-strategy-button[class*="tag-strategy-button-expanded"]:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-button[class*="tag-strategy-button-expanded"]:hover {
+  button.tag-strategy-button[class*="tag-strategy-button-expanded"]:hover {
   background-color: var(
     --cm-dropdown-bg
   ) !important; /* Override the yellow hover */
@@ -2221,20 +1652,12 @@ html
   box-shadow: none !important;
 }
 
-/* ABSOLUTE NUCLEAR: Direct override with maximum possible specificity */
 html
   body
   div.cm-sidenav
   div.cm-sidenav__content
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
-  button.tag-strategy-button:hover.tag-strategy-button-expanded,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
   button.tag-strategy-button:hover.tag-strategy-button-expanded,
 html
   body
@@ -2245,13 +1668,6 @@ html
   button.tag-strategy-button[aria-expanded="true"]:hover,
 html
   body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  button.tag-strategy-button[aria-expanded="true"]:hover,
-html
-  body
   div.cm-sidenav
   div.cm-sidenav__content
   div.problem-sidebar-section.tag-strategy-container
@@ -2259,24 +1675,10 @@ html
   button[class*="tag-strategy-button"]:hover.tag-strategy-button-expanded,
 html
   body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  button[class*="tag-strategy-button"]:hover.tag-strategy-button-expanded,
-html
-  body
   div.cm-sidenav
   div.cm-sidenav__content
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
-  button[class*="tag-strategy-button"][aria-expanded="true"]:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
   button[class*="tag-strategy-button"][aria-expanded="true"]:hover {
   background-color: var(
     --cm-dropdown-bg
@@ -2284,7 +1686,6 @@ html
   color: var(--cm-text) !important;
 }
 
-/* JAVASCRIPT + CSS NUCLEAR APPROACH: Disable hover with new class */
 .tag-strategy-no-hover:hover,
 .tag-strategy-no-hover:hover,
 button.tag-strategy-no-hover:hover,
@@ -2295,21 +1696,13 @@ html body [class*="tag-strategy-no-hover"]:hover,
 html body div.cm-sidenav .tag-strategy-no-hover:hover,
 html body .cm-extension .tag-strategy-no-hover:hover,
 html body div.cm-sidenav div.cm-sidenav__content .tag-strategy-no-hover:hover,
-html body .cm-extension .problem-sidebar .tag-strategy-no-hover:hover,
 html
   body
   div.cm-sidenav
   div.cm-sidenav__content
   div.problem-sidebar-section.tag-strategy-container
   div.tag-strategy-simple-grid
-  button.tag-strategy-no-hover:hover,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid
-  .tag-strategy-no-hover:hover {
+  button.tag-strategy-no-hover:hover {
   background-color: var(
     --cm-dropdown-bg
   ) !important; /* Force theme background */
@@ -2321,49 +1714,12 @@ html
   margin: 0px !important; /* No margins */
 }
 
-/* ULTRA NUCLEAR: Force zero grid gap with maximum specificity */
-html
-  body[data-theme="light"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid,
-html
-  body[data-theme="dark"]
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid,
-html
-  body
-  .cm-extension
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .tag-strategy-simple-grid,
-html
-  body
-  div.cd-sidenav
-  div.cd-sidenav__content
-  .problem-sidebar
-  .problem-sidebar-section.tag-strategy-container
-  .cm-extension .tag-strategy-simple-grid {
-  gap: 0px !important;
-  grid-gap: 0px !important;
-  column-gap: 0px !important;
-  row-gap: 0px !important;
-  grid-column-gap: 0px !important;
-  grid-row-gap: 0px !important;
-}
-
-/* MEGA NUCLEAR: Force zero gap on ALL grid rules with maximum specificity */
 .tag-strategy-simple-grid,
 div.tag-strategy-simple-grid,
 .cm-extension .tag-strategy-simple-grid,
 body .tag-strategy-simple-grid,
 html body .tag-strategy-simple-grid,
 html body div .tag-strategy-simple-grid,
-html body div.cd-sidenav .tag-strategy-simple-grid,
-html body div.cd-sidenav div.cd-sidenav__content .tag-strategy-simple-grid,
 [class*="tag-strategy-simple-grid"] {
   gap: 0px !important;
   grid-gap: 0px !important;
@@ -2380,7 +1736,7 @@ html body .cm-extension .tag-strategy-simple-grid,
 body .cm-extension .tag-strategy-simple-grid,
 .cm-extension .tag-strategy-simple-grid {
   display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
+  grid-template-columns: 1fr 1fr;
   gap: 0px !important; /* Override the 6px gap */
   grid-gap: 0px !important;
   column-gap: 0px !important;
@@ -2420,13 +1776,16 @@ button.tag-strategy-button-expanded,
   margin-bottom: 16px !important;
   padding: 0px !important;
   padding-top: 0px !important;
-  grid-column: 1 / -1 !important;
+  grid-column: 1 / -1;
   position: relative !important;
   z-index: 5 !important;
 }
 
-/* Fix excessive empty space at bottom of sidebar */
-.cm-extension .cm-sidenav__content {
+/* Fix excessive empty space at bottom of sidebar.
+   Scoped away from problem-sidebar-view: its fixed height is the opposite of
+   what that view wants (grow to fit, scroll only at the viewport edge), and
+   being !important it beat the more specific rule that owns that view. */
+.cm-extension .cm-sidenav:not(.problem-sidebar-view) .cm-sidenav__content {
   display: flex !important;
   flex-direction: column !important;
   justify-content: flex-start !important;
@@ -2435,6 +1794,22 @@ button.tag-strategy-button-expanded,
   padding-bottom: 5px !important; /* Minimal padding */
   box-sizing: border-box !important;
 }
+
+/* The problem sidebar keeps the flex column, but not the fixed height. */
+.cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  padding-bottom: 5px !important;
+  box-sizing: border-box !important;
+}
+
+/* NOTE: `.problem-sidebar-view` above and here matches nothing in the live
+   DOM -- the Problem Details panel actually renders with class `problink`
+   (see ProblemTime.jsx), not `problem-sidebar-view`. This whole selector is
+   dead. Left as-is rather than deleted in this pass; the real container's
+   rules live under `.cm-sidenav.problink .cm-sidenav__content` (main.css and
+   further down in this file). */
 
 /* ============================================================================
    SKIP REASON PAGE STYLES

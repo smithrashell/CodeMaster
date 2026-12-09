@@ -18,7 +18,10 @@ function ProbGen() {
   const { isAppOpen, setIsAppOpen } = useNav();
   const { shouldRender, isClosing } = useAnimatedClose(isAppOpen);
   const [problems, setProblems] = useState([]);
-  const [cacheClearedRecently, setCacheClearedRecently] = useState(false);
+  // Tracked only so useSessionCacheListener can debounce repeat cache-clear
+  // messages; the session type it used to influence is now resolved in the
+  // background, so nothing reads the value here.
+  const [_cacheClearedRecently, setCacheClearedRecently] = useState(false);
 
   const sessionCreationAttempted = useRef(false);
   const lastSettingsHash = useRef(null);
@@ -48,8 +51,7 @@ function ProbGen() {
     setProblems,
     setSessionData,
     setShowInterviewBanner,
-    setShowRegenerationBanner,
-    cacheClearedRecently
+    setShowRegenerationBanner
   });
 
   useSessionCacheListener(

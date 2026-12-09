@@ -34,15 +34,15 @@ export const buildProblemData = (state, timerRef, timerState, sessionType, inter
   problem["timeWarningLevel"] = timeWarningLevel;
 
   if (sessionType && sessionType !== 'standard') {
-    const finalInterviewSignals = {
-      ...interviewSignals,
-      hintPressure: timeSpentInSeconds > 0 ? interviewSignals.hintsUsed / timeSpentInSeconds : 0,
-      transferAccuracy: null,
-      speedDelta: null,
-    };
-
-    problem["interviewSignals"] = finalInterviewSignals;
-    logger.info("Interview signals captured:", finalInterviewSignals);
+    // Only raw SIGNALS are captured here. transferAccuracy, speedDelta and
+    // hintPressure used to be written alongside them and were not signals at
+    // all: the first two were hardcoded null, and hintPressure was stored in
+    // hints-per-second while every consumer read it as hints-per-minute. All
+    // three are now derived at scoring time from hintsUsed and the attempt's
+    // own time_spent (interviewTransferMetrics.js), which also lets past
+    // sessions re-score if a metric's definition changes.
+    problem["interviewSignals"] = { ...interviewSignals };
+    logger.info("Interview signals captured:", problem["interviewSignals"]);
   }
 
   return problem;

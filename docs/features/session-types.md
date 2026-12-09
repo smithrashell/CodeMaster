@@ -14,7 +14,7 @@ CodeMaster uses four distinct session types to provide a comprehensive learning 
 | **Hints Available** | Unlimited | Maximum 2 per problem | None | Unlimited |
 | **Time Pressure** | None | Mild (1.5x allowance) | Strict interview timing | None |
 | **UI Mode** | Full feature set | Pressure indicators | Minimal clean interface | Standard |
-| **Readiness Requirement** | None | 70%+ accuracy, 3+ mastered tags | 80%+ accuracy, 70%+ transfer score | None |
+| **Readiness Requirement** | None | 70%+ accuracy, 3+ practiced DS×technique cells | 2+ mastered cells, accuracy & transfer score both meet the Readiness Threshold setting (default 80%) | None |
 | **Auto-Complete** | When all problems done | When all problems done | When all problems done | Auto-rotation based on parameters |
 
 ## 📖 Detailed Session Types
@@ -71,9 +71,9 @@ const sessionComposition = {
 #### Problem Mix Strategy
 ```javascript
 const interviewLikeMix = {
-  mastered: 0.6,      // 60% from mastered tags (confidence builders)
-  nearMastery: 0.3,   // 30% from near-mastered tags (skill validation)
-  challenging: 0.1    // 10% stretch problems (growth opportunities)
+  mastered: 0.6,      // 60% from mastered DS×technique cells (confidence builders)
+  nearMastery: 0.3,   // 30% from near-mastery cells (skill validation)
+  challenging: 0.1    // 10% stretch cells, one step off known ground via adjacency (growth opportunities)
 };
 ```
 

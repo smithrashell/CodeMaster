@@ -16,17 +16,17 @@ import logger from '../shared/utils/logging/logger.js';
 import { createDbHelper } from '../shared/db/core/dbHelperFactory.js';
 import { fetchProblemById, insertStandardProblems } from '../shared/db/stores/standard_problems.js';
 import { insertStrategyData } from '../shared/db/stores/strategy_data.js';
-import { buildTagRelationships } from '../shared/db/stores/tag_relationships.js';
-import { buildProblemRelationships } from '../shared/services/focus/relationshipService.js';
+import { getAllNodeIds, getNodeConfig } from '../shared/constants/masteryNodes.js';
 
 // Create dbHelper instance for test file usage
 const dbHelper = createDbHelper();
 import { getAllFromStore } from '../shared/db/core/common.js';
-import { getSessionById, getLatestSessionByType, evaluateDifficultyProgression, buildAdaptiveSessionSettings } from '../shared/db/stores/sessions.js';
-import { buildRelationshipMap } from '../shared/db/stores/problem_relationships.js';
+import { getSessionById, getLatestSessionByType, buildAdaptiveSessionSettings } from '../shared/db/stores/sessions.js';
+import { getActiveCells } from '../shared/db/stores/cellSelection.js';
+import { getRelatedProblems } from '../shared/db/stores/relatedProblemSelection.js';
+import { getAllNodeRelationshipStrengths } from '../shared/db/stores/node_relationships.js';
 import { addAttempt as addAttemptToDB, getMostRecentAttempt } from '../shared/db/stores/attempts.js';
-import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt } from '../shared/db/stores/tag_mastery.js';
-import { initializePatternLaddersForOnboarding, updatePatternLaddersOnAttempt } from '../shared/services/problem/problemladderService.js';
+import { getTagMastery, upsertTagMastery, updateTagMasteryForAttempt, getMasteryRequirements } from '../shared/db/stores/tag_mastery.js';
 
 /**
  * Helper function to create test problems in the `problems` store
@@ -260,10 +260,8 @@ export function initializeCoreBusinessTests() {
     try {
       const storeChecks = {
         standard_problems: await getAllFromStore('standard_problems'),
-        tag_relationships: await getAllFromStore('tag_relationships'),
-        problem_relationships: await getAllFromStore('problem_relationships'),
-        tag_mastery: await getAllFromStore('tag_mastery'),
-        pattern_ladders: await getAllFromStore('pattern_ladders')
+        node_relationships: await getAllFromStore('node_relationships'),
+        tag_mastery: await getAllFromStore('tag_mastery')
       };
 
       if (verbose) {
@@ -271,20 +269,6 @@ export function initializeCoreBusinessTests() {
         for (const [store, data] of Object.entries(storeChecks)) {
           console.log(`  ${store}: ${data.length} records`);
         }
-      }
-
-      // Initialize pattern ladders if not already present (required for mastery gate tests)
-      if (storeChecks.pattern_ladders.length === 0) {
-        if (verbose) {
-          console.log('🔧 Initializing pattern ladders for test environment...');
-        }
-        await initializePatternLaddersForOnboarding();
-        if (verbose) {
-          const ladders = await getAllFromStore('pattern_ladders');
-          console.log(`✅ Pattern ladders initialized: ${ladders.length} ladders`);
-        }
-      } else if (verbose) {
-        console.log(`✅ Pattern ladders already initialized: ${storeChecks.pattern_ladders.length} ladders`);
       }
 
       if (verbose) {
@@ -430,7 +414,6 @@ export function initializeCoreBusinessTests() {
       { name: 'Spaced Repetition (Leitner)', fn: testSpacedRepetition },
       { name: 'Data Persistence', fn: testDataPersistence },
       { name: 'Service Integration', fn: testServiceIntegration },
-      { name: 'Difficulty Progression (Ladders)', fn: testDifficultyProgression },
       { name: 'Problem Relationships', fn: testProblemRelationships },
       { name: 'Production Workflow (Multi-Session)', fn: testProductionWorkflow },
       { name: 'Mastery Gates (Volume + Uniqueness)', fn: testMasteryGates },
@@ -440,8 +423,7 @@ export function initializeCoreBusinessTests() {
       { name: 'Multi-Session Type Coexistence', fn: testMultiSessionCoexistence },
       { name: 'Tracking Session Rotation', fn: testTrackingSessionRotation },
       { name: 'Session Completion Flow', fn: testSessionCompletionFlow },
-      { name: 'Focus Tag Progression', fn: testFocusTagProgression },
-      { name: 'Onboarding Initialization', fn: testOnboardingInitialization }
+      { name: 'Focus Tag Progression', fn: testFocusTagProgression }
     ];
 
     for (const test of tests) {
@@ -529,27 +511,18 @@ export function initializeCoreBusinessTests() {
         typeof p.relationshipScore === 'number'
       );
 
-      // ENHANCED: Verify tag relationships exist using production approach
-      // Note: Tag relationships might be accessed through TagService or directly
+      // ENHANCED: Verify DS/technique nodes exist (bundled node_mastery.json,
+      // not a DB read -- tag_taxonomy's co-occurrence graph was replaced by
+      // node_relationships)
+      const knownNodeCount = getAllNodeIds().length;
+      const hasTagRelationships = knownNodeCount > 10; // Should have many nodes
+
+      // ENHANCED: Use production helper for the ground-truth chain/cell relatedness graph
       // Already imported statically
-      const db = await dbHelper.openDB();
-      const tx = db.transaction('tag_relationships', 'readonly');
-      const tagRelationships = await new Promise((resolve, reject) => {
-        const req = tx.objectStore('tag_relationships').getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-
-      const hasTagRelationships = tagRelationships.length > 10; // Should have many relationships
-
-      // ENHANCED: Use production helper for problem relationships
-      // Already imported statically
-      const relationshipMap = await buildRelationshipMap();
-
-      // Count total relationships from the map
       let problemRelationshipCount = 0;
-      for (const [, relatedProblems] of relationshipMap) {
-        problemRelationshipCount += Object.keys(relatedProblems).length;
+      for (const p of problems.slice(0, 5)) {
+        const related = await getRelatedProblems(p.leetcode_id || p.id, { limit: 10 });
+        problemRelationshipCount += related.length;
       }
 
       const hasProblemRelationships = problemRelationshipCount > 0;
@@ -569,7 +542,7 @@ export function initializeCoreBusinessTests() {
 
       return {
         success,
-        details: `Selected ${problems.length} problems: ${difficultyDistribution.Easy}E/${difficultyDistribution.Medium}M/${difficultyDistribution.Hard}H, ${uniqueTags.length} tags, ${tagRelationships.length} tag rels, ${problemRelationshipCount} prob rels${isLikelyOnboarding ? ' (onboarding)' : ''}`,
+        details: `Selected ${problems.length} problems: ${difficultyDistribution.Easy}E/${difficultyDistribution.Medium}M/${difficultyDistribution.Hard}H, ${uniqueTags.length} tags, ${knownNodeCount} known nodes, ${problemRelationshipCount} prob rels${isLikelyOnboarding ? ' (onboarding)' : ''}`,
         analysis: {
           problemCount: problems.length,
           difficultyDistribution,
@@ -578,7 +551,7 @@ export function initializeCoreBusinessTests() {
           hasTags,
           allProblemsValid: allProblemsHaveId,
           problemsHaveScores,
-          tagRelationshipsCount: tagRelationships.length,
+          knownNodeCount,
           problemRelationshipsCount: problemRelationshipCount,
           relationshipsUsed: hasTagRelationships && hasProblemRelationships,
           isLikelyOnboarding
@@ -853,29 +826,22 @@ export function initializeCoreBusinessTests() {
         }
       }
 
-      // Test 2: Verify seeded data exists (tag relationships should be populated)
-      // (db already opened above)
-      const tx = db.transaction('tag_relationships', 'readonly');
-      const tagRelationships = await new Promise((resolve, reject) => {
-        const req = tx.objectStore('tag_relationships').getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-
-      const tagRelationshipsPersisted = tagRelationships.length >= 68;
+      // Test 2: Verify bundled DS/technique nodes are present (node_mastery.json
+      // via masteryNodes.js, not a DB read -- tag_taxonomy is gone)
+      const knownNodeCount = getAllNodeIds().length;
+      const tagRelationshipsPersisted = knownNodeCount >= 30;
 
       const success = attemptPersisted && tagRelationshipsPersisted;
 
       return {
         success,
-        details: `Attempt persisted: ${attemptPersisted}, Tag relationships: ${tagRelationships.length}/68 expected records`,
+        details: `Attempt persisted: ${attemptPersisted}, Known nodes: ${knownNodeCount}/30 expected`,
         analysis: {
           attemptPersisted,
           attemptId: testProblem.problem_id,
-          tagRelationshipsCount: tagRelationships.length,
-          tagRelationshipsExpected: 68,
+          knownNodeCount,
+          knownNodeCountExpected: 30,
           tagRelationshipsPersisted,
-          tagRelationshipsMissing: tagRelationshipsPersisted ? 0 : (68 - tagRelationships.length)
         },
         duration: Date.now() - start
       };
@@ -953,139 +919,10 @@ export function initializeCoreBusinessTests() {
     }
   }
 
-  async function testDifficultyProgression(_verbose) {
-    const start = Date.now();
-    try {
-      // Test pattern ladder: difficulty should progress based on performance
-
-      // Reset session state to ensure we start from Easy difficulty
-      await StorageService.setSessionState('session_state', {
-        id: 'session_state',
-        num_sessions_completed: 1, // Just finished onboarding
-        current_difficulty_cap: 'Easy',
-        difficulty_time_stats: {
-          easy: { problems: 0, total_time: 0, avg_time: 0 },
-          medium: { problems: 0, total_time: 0, avg_time: 0 },
-          hard: { problems: 0, total_time: 0, avg_time: 0 }
-        },
-        escape_hatches: {
-          sessions_at_current_difficulty: 0,
-          last_difficulty_promotion: null,
-          sessions_without_promotion: 0,
-          activated_escape_hatches: []
-        }
-      });
-
-      // Session 1: Get initial problems (should be Easy after reset)
-      const session1 = await ProblemService.createSession();
-      if (!session1 || session1.length === 0) {
-        return {
-          success: false,
-          error: 'Failed to create session',
-          duration: Date.now() - start
-        };
-      }
-
-      const session1Difficulties = session1.map(p => p.difficulty);
-      const session1HasEasy = session1Difficulties.includes('Easy');
-
-      // Simulate mastering Easy problems (4 successful attempts - required for progression)
-      // Use real Easy LeetCode IDs: 104 (Max Depth Binary Tree), 136 (Single Number), 169 (Majority Element), 206 (Reverse Linked List)
-      const easyLeetcodeIds = [104, 136, 169, 206];
-      for (let i = 0; i < 4; i++) {
-        const easyProblem = session1.find(p => p.difficulty === 'Easy');
-        if (easyProblem) {
-          // Create test problem in problems store (production pattern)
-          const testProblem = await createTestProblem(easyLeetcodeIds[i]);
-
-          await AttemptsService.addAttempt({
-            problem_id: testProblem.problem_id,
-            session_id: 'progression-test',
-            success: true,
-            time_spent: 250000,
-            difficulty: 'Easy',
-            tags: easyProblem.tags || ['array'],
-            attempt_date: new Date().toISOString()
-          }, testProblem);
-        }
-      }
-
-      // Update difficulty_time_stats to reflect the 4 Easy problems completed
-      // This is normally done by updateSessionStateWithPerformance after session completion
-      const currentState = await StorageService.getSessionState('session_state');
-      if (!currentState.difficulty_time_stats) {
-        currentState.difficulty_time_stats = {
-          easy: { problems: 0, total_time: 0, avg_time: 0 },
-          medium: { problems: 0, total_time: 0, avg_time: 0 },
-          hard: { problems: 0, total_time: 0, avg_time: 0 }
-        };
-      }
-      currentState.difficulty_time_stats.easy.problems += 4;
-      currentState.difficulty_time_stats.easy.total_time += 4 * 250000;
-      currentState.difficulty_time_stats.easy.avg_time = currentState.difficulty_time_stats.easy.total_time / currentState.difficulty_time_stats.easy.problems;
-      await StorageService.setSessionState('session_state', currentState);
-
-      // Explicitly trigger difficulty progression evaluation (100% success on 4 Easy problems)
-      // Already imported statically
-      const userSettings = await StorageService.getSettings();
-      await evaluateDifficultyProgression(1.0, userSettings);
-
-      // Session 2: After mastering Easy, should see more Medium/Hard
-      const session2 = await ProblemService.createSession();
-      const session2Difficulties = session2.map(p => p.difficulty);
-      const session2HasMediumOrHard = session2Difficulties.some(d => d === 'Medium' || d === 'Hard');
-
-      // Count difficulty distribution
-      const session2MediumCount = session2Difficulties.filter(d => d === 'Medium').length;
-      const session2HardCount = session2Difficulties.filter(d => d === 'Hard').length;
-      const session2EasyCount = session2Difficulties.filter(d => d === 'Easy').length;
-
-      // Progression is working if we have harder problems after mastering easy
-      const hasProgression = session2HasMediumOrHard && (session2MediumCount + session2HardCount) >= session2EasyCount;
-
-      const success = session1HasEasy && session2HasMediumOrHard;
-
-      return {
-        success,
-        details: `Difficulty progression: session1=${session1Difficulties.join(',')}, session2=${session2MediumCount}M/${session2HardCount}H vs ${session2EasyCount}E`,
-        analysis: {
-          session1HasEasy,
-          session1Difficulties: session1Difficulties.join(','),
-          session2HasMediumOrHard,
-          session2Distribution: {
-            Easy: session2EasyCount,
-            Medium: session2MediumCount,
-            Hard: session2HardCount
-          },
-          hasProgression
-        },
-        duration: Date.now() - start
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
-        duration: Date.now() - start
-      };
-    }
-  }
-
   async function testProblemRelationships(_verbose) {
     const start = Date.now();
     try {
-      // Test that problem relationships guide next problem selection
-
-      // Use production helper to get relationship map
-      // Already imported statically
-      const relationshipMap = await buildRelationshipMap();
-
-      const hasRelationships = relationshipMap.size > 0;
-
-      // Count total relationships
-      let totalRelationships = 0;
-      for (const [, relatedProblems] of relationshipMap) {
-        totalRelationships += Object.keys(relatedProblems).length;
-      }
+      // Test that the ground-truth chain/cell relatedness graph guides next problem selection
 
       // Session 1: Get problems
       const session1 = await ProblemService.createSession();
@@ -1103,10 +940,13 @@ export function initializeCoreBusinessTests() {
       // Session problems have 'id' field which is the LeetCode ID
       const testProblem = await createTestProblem(problem1.id);
 
-      // Find relationships for this problem using production Map
-      const relatedProblems = relationshipMap.get(testProblem.leetcode_id);
-      const hasRelatedProblems = relatedProblems && Object.keys(relatedProblems).length > 0;
-      const relatedProblemIds = hasRelatedProblems ? Object.keys(relatedProblems).map(Number) : [];
+      // Find problems related to this one via the production structural graph
+      // Already imported statically
+      const relatedProblems = await getRelatedProblems(testProblem.leetcode_id, { limit: 10 });
+      const hasRelationships = relatedProblems.length > 0;
+      const hasRelatedProblems = hasRelationships;
+      const relatedProblemIds = relatedProblems.map((p) => p.id);
+      const totalRelationships = relatedProblemIds.length;
 
       // Record successful attempt on problem1
       await AttemptsService.addAttempt({
@@ -1322,9 +1162,6 @@ export function initializeCoreBusinessTests() {
     await addAttemptToDB(attemptRecord);
     await updateTagMasteryForAttempt(testProblem, attemptRecord);
 
-    // Use PRODUCTION code to update pattern ladders (same as in attemptsService.js)
-    await updatePatternLaddersOnAttempt(testProblem.leetcode_id || testProblem.id);
-
     return testProblem;
   }
 
@@ -1370,43 +1207,38 @@ export function initializeCoreBusinessTests() {
         : dbHelper;
       const db = await helper.openDB();
 
-      // Get tag relationships to find min_attempts_required
-      const tagRelTx = db.transaction(['tag_relationships'], 'readonly');
-      const tagRelStore = tagRelTx.objectStore('tag_relationships');
-      const arrayTagRel = await new Promise((resolve, reject) => {
-        const req = tagRelStore.get('array');
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-
-      const minAttemptsRequired = arrayTagRel?.min_attempts_required || 6;
-      const masteryThreshold = arrayTagRel?.mastery_threshold || 0.75;
-      const minUniqueRequired = Math.ceil(minAttemptsRequired * 0.7);
-      const arrayProblemIds = [1, 26, 27, 35, 53, 66, 80, 118, 119, 121, 152, 153, 169, 189, 217, 238, 268, 283, 287, 414];
-
-      // Create test-specific ladder with all test problems
-      const testLadder = {
-        tag: 'array',
-        lastUpdated: new Date().toISOString(),
-        problems: arrayProblemIds.map(id => ({
-          id,
-          leetcode_id: id,
-          attempted: false,
-          difficulty: 'Easy' // Doesn't matter for the test
-        }))
-      };
-
-      // Store the test ladder
-      const ladderTx = db.transaction(['pattern_ladders'], 'readwrite');
-      const ladderStore = ladderTx.objectStore('pattern_ladders');
-      await new Promise((resolve, reject) => {
-        const req = ladderStore.put(testLadder);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-
-      if (_verbose) {
-        console.log(`✅ Created test ladder for "array" with ${arrayProblemIds.length} problems`);
+      // Get mastery requirements for the "array" node from bundled
+      // node_mastery.json (not a DB read -- tag_taxonomy is gone)
+      const arrayRequirements = getMasteryRequirements('array');
+      const minAttemptsRequired = arrayRequirements.minAttemptsRequired || 6;
+      const masteryThreshold = arrayRequirements.masteryThreshold || 0.75;
+      const minUniqueRequired = arrayRequirements.minUniqueRequired || Math.ceil(minAttemptsRequired * 0.7);
+      // The array node needs ~42 distinct attempts AND a breadth gate (attempts must touch
+      // several distinct techniques), so a short hard-coded list can't pass. Build the id
+      // list round-robin across the array problems' primary techniques: any prefix of it
+      // spans as many techniques as possible, which satisfies the breadth gate within the
+      // first minAttemptsRequired attempts.
+      const standardProblems = await getAllFromStore('standard_problems');
+      const byTechnique = new Map();
+      for (const p of standardProblems) {
+        const id = Number(p.id);
+        if (p.primary_ds !== 'array' || !Number.isInteger(id)) continue;
+        const key = p.primary_technique || 'none';
+        if (!byTechnique.has(key)) byTechnique.set(key, []);
+        byTechnique.get(key).push(id);
+      }
+      const arrayProblemIds = [];
+      const wanted = minAttemptsRequired + 10;
+      const groups = [...byTechnique.values()];
+      for (let round = 0; arrayProblemIds.length < wanted; round++) {
+        let added = false;
+        for (const group of groups) {
+          if (round < group.length && arrayProblemIds.length < wanted) {
+            arrayProblemIds.push(group[round]);
+            added = true;
+          }
+        }
+        if (!added) break;
       }
 
       // Clear previous test attempts
@@ -1546,17 +1378,17 @@ export function initializeCoreBusinessTests() {
   async function testRelationshipMapUpdates(_verbose) {
     const start = Date.now();
     try {
-      // Test that solving problems updates the relationship map
-      // This validates dynamic problem recommendations
+      // Test that (1) the ground-truth structural graph is available before any
+      // attempts (bundled, never needs seeding) and (2) solving a problem writes
+      // real per-user node-relationship data (the personalization layer).
 
       // Already imported statically
-      // Already imported statically
 
-      // Get initial relationship map
-      const initialMap = await buildRelationshipMap();
-      const mapExists = initialMap && initialMap.size > 0;
+      // Structural relatedness is bundled -- should already work pre-attempt.
+      const initialRelated = await getRelatedProblems(1, { limit: 10 });
+      const mapExists = initialRelated.length > 0;
 
-      // Create and solve a test problem (LeetCode 1: Two Sum, has many relationships)
+      // Create and solve a test problem (LeetCode 1: Two Sum)
       const testProblem = await createTestProblem(1);
 
       await addAttemptToDB({
@@ -1567,24 +1399,25 @@ export function initializeCoreBusinessTests() {
         attempt_date: new Date()
       });
 
-      // addAttemptToDB completes transaction synchronously before returning
-      // Verify relationship map still works after update
-      const updatedMap = await buildRelationshipMap();
-      const mapStillValid = updatedMap && updatedMap.size > 0;
+      // Structural relatedness is unaffected by attempts (static graph) -- should
+      // still work identically.
+      const updatedRelated = await getRelatedProblems(1, { limit: 10 });
+      const mapStillValid = updatedRelated.length > 0;
 
-      // Check if test problem has relationships
-      const problemRelationships = updatedMap.get(testProblem.leetcode_id);
-      const hasRelationships = problemRelationships && Object.keys(problemRelationships).length > 0;
+      // The per-user node_relationships store should now have real entries --
+      // this is the part attempts actually write to.
+      const nodeStrengths = await getAllNodeRelationshipStrengths();
+      const hasRelationships = nodeStrengths.size > 0;
 
       const success = mapExists && mapStillValid && hasRelationships;
 
       return {
         success,
-        details: `Relationship map: exists=${mapExists ? '✅' : '❌'}, valid=${mapStillValid ? '✅' : '❌'}, hasRelations=${hasRelationships ? '✅' : '❌'}`,
+        details: `Structural graph: exists=${mapExists ? '✅' : '❌'}, valid=${mapStillValid ? '✅' : '❌'}, personalization written=${hasRelationships ? '✅' : '❌'}`,
         analysis: {
-          initialMapSize: initialMap?.size || 0,
-          updatedMapSize: updatedMap?.size || 0,
-          testProblemRelationships: problemRelationships ? Object.keys(problemRelationships).length : 0,
+          initialRelatedCount: initialRelated.length,
+          updatedRelatedCount: updatedRelated.length,
+          nodeRelationshipCount: nodeStrengths.size,
           mapExists,
           mapStillValid,
           hasRelationships
@@ -2066,31 +1899,23 @@ export function initializeCoreBusinessTests() {
   async function testFocusTagProgression(_verbose) {
     const start = Date.now();
     try {
-      // Test focus tag tier progression using real production functions
-      // Already imported statically
-      // Already imported statically
-
-      // Get initial learning state
+      // Test focus tag mastery-closeness progression using real production
+      // functions. There's no tier gate anymore -- the DS×Technique cell
+      // model owns progression -- so this just verifies focus tags stay
+      // populated as mastery changes, not that a "tier" advances.
       const initialState = await TagService.getCurrentLearningState();
-      const initialTier = initialState.currentTier;
       const initialFocusTags = initialState.focusTags || [];
 
       if (_verbose) {
-        console.log('Initial learning state:', {
-          tier: initialTier,
-          focusTags: initialFocusTags
-        });
+        console.log('Initial learning state:', { focusTags: initialFocusTags });
       }
 
-      // Get all tags in current tier
-      const tagRelationships = await getAllFromStore('tag_relationships');
-      const coreTags = tagRelationships
-        .filter(t => t.classification === 'Core Concept')
-        .map(t => t.id);
+      // Get Core Concept nodes from bundled node_mastery.json
+      const coreTags = getAllNodeIds().filter((id) => getNodeConfig(id)?.classification === 'Core Concept');
 
-      const hasValidInitialState = initialTier && initialFocusTags.length > 0;
+      const hasValidInitialState = initialFocusTags.length > 0;
 
-      // Master first 3 tags in current tier
+      // Master first 3 core nodes
       for (let i = 0; i < Math.min(3, coreTags.length); i++) {
         await upsertTagMastery({
           tag: coreTags[i],
@@ -2106,15 +1931,10 @@ export function initializeCoreBusinessTests() {
 
       // Get updated learning state
       const updatedState = await TagService.getCurrentLearningState();
-      const stillInSameTier = updatedState.currentTier === initialTier;
       const hasFocusTags = updatedState.focusTags && updatedState.focusTags.length > 0;
 
       if (_verbose) {
-        console.log('After mastering 3 tags:', {
-          tier: updatedState.currentTier,
-          focusTags: updatedState.focusTags,
-          stillSameTier: stillInSameTier
-        });
+        console.log('After mastering 3 nodes:', { focusTags: updatedState.focusTags });
       }
 
       // Verify focus tags are being tracked
@@ -2128,80 +1948,11 @@ export function initializeCoreBusinessTests() {
         details: `Progression: initial=${hasValidInitialState ? '✅' : '❌'} focus=${hasFocusTags ? '✅' : '❌'} valid=${focusTagsValid ? '✅' : '❌'}`,
         analysis: {
           hasValidInitialState,
-          initialTier,
           initialFocusCount: initialFocusTags.length,
-          updatedTier: updatedState.currentTier,
           updatedFocusCount: updatedState.focusTags?.length || 0,
           hasFocusTags,
           focusTagsValid,
           masteredTagsCount: 3
-        },
-        duration: Date.now() - start
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
-        duration: Date.now() - start
-      };
-    }
-  }
-
-  async function testOnboardingInitialization(_verbose) {
-    const start = Date.now();
-    try {
-      // Test simplified onboarding initialization - just verify data creation
-      // Already imported statically
-      // Already imported statically
-      // Already imported statically
-
-      // Check if pattern ladders already exist
-      const existingLadders = await getAllFromStore('pattern_ladders');
-      const hadExistingLadders = existingLadders.length > 0;
-
-      if (_verbose) {
-        console.log('Onboarding test:', {
-          existingLadders: existingLadders.length,
-          skippingInit: hadExistingLadders
-        });
-      }
-
-      // If no ladders exist, run initialization
-      if (!hadExistingLadders) {
-        await initializePatternLaddersForOnboarding();
-      }
-
-      // Verify: Pattern ladders exist
-      const ladders = await getAllFromStore('pattern_ladders');
-      const hasLadders = ladders.length > 0;
-
-      // NOTE: Tag mastery is no longer initialized during onboarding
-      // Tags are now added organically on first problem attempt
-      // This test only verifies ladder creation, not mastery initialization
-
-      // Verify: Focus tags have larger ladders (12 problems)
-      const arrayLadder = ladders.find(l => l.tag === 'array');
-      const hasArrayLadder = arrayLadder && arrayLadder.problems.length >= 5;
-
-      if (_verbose) {
-        console.log('After initialization:', {
-          ladders: ladders.length,
-          arrayLadderSize: arrayLadder?.problems.length
-        });
-      }
-
-      const success = hasLadders && hasArrayLadder;
-
-      return {
-        success,
-        details: `Onboarding: ladders=${hasLadders ? '✅' : '❌'} array=${hasArrayLadder ? '✅' : '❌'}`,
-        analysis: {
-          hadExistingLadders,
-          laddersCreated: ladders.length,
-          arrayLadderSize: arrayLadder?.problems.length || 0,
-          hasLadders,
-          hasArrayLadder,
-          note: 'Tag mastery initialized on first attempt, not during onboarding'
         },
         duration: Date.now() - start
       };
@@ -2275,7 +2026,7 @@ export function initializeCoreBusinessTests() {
       let seedResults = {};
       if (count > 1000 && !force) {
         if (verbose) console.log(`♻️ Test database already seeded: ${count} problems - SKIPPING`);
-        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, problemRelationships: true, sessionState: true };
+        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, sessionState: true };
       } else {
         if (verbose) console.log(`🌱 Seeding test database...`);
 
@@ -2286,14 +2037,12 @@ export function initializeCoreBusinessTests() {
         // Seed data
         await insertStandardProblems(db);
         await insertStrategyData(db);
-        await buildTagRelationships();
-        await buildProblemRelationships();
 
         // Initialize session state
         const stateTx = db.transaction(['session_state'], 'readwrite');
         await new Promise((resolve, reject) => {
           const req = stateTx.objectStore('session_state').put({
-            key: 'session_state',
+            id: 'session_state', // store keyPath is "id"; a "key" field makes put() throw DataError
             num_sessions_completed: 3, // Exit onboarding (threshold is 3)
             current_difficulty_cap: 'Medium',
             tag_index: 0,
@@ -2304,7 +2053,7 @@ export function initializeCoreBusinessTests() {
           req.onerror = () => reject(req.error);
         });
 
-        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, problemRelationships: true, sessionState: true };
+        seedResults = { standardProblems: true, strategyData: true, tagRelationships: true, sessionState: true };
         if (verbose) console.log('✅ Test database seeded successfully');
       }
 
@@ -2336,6 +2085,35 @@ export function initializeCoreBusinessTests() {
         error: error.message
       };
     }
+  };
+
+  // Step-by-step diagnosis of "session created with 0 problems". Run after
+  // enableTesting(): await diagnoseSessionCreation()
+  globalThis.diagnoseSessionCreation = async function() {
+    const out = {};
+    const step = async (name, fn) => {
+      try { out[name] = await fn(); } catch (e) { out[name] = `ERROR: ${e.message}`; }
+    };
+    const helper = globalThis._testDatabaseHelper;
+    await step('testDbActive', () => ({ active: !!globalThis._testDatabaseActive, dbName: helper?.dbName, version: helper?.version }));
+    await step('storeCounts', async () => {
+      const db = await helper.openDB();
+      const counts = {};
+      for (const n of ['standard_problems', 'problems', 'attempts', 'sessions', 'cell_progress', 'tag_mastery', 'session_state', 'strategy_data']) {
+        counts[n] = db.objectStoreNames.contains(n)
+          ? await new Promise((res) => { const r = db.transaction(n).objectStore(n).count(); r.onsuccess = () => res(r.result); r.onerror = () => res('err'); })
+          : 'MISSING';
+      }
+      return counts;
+    });
+    await step('activeCells', () => getActiveCells());
+    await step('adaptiveSettings', () => buildAdaptiveSessionSettings());
+    await step('createSession', async () => {
+      const problems = await ProblemService.createSession();
+      return { count: problems?.length, ids: (problems || []).map(p => p.leetcode_id || p.id) };
+    });
+    console.log('🔎 diagnoseSessionCreation:', JSON.stringify(out, null, 2));
+    return out;
   };
 
   // Convenience test runner
@@ -2373,7 +2151,6 @@ export function initializeCoreBusinessTests() {
   globalThis.testSpacedRepetition = wrapTest(testSpacedRepetition, 'testSpacedRepetition');
   globalThis.testDataPersistence = wrapTest(testDataPersistence, 'testDataPersistence');
   globalThis.testServiceIntegration = wrapTest(testServiceIntegration, 'testServiceIntegration');
-  globalThis.testDifficultyProgression = wrapTest(testDifficultyProgression, 'testDifficultyProgression');
   globalThis.testProblemRelationships = wrapTest(testProblemRelationships, 'testProblemRelationships');
   globalThis.testProductionWorkflow = wrapTest(testProductionWorkflow, 'testProductionWorkflow');
   globalThis.testMasteryGates = wrapTest(testMasteryGates, 'testMasteryGates');
@@ -2384,8 +2161,7 @@ export function initializeCoreBusinessTests() {
   globalThis.testTrackingSessionRotation = wrapTest(testTrackingSessionRotation, 'testTrackingSessionRotation');
   globalThis.testSessionCompletionFlow = wrapTest(testSessionCompletionFlow, 'testSessionCompletionFlow');
   globalThis.testFocusTagProgression = wrapTest(testFocusTagProgression, 'testFocusTagProgression');
-  globalThis.testOnboardingInitialization = wrapTest(testOnboardingInitialization, 'testOnboardingInitialization');
   globalThis.testSessionDateSorting = wrapTest(testSessionDateSorting, 'testSessionDateSorting');
 
-  console.log('✅ Core business logic tests initialized - 20 individual test functions available');
+  console.log('✅ Core business logic tests initialized - 19 individual test functions available');
 }

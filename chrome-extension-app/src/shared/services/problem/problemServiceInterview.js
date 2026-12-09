@@ -58,7 +58,12 @@ export async function createInterviewSession(mode, fetchAndAssembleInterviewProb
       session_type: mode,
       interviewConfig: interviewConfig.config,
       interviewMetrics: interviewConfig.interviewMetrics,
-      createdAt: interviewConfig.createdAt
+      createdAt: interviewConfig.createdAt,
+      // Baseline for the "level up" interview cadence: how many cells were
+      // mastered when this interview ran. shouldCreateInterviewSession compares
+      // today's count against it to detect new mastery. Read off the criteria
+      // already built above rather than re-querying node mastery.
+      masteredCellCount: interviewConfig.selectionCriteria?.masteredCells?.length ?? 0
     };
 
     const totalDuration = Date.now() - operationStart;
@@ -96,92 +101,147 @@ export async function createInterviewSession(mode, fetchAndAssembleInterviewProb
   }
 }
 
+/** Stable id for dedup across buckets — interview problems come from the user's `problems` store. */
+function problemKey(problem) {
+  return problem.leetcode_id ?? problem.id ?? problem.problem_id;
+}
+
 /**
- * Apply interview problem mix based on selection criteria
+ * Picks `count` problems for one bucket of the mix, preferring problems that
+ * sit at their own cell's current difficulty and whose solution chain the
+ * learner has actually met.
+ *
+ * Both preferences are SOFT, ordered rather than filtered — the house style
+ * everywhere else in cell selection (cellProblemSelection.js's identical
+ * chain-readiness tiebreak). An interview that can only be filled with
+ * off-target problems should still run; it just shouldn't reach for them
+ * while on-target ones are available.
+ * @param {Object[]} pool - classified problems carrying `_cell` and `_difficulty`
+ * @param {string[]} cells - the bucket's cells
+ * @param {number} count
+ * @param {Map<string,string>} difficultyTargets - cell id -> target tier
+ * @param {(problem:Object)=>boolean} isChainReady
+ * @param {Set} usedKeys - mutated: keys already taken by earlier buckets
+ * @returns {Object[]}
  */
-export function applyProblemMix(availableProblems, selectionCriteria, sessionLength, shuffleArray) {
+function pickForBucket(pool, cells, count, difficultyTargets, isChainReady, usedKeys) {
+  if (count <= 0 || !cells || cells.length === 0) return [];
+
+  const cellSet = new Set(cells);
+  const candidates = pool.filter((p) => cellSet.has(p._cell) && !usedKeys.has(problemKey(p)));
+
+  const ranked = candidates
+    .map((problem) => ({
+      problem,
+      onTarget: problem._difficulty === difficultyTargets.get(problem._cell) ? 0 : 1,
+      chainCold: isChainReady(problem) ? 0 : 1,
+      shuffle: Math.random()
+    }))
+    .sort((a, b) => a.onTarget - b.onTarget || a.chainCold - b.chainCold || a.shuffle - b.shuffle)
+    .slice(0, count)
+    .map((entry) => entry.problem);
+
+  ranked.forEach((p) => usedKeys.add(problemKey(p)));
+  return ranked;
+}
+
+/**
+ * Apply interview problem mix based on selection criteria.
+ *
+ * Three buckets, all sourced from real DS×Technique cells: mastered and
+ * near-mastery from node mastery, and the challenging/wildcard slice from
+ * pattern_stats adjacency (selectionCriteria.stretchCells).
+ *
+ * Within each bucket, problems at the cell's own current difficulty
+ * (cell_progress) come first, so an interview tests the tier the learner is
+ * actually working at instead of shuffling across every tier the cell has.
+ * @param {Object[]} availableProblems
+ * @param {Object} selectionCriteria
+ * @param {number} sessionLength
+ * @param {(problem:Object)=>boolean} [isChainReady]
+ * @returns {Object[]}
+ */
+export function applyProblemMix(availableProblems, selectionCriteria, sessionLength, isChainReady = () => true) {
   logger.info("Applying interview problem mix");
-  const { problemMix } = selectionCriteria;
+  const { problemMix, difficultyTargets = new Map() } = selectionCriteria;
 
   const masteredCount = Math.floor(sessionLength * (problemMix.mastered || 0));
   const nearMasteryCount = Math.floor(sessionLength * (problemMix.nearMastery || 0));
-  const challengingCount = sessionLength - masteredCount - nearMasteryCount;
+  // Both modes name this slice differently ("challenging" / "wildcard"); the
+  // remainder is whatever the first two buckets' floors left over.
+  const stretchCount = sessionLength - masteredCount - nearMasteryCount;
 
-  logger.info(`Problem distribution - Mastered: ${masteredCount}, Near-mastery: ${nearMasteryCount}, Challenging: ${challengingCount}`);
+  logger.info(`Problem distribution - Mastered: ${masteredCount}, Near-mastery: ${nearMasteryCount}, Stretch: ${stretchCount}`);
 
-  let selectedProblems = [];
+  const usedKeys = new Set();
+  const selectedProblems = [];
 
-  if (selectionCriteria.masteredTags && selectionCriteria.masteredTags.length > 0) {
-    const masteredProblems = availableProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.masteredTags.includes(tag.toLowerCase())
-      );
-    });
-    selectedProblems.push(...shuffleArray(masteredProblems).slice(0, masteredCount));
-    logger.info(`Added ${Math.min(masteredProblems.length, masteredCount)} mastered problems`);
+  const buckets = [
+    { name: "mastered", cells: selectionCriteria.masteredCells, count: masteredCount },
+    { name: "near-mastery", cells: selectionCriteria.nearMasteryCells, count: nearMasteryCount },
+    { name: "stretch", cells: selectionCriteria.stretchCells, count: stretchCount }
+  ];
+
+  for (const bucket of buckets) {
+    const picks = pickForBucket(
+      availableProblems, bucket.cells, bucket.count, difficultyTargets, isChainReady, usedKeys
+    );
+    selectedProblems.push(...picks);
+    logger.info(`Added ${picks.length}/${bucket.count} ${bucket.name} problems`);
   }
-
-  if (selectionCriteria.nearMasteryTags && selectionCriteria.nearMasteryTags.length > 0) {
-    const nearMasteryProblems = availableProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.nearMasteryTags.includes(tag.toLowerCase())
-      ) && !selectedProblems.includes(problem);
-    });
-    selectedProblems.push(...shuffleArray(nearMasteryProblems).slice(0, nearMasteryCount));
-    logger.info(`Added ${Math.min(nearMasteryProblems.length, nearMasteryCount)} near-mastery problems`);
-  }
-
-  const remainingProblems = availableProblems.filter(problem =>
-    !selectedProblems.includes(problem)
-  );
-  selectedProblems.push(...shuffleArray(remainingProblems).slice(0, challengingCount));
-  logger.info(`Added ${Math.min(remainingProblems.length, challengingCount)} challenging problems`);
 
   return selectedProblems;
 }
 
 /**
- * Filter problems by allowed tags
+ * Filter problems by allowed cells (DS×technique). Problems must already
+ * carry `_cell` — see interviewCellHelpers.js's attachInterviewCellClassification.
  */
-export function filterProblemsByTags(allProblems, selectionCriteria) {
-  if (selectionCriteria && selectionCriteria.allowedTags && selectionCriteria.allowedTags.length > 0) {
-    logger.info("Filtering by tags:", selectionCriteria.allowedTags);
-    const filteredByTags = allProblems.filter(problem => {
-      const problemTags = problem.Tags || [];
-      return problemTags.some(tag =>
-        selectionCriteria.allowedTags.includes(tag.toLowerCase())
-      );
-    });
+export function filterProblemsByCells(allProblems, selectionCriteria) {
+  if (selectionCriteria && selectionCriteria.allowedCells && selectionCriteria.allowedCells.length > 0) {
+    logger.info("Filtering by cells:", selectionCriteria.allowedCells);
+    const filteredByCells = allProblems.filter(problem =>
+      selectionCriteria.allowedCells.includes(problem._cell)
+    );
 
-    logger.info(`Problems matching tag criteria: ${filteredByTags.length}`);
+    logger.info(`Problems matching cell criteria: ${filteredByCells.length}`);
 
-    if (filteredByTags.length > 0) {
-      return filteredByTags;
+    if (filteredByCells.length > 0) {
+      return filteredByCells;
     } else {
-      logger.warn("No problems found matching interview tag criteria, using all problems");
+      logger.warn("No problems found matching interview cell criteria, using all problems");
       return allProblems;
     }
   } else {
-    logger.info("No tag filtering criteria provided, using all problems");
+    logger.info("No cell filtering criteria provided, using all problems");
     return allProblems;
   }
 }
 
 /**
- * Ensure we have sufficient problems for the session
+ * Tops the session up when the mix couldn't fill every slot — e.g. the
+ * learner has no mastered cells yet, so that bucket contributed nothing.
+ *
+ * Dedups on problem id rather than object identity: the buckets above rank
+ * and re-map their candidates, so identity is no longer a reliable "already
+ * picked" test.
  */
 export function ensureSufficientProblems(selectedProblems, availableProblems, sessionLength) {
   const result = [...selectedProblems];
-  while (result.length < sessionLength && availableProblems.length > result.length) {
-    const remaining = availableProblems.filter(p => !result.includes(p));
-    if (remaining.length > 0) {
-      result.push(remaining[Math.floor(Math.random() * remaining.length)]);
-    } else {
-      break;
-    }
+  const usedKeys = new Set(result.map(problemKey));
+
+  const remaining = availableProblems.filter((p) => !usedKeys.has(problemKey(p)));
+  for (let i = remaining.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
   }
+
+  for (const problem of remaining) {
+    if (result.length >= sessionLength) break;
+    result.push(problem);
+    usedKeys.add(problemKey(problem));
+  }
+
   return result;
 }
 

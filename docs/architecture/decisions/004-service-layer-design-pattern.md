@@ -3,6 +3,8 @@
 ## Status
 **Accepted** - Implemented with 17 specialized services
 
+> **Update note**: the `TagService.updateTagMasteryFromSession()` call in the example below no longer exists — mastery recalculation is `calculateTagMastery()` in `tag_mastery.js`. The service-layer pattern this ADR argues for still holds; only that one example call is stale. Left as-written otherwise, per this doc's nature as a point-in-time record.
+
 ## Context
 CodeMaster's Chrome extension requires complex business logic for spaced repetition learning, problem selection algorithms, session management, and analytics. We needed an architecture that would keep this logic organized, testable, and separated from UI concerns.
 

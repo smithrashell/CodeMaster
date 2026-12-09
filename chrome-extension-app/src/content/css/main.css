@@ -1,12 +1,23 @@
 /**
  * CodeMaster Extension Content Script Styles
- * 
+ *
  * This file contains styles for components injected into LeetCode pages.
- * !important declarations are REQUIRED to override host site styles.
- * 
+ *
+ * On !important: it is NOT required to beat the host site, despite what this
+ * header used to claim. Nearly every rule here targets extension-owned class
+ * names (.cm-*, .tag-strategy-*, .problem-sidebar-*) that LeetCode has no
+ * styles for at all, at (0,2,0) or higher, against Tailwind utilities at
+ * (0,1,0). What the !important pile actually fights is this stylesheet
+ * fighting itself: the same selector redefined further down, each redefinition
+ * escalating to clear the floor the previous one set. Reach for a more
+ * specific selector, or fix the duplicate, before reaching for !important.
+ *
+ * It IS still warranted on rules targeting bare elements (p, a, h3, svg,
+ * input) inside our container, where the host page genuinely competes.
+ *
  * Structure:
  * 1. CSS Custom Properties & Variables
- * 2. Base Extension Styles  
+ * 2. Base Extension Styles
  * 3. Menu Button Component
  * 4. Sidebar Components
  * 5. Problem List Components
@@ -55,7 +66,7 @@ div.cm-force-tooltip-visible {
   word-break: break-word !important;
   line-height: 1.4 !important;
   opacity: 1 !important;
-  visibility: visible !important;
+  visibility: visible;
   display: block !important;
   transform: translateZ(0) !important; /* Force hardware acceleration */
 }
@@ -91,7 +102,7 @@ div.cm-force-tooltip-visible {
   font-size: 14px !important;
   font-weight: 500 !important;
   outline: 2px solid var(--cm-link) !important;
-  outline-offset: 2px !important;
+  outline-offset: 2px;
 }
 
 .cm-extension .injected {
@@ -274,12 +285,12 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
     padding-top: 35px;
     gap: 10px;
   }
-  
+
   /* Reduce padding for form containers on small screens */
   .cm-extension .cm-sidenav__content:has(.form) {
     padding-top: 25px !important;
   }
-  
+
   .cm-extension .cm-sidenav a {
     font-size: 16px;
     padding: 10px 16px !important;
@@ -314,7 +325,7 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
 } */
 
 /* .cm-sidenav__content > *:not(:last-child) {
-  margin-bottom: 10px; 
+  margin-bottom: 10px;
 } */
 
 .cm-extension .cm-form-group {
@@ -655,7 +666,7 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
   width: 20px !important;
   height: 20px !important;
   border: 2px solid var(--cm-link) !important;
-  border-top: 2px solid transparent !important;
+  border-top: 2px solid transparent;
   border-radius: 50% !important;
   animation: cm-spin 1s linear infinite !important;
   margin: 16px auto !important;
@@ -707,7 +718,7 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
   padding: 16px !important;
   background-color: rgba(255, 255, 255, 0.05) !important;
   border-radius: 8px !important;
-  border-left: 4px solid var(--cm-highlight) !important;
+  border-left: 4px solid var(--cm-highlight);
 }
 
 .cm-extension .cm-stats-hint ul {
@@ -833,71 +844,9 @@ body[data-theme="light"] .cm-extension #cm-menuButton:hover {
   width: 16px !important;
   height: 16px !important;
   margin-right: 8px !important;
-  position: relative !important;
-  top: 2px !important;
+  vertical-align: middle !important;
   flex-shrink: 0 !important;
-}
-
-.cm-extension .cm-plus-icon::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 10px !important;
-  height: 2px !important;
-  background-color: var(--cm-highlight) !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-plus-icon::after {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 2px !important;
-  height: 10px !important;
-  background-color: var(--cm-highlight) !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-retry-icon::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 50% !important;
-  top: 50% !important;
-  width: 12px !important;
-  height: 12px !important;
-  border: 2px solid var(--cm-highlight) !important;
-  border-top: 2px solid transparent !important;
-  border-radius: 50% !important;
-  transform: translate(-50%, -50%) !important;
-}
-
-.cm-extension .cm-retry-icon::after {
-  content: "" !important;
-  position: absolute !important;
-  right: -1px !important;
-  top: 2px !important;
-  width: 0 !important;
-  height: 0 !important;
-  border-left: 4px solid var(--cm-highlight) !important;
-  border-top: 2px solid transparent !important;
-  border-bottom: 2px solid transparent !important;
-}
-
-/* Dark theme adjustments for icons */
-body[data-theme="dark"] .cm-extension .cm-plus-icon::before,
-body[data-theme="dark"] .cm-extension .cm-plus-icon::after {
-  background-color: var(--cm-highlight) !important;
-}
-
-body[data-theme="dark"] .cm-extension .cm-retry-icon::before {
-  border-color: var(--cm-highlight) !important;
-  border-top: 2px solid transparent !important;
-}
-
-body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
-  border-left-color: var(--cm-highlight) !important;
+  color: var(--cm-highlight) !important;
 }
 
 /* Problem Details Page Styling */
@@ -927,7 +876,7 @@ body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
   padding: 12px !important;
   background-color: rgba(255, 255, 255, 0.05) !important;
   border-radius: 8px !important;
-  border-left: 4px solid var(--cm-btn-bg) !important;
+  border-left: 4px solid var(--cm-btn-bg);
   max-width: 100% !important;
   box-sizing: border-box !important;
 }
@@ -955,7 +904,7 @@ body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
 }
 
 .cm-extension .cm-tags-section {
-  border-left-color: var(--cm-highlight) !important;
+  border-left-color: var(--cm-highlight);
 }
 
 .cm-extension .cm-tags-container {
@@ -977,7 +926,7 @@ body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
 
 .cm-extension .cm-no-tags {
   color: var(--cm-link) !important;
-  font-style: italic !important;
+  font-style: italic;
   opacity: 0.7 !important;
 }
 
@@ -1056,7 +1005,7 @@ body[data-theme="dark"] .cm-extension .cm-retry-icon::after {
 /* Dark Mode Specific Improvements */
 body[data-theme="dark"] .cm-extension .cm-detail-item {
   background-color: rgba(255, 255, 255, 0.08) !important;
-  border-left-color: var(--cm-btn-bg) !important;
+  border-left-color: var(--cm-btn-bg);
 }
 
 body[data-theme="dark"] .cm-extension .cm-detail-label {
@@ -1258,13 +1207,13 @@ body[data-theme="dark"]
 body[data-theme="dark"] #cm-menuButton {
   background-color: transparent !important; /* Transparent background */
   border: none !important;
-      
+
     transform: none;
     box-shadow: 0 2px 8px rgba(106, 114, 233, 1);
     backdrop-filter: blur(4px);
 
   /* transition: background-color 0.2s ease !important; */
-  transition: background-color 0.3s ease, transform 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  transition: background-color 0.3s ease, transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Dark Mode Color Logic: Black when closed, White when open */
@@ -1277,7 +1226,7 @@ body[data-theme="dark"] .cm-app-open #cm-menuButton {
   color: white !important; /* White logo when app is open */
   transition: color 0.3s ease !important; /* Smooth transition for color change */
 }
-/* 
+/*
 body[data-theme="dark"] #cm-menuButton:hover {
   background-color: #1d4ed8 !important; /* Darker blue on hover */
   /* transform: translateY(-1px) !important;
@@ -1301,39 +1250,44 @@ body[data-theme="dark"] #cm-menuButton:hover {
 /* Specific fix for problem submission forms */
 .cm-extension .cm-sidenav.problink .cm-sidenav__content {
   overflow-y: visible !important;
-  overflow-x: visible !important;
+  overflow-x: visible;
   pointer-events: auto !important;
   position: relative !important;
   z-index: 1000 !important;  /* Lower than dropdown z-index */
 }
 
-/* Override for problem sidebar to enable proper scrolling - HIGHEST PRIORITY */
+/* Problem sidebar: height follows content, scrolls only once it runs out of room.
+ *
+ * The panel is a flex child of .cm-sidenav (height: 100vh), so `flex: 0 1 auto`
+ * sizes it to its content and lets it shrink when the content would overflow the
+ * viewport -- no calc() guess at the header's height, which is what the old
+ * `height: calc(100vh - 70px)` was doing (it pinned the panel to full height
+ * whether or not there was anything in it). `min-height: 0` is required: flex
+ * items default to `min-height: auto`, which refuses to shrink below content
+ * size and would leave overflow-y with nothing to do.
+ *
+ * These four need no !important -- this selector is (0,4,0) against the base
+ * rule's (0,1,0), so it already wins. Only overflow does, because
+ * `.cm-extension .cm-sidenav__content` above declares `overflow: visible
+ * !important`, and an important declaration beats specificity.
+ */
 .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content {
+  height: auto;
+  max-height: none;
+  flex: 0 1 auto;
+  min-height: 0;
+
   overflow-y: auto !important;
-  overflow-x: hidden !important;
-  scroll-behavior: smooth !important;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
   /* Enhanced scroll management */
   overscroll-behavior: contain !important;
-  scroll-padding-top: 15px !important;
-  scroll-padding-bottom: 15px !important;
-  /* Ensure proper height for scrolling */
-  max-height: calc(100vh - 60px) !important;
-  padding-right: 8px !important;
-  /* Force override any conflicting rules */
-  min-height: auto !important;
+  scroll-padding-top: 15px;
+  scroll-padding-bottom: 15px;
+  padding-right: 8px;
   /* Center all content within the problem sidebar */
   align-items: center !important;
   text-align: center !important;
-}
-
-/* Override height constraints when strategy map content is expanded */
-.cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content:has(.expanded) {
-  /* Allow content to expand beyond viewport when strategy content is expanded */
-  max-height: none !important;
-  height: auto !important;
-  overflow-y: visible !important;
-  /* Maintain horizontal constraints */
-  overflow-x: hidden !important;
 }
 
 .cm-extension .cm-form-group {
@@ -1482,20 +1436,7 @@ body[data-theme="dark"] .cm-extension .cm-strategy-locked-tag {
 .cm-extension .cm-sidenav:not(.problink):not(.problem-sidebar-view) .cm-sidenav__content {
   overflow-y: hidden !important;
   max-height: calc(100vh - 80px) !important;
-  padding-right: 8px !important;
-}
-
-/* Hide scrollbar for main navigation unless content overflows */
-.cd-extension .cd-sidenav:not(.strategy-map) .cd-sidenav__content {
-  overflow-y: hidden !important;
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE/Edge */
-}
-
-.cd-extension
-  .cd-sidenav:not(.strategy-map)
-  .cd-sidenav__content::-webkit-scrollbar {
-  display: none; /* Chrome/Safari */
+  padding-right: 8px;
 }
 
 /* Custom Scrollbar Styling for Strategy Map */
@@ -1594,6 +1535,9 @@ body[data-theme="light"] .cm-extension .cm-strategy-locked-tag {
 .cm-extension .cm-sidenav:not(.problink):not(.problem-sidebar-view) .cm-sidenav__content {
   /* Force proper scrolling behavior */
   overflow-y: hidden !important;
+  /* Must be !important: `.cm-extension .cm-sidenav__content { overflow: visible
+     !important }` above would otherwise win, and visible-x next to hidden-y
+     computes to auto, which shows a horizontal scrollbar on the main menu. */
   overflow-x: hidden !important;
   /* Prevent content jumping */
   scroll-behavior: smooth !important;
@@ -1601,16 +1545,9 @@ body[data-theme="light"] .cm-extension .cm-strategy-locked-tag {
   min-height: auto !important;
 }
 
-/* CRITICAL: Force scrolling for problem sidebar - maximum specificity */
-body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content {
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  max-height: calc(100vh - 60px) !important;
-  scroll-behavior: smooth !important;
-  /* Center all content within the problem sidebar */
-  align-items: center !important;
-  text-align: center !important;
-}
+/* Removed: a duplicate of the problem-sidebar-view rule above, which re-declared
+   the same overflow/centering plus a competing `max-height: calc(100vh - 60px)`.
+   The panel's size is owned by that one rule now. */
 
 /* Enhanced tag button styling with maximum override power */
 .cm-extension .tag-strategy-button {
@@ -1644,14 +1581,14 @@ body .cm-extension .cm-sidenav.problem-sidebar-view .cm-sidenav__content {
   /* PREVENT SIZE CONFLICTS */
   box-sizing: border-box !important;
   flex-shrink: 0 !important;
-  flex-grow: 0 !important;
+  flex-grow: 0;
 }
 
 /* Strategy grid container enhancements */
 .cm-extension .tag-strategy-simple-grid {
   /* FORCE GRID LAYOUT */
   display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
+  grid-template-columns: 1fr 1fr;
   gap: 6px !important;
 
   /* PROPER SPACING */
@@ -1949,7 +1886,7 @@ body:has(.navbar) .cm-extension #cm-menuButton {
 /* Force visibility for tour demonstrations */
 .tour-force-visible {
   display: block !important;
-  visibility: visible !important;
+  visibility: visible;
   opacity: 1 !important;
   max-height: none !important;
   height: auto !important;

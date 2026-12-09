@@ -2,7 +2,7 @@
  * PageSpecificTour UI Components
  */
 
-import React from "react";
+import React, { useRef, useLayoutEffect } from "react";
 import { Card } from '../ui/Layout.jsx';
 import Text from '../ui/Text.jsx';
 import Badge from '../ui/Badge.jsx';
@@ -336,9 +336,33 @@ export function TourProgressBar({ currentStep, totalSteps, isDark }) {
 }
 
 // Tour card wrapper
+const CARD_VIEWPORT_MARGIN = 10;
+
 export function TourCard({ children, tourPosition, isDark }) {
+  const cardRef = useRef(null);
+
+  // The position is computed from an estimated card height, so a card with more
+  // text than the estimate runs off the bottom of the viewport and its Next
+  // button becomes unreachable. Measure the real card and pull it back in.
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+
+    el.style.top = `${tourPosition.top}px`;
+    const rect = el.getBoundingClientRect();
+    let delta = 0;
+    if (rect.bottom > window.innerHeight - CARD_VIEWPORT_MARGIN) {
+      delta = window.innerHeight - CARD_VIEWPORT_MARGIN - rect.bottom;
+    }
+    if (rect.top + delta < CARD_VIEWPORT_MARGIN) {
+      delta = CARD_VIEWPORT_MARGIN - rect.top;
+    }
+    if (delta !== 0) el.style.top = `${tourPosition.top + delta}px`;
+  });
+
   return (
     <div
+      ref={cardRef}
       style={{
         position: "absolute",
         top: tourPosition.top,

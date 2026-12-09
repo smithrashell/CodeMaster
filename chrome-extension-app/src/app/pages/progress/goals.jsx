@@ -21,12 +21,6 @@ const useCadenceSettings = () => {
   });
 };
 
-const useFocusPriorities = () => {
-  return useState({
-    primaryTags: [] // Empty until loaded from user settings/system recommendations
-  });
-};
-
 const useGuardrails = () => {
   return useState({
     maxNewProblems: 5, // System default (will be adjusted for onboarding to 4)
@@ -106,18 +100,11 @@ function updateLearningPlanData({
   setters
 }) {
   const { getAccuracyStatus, getProblemsStatus, getHintEfficiencyStatus } = getters;
-  const { setCadenceSettings, setFocusPriorities, setGuardrails, setTodaysProgress, setOutcomeTrends } = setters;
+  const { setCadenceSettings, setGuardrails, setTodaysProgress, setOutcomeTrends } = setters;
   // Update cadence settings with real user data, maintaining system defaults as fallbacks
   setCadenceSettings(_prev => ({
     sessionsPerWeek: appState.learningPlan.cadence?.sessionsPerWeek ?? 5,
     sessionLength: appState.learningPlan.cadence?.sessionLength ?? "auto"
-  }));
-
-  // Update focus priorities with real system recommendations and user preferences
-  setFocusPriorities(_prev => ({
-    primaryTags: appState.learningPlan.focus?.userFocusAreas ||
-                appState.learningPlan.focus?.systemFocusTags ||
-                ['Array', 'Hash Table', 'String', 'Sorting', 'Math'] // System default recommendations
   }));
 
   // Update guardrails with user-saved value or onboarding-aware default
@@ -147,7 +134,7 @@ function updateLearningPlanData({
 const createSettingsHandlers = (settings, handlers, _context) => {
   const { setters, debouncedSave } = handlers;
 
-  const { setCadenceSettings, setFocusPriorities, setGuardrails } = setters;
+  const { setCadenceSettings, setGuardrails } = setters;
 
   const handleCadenceChange = (field, value) => {
     setCadenceSettings(prev => {
@@ -162,14 +149,9 @@ const createSettingsHandlers = (settings, handlers, _context) => {
     debouncedSave();
   };
 
-  const handleFocusPrioritiesChange = (field, value) => {
-    setFocusPriorities(prev => ({ ...prev, [field]: value }));
-  };
-
   return {
     handleCadenceChange,
-    handleGuardrailChange,
-    handleFocusPrioritiesChange
+    handleGuardrailChange
   };
 };
 
@@ -204,21 +186,18 @@ function LoadingErrorStates({ loading, error, refresh }) {
 
 // Helper component for the main Goals layout
 function GoalsLayout({
-  appState,
   refresh,
   outcomeTrends,
   statusUtils,
   cadenceSettings,
-  focusPriorities,
   guardrails,
   todaysProgress,
   handlers,
-  saveSettings,
   navigate,
   isOnboarding
 }) {
   const { getStatusColor, getStatusText } = statusUtils;
-  const { handleCadenceChange, handleGuardrailChange, handleFocusPrioritiesChange } = handlers;
+  const { handleCadenceChange, handleGuardrailChange } = handlers;
   
   return (
     <Container size="xl" p="md">
@@ -257,13 +236,9 @@ function GoalsLayout({
         </Grid.Col>
 
         <Grid.Col span={{ base: 12, lg: 6 }}>
-          <FocusPrioritiesSection 
-            appState={appState}
-            focusPriorities={focusPriorities}
+          <FocusPrioritiesSection
             isOnboarding={isOnboarding}
             navigate={navigate}
-            onFocusPrioritiesChange={handleFocusPrioritiesChange}
-            onSaveSettings={saveSettings}
           />
         </Grid.Col>
       </Grid>
@@ -294,7 +269,6 @@ export function Goals() {
   
   // Initialize with system defaults - will be updated with real data via useEffect
   const [cadenceSettings, setCadenceSettings] = useCadenceSettings();
-  const [focusPriorities, setFocusPriorities] = useFocusPriorities();
   const [guardrails, setGuardrails] = useGuardrails();
   const [outcomeTrends, setOutcomeTrends] = useState({
     weeklyAccuracy: { value: 0, status: "loading", target: 75 },
@@ -324,28 +298,26 @@ export function Goals() {
 
   // Use refs to always have the latest state values for saving
   const cadenceSettingsRef = useRef(cadenceSettings);
-  const focusPrioritiesRef = useRef(focusPriorities);
   const guardrailsRef = useRef(guardrails);
   const saveTimeoutRef = useRef(null);
 
   // Update refs whenever state changes
   useEffect(() => {
     cadenceSettingsRef.current = cadenceSettings;
-    focusPrioritiesRef.current = focusPriorities;
     guardrailsRef.current = guardrails;
-  }, [cadenceSettings, focusPriorities, guardrails]);
+  }, [cadenceSettings, guardrails]);
 
   // Save settings function that reads from refs to get latest values
   const saveSettings = useCallback(async () => {
     try {
-      // Get current settings first to preserve other settings
+      // Get current settings first to preserve other settings (focusAreas
+      // included -- that's edited on the Settings grid, not this page)
       const currentSettings = await settingsMessaging.getAllSettings();
 
       const updatedSettings = {
         ...currentSettings,
         sessionsPerWeek: cadenceSettingsRef.current.sessionsPerWeek,
         sessionLength: cadenceSettingsRef.current.sessionLength,
-        focusAreas: focusPrioritiesRef.current.primaryTags,
         numberofNewProblemsPerSession: guardrailsRef.current.maxNewProblems,
         maxDifficulty: guardrailsRef.current.maxDifficulty
       };
@@ -374,9 +346,9 @@ export function Goals() {
 
   // Create handlers
   const handlers = createSettingsHandlers(
-    { cadenceSettings, focusPriorities, guardrails },
+    { cadenceSettings, guardrails },
     {
-      setters: { setCadenceSettings, setFocusPriorities, setGuardrails },
+      setters: { setCadenceSettings, setGuardrails },
       debouncedSave
     },
     { appState, isOnboarding }
@@ -388,7 +360,7 @@ export function Goals() {
         appState,
         isOnboarding,
         getters: { getAccuracyStatus, getProblemsStatus, getHintEfficiencyStatus },
-        setters: { setCadenceSettings, setFocusPriorities, setGuardrails, setTodaysProgress, setOutcomeTrends }
+        setters: { setCadenceSettings, setGuardrails, setTodaysProgress, setOutcomeTrends }
       });
     }
   }, [appState, isOnboarding]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -399,16 +371,13 @@ export function Goals() {
 
   return (
     <GoalsLayout
-      appState={appState}
       refresh={refresh}
       outcomeTrends={outcomeTrends}
       statusUtils={statusUtils}
       cadenceSettings={cadenceSettings}
-      focusPriorities={focusPriorities}
       guardrails={guardrails}
       todaysProgress={todaysProgress}
       handlers={handlers}
-      saveSettings={saveSettings}
       navigate={navigate}
       isOnboarding={isOnboarding}
     />

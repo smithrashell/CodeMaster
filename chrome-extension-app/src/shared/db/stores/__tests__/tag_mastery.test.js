@@ -1,7 +1,6 @@
 /**
  * Tests for tag_mastery.js
  *
- * Focus: calculateTagSimilarity pure function (exported)
  * DB functions (getTagMastery, upsertTagMastery) tested with mocked openDB.
  */
 
@@ -21,7 +20,15 @@ jest.mock('../../index.js', () => ({
   dbHelper: { openDB: jest.fn() },
 }));
 
-import { calculateTagSimilarity, getTagMastery, upsertTagMastery } from '../tag_mastery.js';
+import {
+  getTagMastery,
+  upsertTagMastery,
+  getMasteryRequirements,
+  getMasteryWindowSize,
+  calculateMasteryRatio,
+  calculateNodeMinimumAttempts,
+  extractNodeMasteryInputs,
+} from '../tag_mastery.js';
 import { dbHelper } from '../../index.js';
 
 // ---------------------------------------------------------------------------
@@ -55,300 +62,234 @@ function createMockDB({ getAllResult = [] } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// calculateTagSimilarity — pure function tests
+// extractNodeMasteryInputs — pure function tests
 // ---------------------------------------------------------------------------
 
-describe('calculateTagSimilarity', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+describe('extractNodeMasteryInputs', () => {
+  it('returns the node\'s real requirements plus zeroed inputs when there is no mastery record yet', () => {
+    const result = extractNodeMasteryInputs('array', null);
+    expect(result.requirements).toEqual(getMasteryRequirements('array'));
+    expect(result.totalAttempts).toBe(0);
+    expect(result.uniqueProblems).toBe(0);
+    expect(result.masteryRatio).toBe(0);
+    expect(result.breadthCount).toBe(0);
   });
 
-  // --- Direct match ---
-  describe('direct tag match', () => {
-    it('adds 2 to similarity for each directly matching tag', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // direct match: +2, difficulty same: *1.2 → 2.4
-      expect(result).toBeCloseTo(2.4, 5);
-    });
-
-    it('adds 2 for each matching tag pair (two matches)', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array', 'hash-table'],
-        tags2: ['array', 'hash-table'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Easy',
-        difficulty2: 'Easy',
-      });
-      // 2 direct matches: 4, difficulty same: *1.2 → 4.8
-      expect(result).toBeCloseTo(4.8, 5);
-    });
-
-    it('counts each pair — cross-product logic', () => {
-      // tags1 has 'array', tags2 has 'array' + 'tree': only 1 match
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array', 'tree'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // 1 direct match: 2, same difficulty: *1.2 → 2.4
-      expect(result).toBeCloseTo(2.4, 5);
-    });
-
-    it('returns 0 similarity when no tags match and no graph relations', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      expect(result).toBe(0);
-    });
-
-    it('handles empty tags arrays', () => {
-      const result = calculateTagSimilarity({
-        tags1: [],
-        tags2: [],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Easy',
-        difficulty2: 'Easy',
-      });
-      expect(result).toBe(0);
-    });
-
-    it('handles one empty tags array', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: [],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Easy',
-      });
-      expect(result).toBe(0);
-    });
+  it('derives attempts/unique/ratio/breadth from a real mastery record', () => {
+    const masteryRecord = {
+      total_attempts: 8,
+      attempted_problem_ids: [1, 2, 3, 2], // 3 unique
+      recent_results: [true, true, false, true],
+      techniques_touched: ['two pointers', 'sliding window'],
+    };
+    const result = extractNodeMasteryInputs('array', masteryRecord);
+    expect(result.uniqueProblems).toBe(3);
+    expect(result.totalAttempts).toBe(8);
+    // Delegates to calculateMasteryRatio with the node's own window, which is
+    // both the truncation and the decay scale -- not a bare unscoped call.
+    expect(result.masteryRatio).toBe(calculateMasteryRatio(masteryRecord, getMasteryWindowSize('array')));
+    expect(result.breadthCount).toBe(2); // techniques_touched, since "array" is a ds node
   });
 
-  // --- Indirect match via tagGraph ---
-  describe('indirect match via tagGraph', () => {
-    it('uses log10 scaling for indirect relationships', () => {
-      const associationScore = 9; // log10(9+1) = 1, scaled by 0.5 → 0.5
-      const tagGraph = { array: { 'two-pointers': associationScore } };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['two-pointers'],
-        tagGraph,
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // indirect score: log10(10) * 0.5 = 0.5, same difficulty: *1.2 → 0.6
-      expect(result).toBeCloseTo(0.6, 5);
-    });
-
-    it('uses log10 scaling with association score of 99', () => {
-      const associationScore = 99; // log10(100) = 2, scaled by 0.5 → 1.0
-      const tagGraph = { array: { tree: associationScore } };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph,
-        tagMastery: {},
-        difficulty1: 'Hard',
-        difficulty2: 'Hard',
-      });
-      // indirect: log10(100)*0.5 = 1.0, same difficulty: *1.2 → 1.2
-      expect(result).toBeCloseTo(1.2, 5);
-    });
-
-    it('does not apply indirect score when tagGraph entry missing for tag1', () => {
-      const tagGraph = { tree: { array: 5 } }; // tag1='array' not in graph as source
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph,
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      expect(result).toBe(0);
-    });
-
-    it('does not apply indirect score when tag2 not in tagGraph[tag1]', () => {
-      const tagGraph = { array: { 'hash-table': 5 } }; // tag2='tree' not in graph[array]
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph,
-        tagMastery: {},
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      expect(result).toBe(0);
-    });
+  it('reads ds_touched (not techniques_touched) for a technique node', () => {
+    const masteryRecord = {
+      total_attempts: 5,
+      attempted_problem_ids: [1],
+      recent_results: [true],
+      ds_touched: ['array', 'string', 'matrix'],
+    };
+    const result = extractNodeMasteryInputs('two pointers', masteryRecord);
+    expect(result.breadthCount).toBe(3);
   });
 
-  // --- Tag mastery decay effect ---
-  describe('tag mastery decay effect', () => {
-    it('increases similarity for unmastered tags with decayScore', () => {
-      const tagMastery = {
-        array: { mastered: false, decayScore: 2.0 },
-      };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph: {},
-        tagMastery,
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // mastery boost: 2.0 * 0.5 = 1.0, no match: base=1.0, same difficulty: *1.2 → 1.2
-      expect(result).toBeCloseTo(1.2, 5);
-    });
+  it('returns breadthCount 0 for an unregistered node id instead of throwing', () => {
+    const result = extractNodeMasteryInputs('not-a-real-node', { total_attempts: 4, ds_touched: ['array'] });
+    expect(result.breadthCount).toBe(0);
+  });
+});
 
-    it('does not boost similarity for mastered tags', () => {
-      const tagMastery = {
-        array: { mastered: true, decayScore: 2.0 },
-      };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph: {},
-        tagMastery,
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // mastered tag — no boost applied
-      expect(result).toBe(0);
-    });
+// ---------------------------------------------------------------------------
+// calculateNodeMinimumAttempts — pure function tests (2026-07-21 recalibration:
+// multiplier 1->3, ceiling 30->50, see docs/traversal-algorithm-spec.md §2)
+// ---------------------------------------------------------------------------
 
-    it('accumulates decay boosts from both tags1 and tags2', () => {
-      const tagMastery = {
-        array: { mastered: false, decayScore: 1.0 },
-        tree: { mastered: false, decayScore: 1.0 },
-      };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph: {},
-        tagMastery,
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // array boost: 0.5, tree boost: 0.5 → base=1.0, same difficulty: *1.2 → 1.2
-      expect(result).toBeCloseTo(1.2, 5);
-    });
-
-    it('skips tags not found in tagMastery', () => {
-      const tagMastery = {};
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['tree'],
-        tagGraph: {},
-        tagMastery,
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      expect(result).toBe(0);
-    });
+describe('calculateNodeMinimumAttempts', () => {
+  it('scales real hub nodes well past the old sqrt(x1) numbers, without exceeding the new ceiling', () => {
+    // array: 1392 total, 3 tiers -> base 6 + ceil(3*sqrt(139.2))=36 -> 42 (was 18)
+    expect(calculateNodeMinimumAttempts({ easy: 324, medium: 735, hard: 333 })).toBe(42);
+    // hash table: 404 total, 3 tiers -> base 6 + ceil(3*sqrt(40.4))=20 -> 26 (was 13)
+    expect(calculateNodeMinimumAttempts({ easy: 77, medium: 243, hard: 84 })).toBe(26);
   });
 
-  // --- getDifficultyWeight ---
-  describe('difficulty weight', () => {
-    it('applies 1.2x multiplier when difficulties are the same', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Easy',
-        difficulty2: 'Easy',
-      });
-      expect(result).toBeCloseTo(2 * 1.2, 5);
-    });
-
-    it('applies 1.0x multiplier when difficulty gap is 1', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Easy',
-        difficulty2: 'Medium',
-      });
-      expect(result).toBeCloseTo(2 * 1.0, 5);
-    });
-
-    it('applies 0.7x multiplier when difficulty gap is 2 (Easy vs Hard)', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Easy',
-        difficulty2: 'Hard',
-      });
-      expect(result).toBeCloseTo(2 * 0.7, 5);
-    });
-
-    it('falls back to Medium (2) for unknown difficulty strings', () => {
-      // Both unknown → gap = 0 → 1.2
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: 'Unknown',
-        difficulty2: 'Unknown',
-      });
-      expect(result).toBeCloseTo(2 * 1.2, 5);
-    });
-
-    it('treats null difficulty as Medium', () => {
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery: {},
-        difficulty1: null,
-        difficulty2: null,
-      });
-      // Both null → Medium (2) gap = 0 → 1.2
-      expect(result).toBeCloseTo(2 * 1.2, 5);
-    });
+  it('leaves tiny pools anchored at the floor (6), unchanged from before', () => {
+    // doubly-linked list: 2 total, 2 tiers -> base 4 + ceil(3*sqrt(0.2))=2 -> 6 (already at floor)
+    expect(calculateNodeMinimumAttempts({ easy: 0, medium: 1, hard: 1 })).toBe(6);
   });
 
-  // --- Combined scenarios ---
-  describe('combined direct match + decay + difficulty', () => {
-    it('combines direct match and mastery decay correctly', () => {
-      const tagMastery = {
-        array: { mastered: false, decayScore: 1.0 },
-      };
-      const result = calculateTagSimilarity({
-        tags1: ['array'],
-        tags2: ['array'],
-        tagGraph: {},
-        tagMastery,
-        difficulty1: 'Medium',
-        difficulty2: 'Medium',
-      });
-      // direct: 2, decay from array (in both tags1+tags2 concat) → 0.5 + 0.5 = 1.0
-      // base before difficulty = 3.0, * 1.2 → 3.6
-      expect(result).toBeCloseTo(3.6, 5);
-    });
+  it('treats missing problemCounts as an empty pool rather than throwing', () => {
+    expect(calculateNodeMinimumAttempts(undefined)).toBe(6);
+    expect(calculateNodeMinimumAttempts({})).toBe(6);
+  });
+
+  it('never exceeds the ceiling even for a hypothetical much larger pool', () => {
+    expect(calculateNodeMinimumAttempts({ easy: 5000, medium: 5000, hard: 5000 })).toBe(50);
+  });
+});
+
+describe('getMasteryRequirements — real-node wiring and synthetic-config fallback', () => {
+  it('computes minAttemptsRequired/minUniqueRequired live from a real node\'s problemCounts', () => {
+    const requirements = getMasteryRequirements('array');
+    expect(requirements.minAttemptsRequired).toBe(42);
+    expect(requirements.minUniqueRequired).toBe(30); // ceil(42 * 0.7)
+  });
+
+  it('falls back to node_mastery.json\'s own (old-formula) numbers for a node with no problemCounts at all', () => {
+    // "not-a-real-node" resolves to a null config -- no problemCounts, so this
+    // exercises the exact same fallback branch synthetic test configs rely on
+    // (see tag_mastery.real.test.js's makeNodeConfig-based suite, which mocks
+    // getNodeConfig with small explicit thresholds and no problemCounts at all --
+    // that whole suite is the real regression guard for this fallback staying in place).
+    const requirements = getMasteryRequirements('not-a-real-node');
+    expect(requirements.minAttemptsRequired).toBe(6);
+    expect(requirements.minUniqueRequired).toBe(5); // ceil(6 * 0.7)
+  });
+
+  it('clamps a baked breadth requirement that overshoots the node\'s available partners', () => {
+    // "doubly-linked list" is generated with availableTechniques 1 but
+    // minRequired 2 (the ds formula's max(2, ...) floor overshooting a corner
+    // node), which would be an unsatisfiable gate if read straight through.
+    expect(getMasteryRequirements('doubly-linked list').breadthMinRequired).toBe(1);
+  });
+
+  it('leaves a satisfiable baked breadth requirement alone', () => {
+    // array: ceil(0.25 * 28 available techniques) = 7, well under what exists
+    expect(getMasteryRequirements('array').breadthMinRequired).toBe(7);
+    // technique nodes are a flat min(2, availableDs) transferability check
+    expect(getMasteryRequirements('two pointers').breadthMinRequired).toBe(2);
+  });
+
+  it('reports no breadth gate for a node with no gate config at all', () => {
+    expect(getMasteryRequirements('not-a-real-node').breadthMinRequired).toBeNull();
+  });
+
+  it('clamps minUniqueRequired to the node\'s pool when the pool is smaller than the derived requirement', () => {
+    // 2-problem pools: ceil(6 * 0.7) = 5 distinct problems, but only 2 exist.
+    // Volume is unaffected -- 6 ATTEMPTS across 2 problems is reachable.
+    for (const nodeId of ['doubly-linked list', 'memoization', 'monotonic queue']) {
+      const requirements = getMasteryRequirements(nodeId);
+      expect(requirements.minUniqueRequired).toBe(2);
+      expect(requirements.minAttemptsRequired).toBe(6);
+    }
+  });
+
+  it('leaves minUniqueRequired alone when the pool is bigger than the requirement', () => {
+    expect(getMasteryRequirements('array').minUniqueRequired).toBe(30); // pool 1392
+    expect(getMasteryRequirements('geometry').minUniqueRequired).toBe(7); // pool 8, tight but legal
+  });
+});
+
+describe('getMasteryWindowSize', () => {
+  it('keeps the full 20-attempt window for nodes whose volume requirement reaches it', () => {
+    expect(getMasteryWindowSize('array')).toBe(20); // volume 42
+    expect(getMasteryWindowSize('hash table')).toBe(20); // volume 26
+  });
+
+  it('scales the window down to the volume requirement for mid-sized nodes', () => {
+    expect(getMasteryWindowSize('linked list')).toBe(13);
+    expect(getMasteryWindowSize('binary tree')).toBe(14);
+  });
+
+  it('floors the window so a small node cannot be forced to a perfect record', () => {
+    // volume 6, threshold 0.85 -- an unfloored 6-wide window would demand 6/6.
+    expect(getMasteryWindowSize('doubly-linked list')).toBe(10);
+    expect(getMasteryWindowSize('memoization')).toBe(10);
+  });
+
+  it('falls back to the flat window for configs with no pool to scale against', () => {
+    expect(getMasteryWindowSize('not-a-real-node')).toBe(20);
+  });
+});
+
+describe('calculateMasteryRatio windowing', () => {
+  const record = {
+    // 20 stored results: 5 failures, then 15 successes
+    recent_results: [...Array(5).fill(false), ...Array(15).fill(true)],
+    total_attempts: 20,
+    successful_attempts: 15,
+  };
+
+  it('judges only the most recent N when a window is given', () => {
+    expect(calculateMasteryRatio(record, 10)).toBe(1); // last 10 are all successes
+  });
+
+  it('still falls back to the cumulative rate when there is no buffer at all', () => {
+    expect(calculateMasteryRatio({ recent_results: [], total_attempts: 4, successful_attempts: 3 }, 10)).toBe(0.75);
+  });
+
+  it('applies the node\'s own window to a record still carrying a longer buffer', () => {
+    // A record written before per-node windows existed keeps 20 entries; a
+    // 10-wide node must not be judged over all 20 while waiting to be trimmed.
+    const inputs = extractNodeMasteryInputs('memoization', record);
+    expect(inputs.masteryRatio).toBe(1);
+  });
+});
+
+describe('calculateMasteryRatio recency weighting', () => {
+  const ratioOf = (results, windowSize) =>
+    calculateMasteryRatio({ recent_results: results, total_attempts: results.length, successful_attempts: results.filter(Boolean).length }, windowSize);
+
+  it('separates an improving record from a declining one with the same raw count', () => {
+    const improving = [...Array(5).fill(false), ...Array(5).fill(true)]; // oldest first
+    const declining = [...Array(5).fill(true), ...Array(5).fill(false)];
+
+    // Both are 5/10 flat. Weighted, the recent half dominates.
+    expect(ratioOf(improving, 10)).toBeGreaterThan(0.6);
+    expect(ratioOf(declining, 10)).toBeLessThan(0.4);
+  });
+
+  it('moves on every success, including one that displaces an older success', () => {
+    // The real failure case, from an observed hash table record: 12/20 with
+    // the four OLDEST entries all successes, so the next four successes each
+    // evict a success and a flat count reports an unchanged 60% four times.
+    let buffer = [true, true, true, true, false, true, false, false, false, true,
+      false, false, true, false, true, true, false, true, true, true];
+
+    let previous = ratioOf(buffer, 20);
+    expect(buffer.filter(Boolean).length / buffer.length).toBe(0.6);
+
+    for (let i = 0; i < 4; i++) {
+      buffer = [...buffer.slice(1), true];
+      const current = ratioOf(buffer, 20);
+      expect(current).toBeGreaterThan(previous);
+      // ...while the flat count it replaces stays frozen at 60% throughout
+      expect(buffer.filter(Boolean).length / buffer.length).toBe(0.6);
+      previous = current;
+    }
+  });
+
+  it('moves down on every failure, including one that displaces an older failure', () => {
+    let buffer = [false, false, false, false, true, true, true, true, true, true];
+    let previous = ratioOf(buffer, 10);
+
+    for (let i = 0; i < 3; i++) {
+      buffer = [...buffer.slice(1), false];
+      const current = ratioOf(buffer, 10);
+      expect(current).toBeLessThan(previous);
+      previous = current;
+    }
+  });
+
+  it('leaves all-success and all-failure records at the extremes', () => {
+    expect(ratioOf(Array(20).fill(true), 20)).toBe(1);
+    expect(ratioOf(Array(20).fill(false), 20)).toBe(0);
+  });
+
+  it('weights by the node\'s window, not by how full the buffer happens to be', () => {
+    // Same 3 results judged by a 10-wide node and a 20-wide node. The wider
+    // window decays more slowly, so the oldest entry -- a failure here --
+    // keeps more influence and drags its ratio further down.
+    const results = [false, true, true];
+    expect(ratioOf(results, 10)).toBeGreaterThan(ratioOf(results, 20));
   });
 });
 

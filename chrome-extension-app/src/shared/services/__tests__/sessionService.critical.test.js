@@ -19,7 +19,6 @@ import {
 // Mock the database modules
 jest.mock("../../db/stores/sessions");
 jest.mock("../../db/stores/tag_mastery");
-jest.mock("../../db/stores/problem_relationships");
 jest.mock("../../db/stores/standard_problems");
 jest.mock("../../db/stores/sessionAnalytics");
 jest.mock("../problem/problemService");

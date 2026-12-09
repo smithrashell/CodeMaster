@@ -5,8 +5,6 @@ import {
   getStatsData,
   getSessionHistoryData,
   getProductivityInsightsData,
-  getTagMasteryData,
-  getLearningPathData,
   getLearningEfficiencyData,
   getFocusAreaAnalytics,
   clearFocusAreaAnalyticsCache,
@@ -16,11 +14,11 @@ import { StorageService } from "../../shared/services/storage/storageService.js"
 import { TagService } from "../../shared/services/attempts/tagServices.js";
 import { HabitLearningHelpers } from "../../shared/services/session/sessionHabitLearning.js";
 import { HintInteractionService } from "../../shared/services/hints/hintInteractionService.js";
-import FocusCoordinationService from "../../shared/services/focus/focusCoordinationService.js";
 import { getAllSessions } from "../../shared/db/stores/sessions.js";
 import { calculateTagMastery } from "../../shared/db/stores/tag_mastery.js";
 import { getAllAttempts } from "../../shared/db/stores/attempts.js";
 import { fetchAllProblems } from "../../shared/db/stores/problems.js";
+import { realignActiveCellPointer } from "../../shared/services/cells/cellTraversalService.js";
 
 export const dashboardHandlers = {
   getDashboardStatistics: (request, _dependencies, sendResponse, finishRequest) => {
@@ -43,7 +41,6 @@ export const dashboardHandlers = {
   getGoalsData: (request, _dependencies, sendResponse, finishRequest) => {
     (async () => {
       try {
-        const focusDecision = await FocusCoordinationService.getFocusDecision("session_state");
         const settings = await StorageService.getSettings();
 
         const [allSessions, allAttempts, allProblems, hintsUsed] = await Promise.all([
@@ -65,23 +62,8 @@ export const dashboardHandlers = {
           })()
         ]);
 
-        const focusAreas = focusDecision.activeFocusTags;
-        const userFocusAreas = focusDecision.userPreferences;
-        const systemFocusTags = focusDecision.systemRecommendation;
-
-        console.log("Goals data using coordination service:", {
-          focusAreas,
-          userFocusAreas,
-          systemFocusTags,
-          reasoning: focusDecision.algorithmReasoning
-        });
-
         const result = await getGoalsData(request.options || {}, {
           settings,
-          focusAreas,
-          userFocusAreas,
-          systemFocusTags,
-          focusDecision,
           allSessions,
           allAttempts,
           allProblems,
@@ -121,16 +103,13 @@ export const dashboardHandlers = {
     return true;
   },
 
-  getTagMasteryData: (request, _dependencies, sendResponse, finishRequest) => {
-    getTagMasteryData(request.options || {})
-      .then((result) => sendResponse({ result }))
-      .catch((error) => sendResponse({ error: error.message }))
-      .finally(finishRequest);
-    return true;
-  },
-
   recalculateTagMastery: (_request, _dependencies, sendResponse, finishRequest) => {
+    // Recompute node/cell mastery from full attempt history, then re-check
+    // whether the active cell pointer still holds up under that fresh data
+    // (realignActiveCellPointer only ever redirects a cell with zero real
+    // attempts of its own -- never discards practice progress).
     calculateTagMastery()
+      .then(() => realignActiveCellPointer())
       .then(() => sendResponse({ result: { success: true } }))
       .catch((error) => sendResponse({ error: error.message }))
       .finally(finishRequest);
@@ -140,85 +119,26 @@ export const dashboardHandlers = {
   getLearningStatus: (_request, _dependencies, sendResponse, finishRequest) => {
     (async () => {
       try {
-        const cadenceData = await HabitLearningHelpers.getTypicalCadence();
+        // Full completed-session history, not getTypicalCadence()'s rolling
+        // 30-day window -- see getPracticeHistoryStatus's own docs for why
+        // that window's fallbacks made this page tell long-time users to
+        // "practice for 14 more days".
+        const status = await HabitLearningHelpers.getPracticeHistoryStatus();
 
         sendResponse({
-          totalSessions: cadenceData.totalSessions || 0,
-          learningPhase: cadenceData.learningPhase ?? true,
-          confidenceScore: cadenceData.confidenceScore || 0,
-          dataSpanDays: cadenceData.dataSpanDays || 0
+          totalSessions: status.totalSessions || 0,
+          learningPhase: status.learningPhase ?? true,
+          dataSpanDays: status.dataSpanDays || 0
         });
       } catch (error) {
         console.error("Error in getLearningStatus handler:", error);
         sendResponse({
           totalSessions: 0,
           learningPhase: true,
-          confidenceScore: 0,
           dataSpanDays: 0
         });
       }
     })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  getFocusAreasData: (_request, _dependencies, sendResponse, finishRequest) => {
-    (async () => {
-      try {
-        const sessionState = await StorageService.getSessionState();
-        const focusAreas = sessionState?.current_focus_tags || [];
-
-        console.log("Dashboard focus areas (active session only):", {
-          hasSessionState: !!sessionState,
-          focusAreas,
-          source: focusAreas.length > 0 ? 'active_session' : 'no_active_session'
-        });
-
-        const learningState = await TagService.getCurrentLearningState();
-        const graduationStatus = await TagService.checkFocusAreasGraduation();
-
-        sendResponse({
-          result: {
-            focusAreas,
-            masteryData: learningState.masteryData || [],
-            masteredTags: learningState.masteredTags || [],
-            graduationStatus
-          }
-        });
-      } catch (error) {
-        console.error("Error in getFocusAreasData handler:", error);
-        sendResponse({
-          result: {
-            focusAreas: [],
-            masteryData: [],
-            masteredTags: [],
-            graduationStatus: null
-          }
-        });
-      }
-    })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  graduateFocusAreas: (_request, _dependencies, sendResponse, finishRequest) => {
-    (async () => {
-      try {
-        const result = await TagService.graduateFocusAreas();
-        sendResponse({ result });
-      } catch (error) {
-        console.error("Error in graduateFocusAreas handler:", error);
-        sendResponse({ error: error.message });
-      }
-    })()
-      .finally(finishRequest);
-    return true;
-  },
-
-  getLearningPathData: (request, _dependencies, sendResponse, finishRequest) => {
-    getLearningPathData(request.options || {})
-      .then((result) => sendResponse({ result }))
-      .catch((error) => sendResponse({ error: error.message }))
       .finally(finishRequest);
     return true;
   },

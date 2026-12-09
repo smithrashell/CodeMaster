@@ -44,25 +44,28 @@ CodeMaster offers three interview modes with increasing levels of challenge:
 
 ## 🏆 Interview Readiness Assessment
 
-The system automatically assesses your readiness for different interview modes:
+The system automatically assesses your readiness for different interview modes. This was rewritten (2026-09) off a DS×technique **cell** model — the old "N mastered tags out of totalTags" gate measured nothing once `tag_mastery` moved to one record per registered node (see `InterviewService.assessInterviewReadiness` in `interviewService.js`):
 
 ### Requirements for Interview-Like Mode
 - **Accuracy:** 70%+ success rate in recent sessions
-- **Mastery:** At least 3 mastered tags
-- **Consistency:** Stable performance over time
+- **Practiced cells:** At least 3 DS×technique cells with real attempts (from `cell_progress`) — gates on cells actually practiced, not the near-mastery bucket, which can mark dozens of untouched cells "near" off a single mastered node
 
 ### Requirements for Full-Interview Mode
 - **All Interview-Like requirements PLUS:**
-- **Transfer Performance:** 70%+ transfer readiness score
-- **Advanced Accuracy:** 80%+ success rate in recent sessions
+- **Mastered cells:** At least 2 mastered DS×technique cells
+- **Transfer Performance:** meets the configured Readiness Threshold (`interviewReadinessThreshold` setting, default 80%, floored at 70% so it can never be stricter than Interview-Like's own bar)
+- **Accuracy:** also meets the Readiness Threshold
 
 ### Readiness Calculation
 ```javascript
-// Simplified readiness logic
+// Simplified — see InterviewService.assessInterviewReadiness for the real logic
 const readiness = {
-  interviewLikeUnlocked: accuracy >= 0.7 && masteredTags >= 3,
-  fullInterviewUnlocked: accuracy >= 0.8 && transferScore >= 0.7,
-  reasoning: "Why this mode is/isn't available"
+  interviewLikeUnlocked: accuracy >= 0.7 && practicedCellCount >= 3,
+  fullInterviewUnlocked: interviewLikeUnlocked
+    && masteredCellCount >= 2
+    && transferReadinessScore >= readinessThreshold
+    && accuracy >= readinessThreshold,
+  reasoning: "The single most blocking reason, stated with real numbers"
 };
 ```
 
@@ -73,7 +76,7 @@ For testing, all interview modes are available with fallback reasoning provided.
 
 ### Key Differences from Standard Sessions
 1. **No Spaced Repetition:** Interview sessions don't include review problems
-2. **Mastery-Based Selection:** Problems chosen based on your tag mastery levels
+2. **Cell-Based Selection:** Problems chosen from DS×technique cells, not flat tags
 3. **Performance Mix:** Strategic distribution of problem difficulties
 4. **Transfer Focus:** Tests ability to apply patterns to new problems
 
@@ -82,15 +85,16 @@ Interview sessions use sophisticated problem distribution:
 
 ```javascript
 // Interview-Like & Full-Interview Mode Distribution
-mastered: 60%     // Problems from mastered tags (confidence builders)
-nearMastery: 30%  // Problems from near-mastered tags (skill validation) 
-challenging: 10%  // Stretch problems (interview-like scenarios)
+mastered: 60%     // Problems from mastered cells (confidence builders)
+nearMastery: 30%  // Problems from near-mastery cells (skill validation)
+challenging: 10%  // Stretch cells one step off known ground (rankInterviewStretchCells adjacency), not an arbitrary unrelated cell
 ```
 
-### Tag-Based Selection
-- **Mastered Tags:** Tags you've demonstrated consistent success with
-- **Near-Mastery Tags:** Tags with 3+ attempts and some success
-- **Selection Logic:** Filters available problems by your mastery data
+### Cell-Based Selection
+- **Mastered Cells:** DS×technique cells where both axis nodes are mastered (`getCellMasteryBuckets`)
+- **Near-Mastery Cells:** Cells where at least one axis node is mastered
+- **Difficulty targeting:** Each allowed cell is tested at its own `cell_progress.current_difficulty`, not shuffled — see `buildCellDifficultyTargets`
+- **Selection Logic:** `InterviewService.buildInterviewProblemCriteria` builds the allowed-cell set and difficulty targets; actual problem picks still run through the shared cell-based selection path
 
 ## 📊 Performance Tracking
 
@@ -199,8 +203,8 @@ case "createInterviewSession":
 ### Common Issues
 
 #### Interview Modes Not Available
-- **Check Accuracy:** Must be 70%+ for Interview-Like, 80%+ for Full-Interview
-- **Verify Mastery:** Need at least 3 mastered tags
+- **Check Accuracy:** Must be 70%+ for Interview-Like; Full-Interview uses the configurable Readiness Threshold (default 80%, floored at 70%)
+- **Verify Practiced Cells:** Need at least 3 DS×technique cells with real attempts for Interview-Like, at least 2 mastered cells for Full-Interview
 - **Recent Performance:** System uses recent session data
 
 #### Interview Sessions Falling Back to Standard

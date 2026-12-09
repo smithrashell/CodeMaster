@@ -53,30 +53,8 @@ describe("dashboardGoalsHelpers", () => {
 
       expect(result).toHaveProperty("learningPlan");
       expect(result.learningPlan).toHaveProperty("cadence");
-      expect(result.learningPlan).toHaveProperty("focus");
       expect(result.learningPlan).toHaveProperty("guardrails");
       expect(result.learningPlan).toHaveProperty("outcomeTrends");
-    });
-
-    it("uses default focus areas when none provided", async () => {
-      const result = await generateGoalsData({});
-
-      // Default focus areas from getInitialFocusAreas
-      expect(result.learningPlan.focus.primaryTags).toEqual([
-        "array",
-        "hash table",
-        "string",
-        "dynamic programming",
-        "tree"
-      ]);
-    });
-
-    it("uses provided focus areas", async () => {
-      const result = await generateGoalsData({
-        focusAreas: ["graph", "backtracking"]
-      });
-
-      expect(result.learningPlan.focus.primaryTags).toContain("graph");
     });
 
     it("populates cadence from settings", async () => {
@@ -103,22 +81,6 @@ describe("dashboardGoalsHelpers", () => {
       expect(result.learningPlan.guardrails.maxNewProblems).toBe(6);
       expect(result.learningPlan.guardrails.minReviewRatio).toBe(30);
       expect(result.learningPlan.guardrails.difficultyCapEnabled).toBe(true);
-    });
-
-    it("populates focus decision data when provided", async () => {
-      const result = await generateGoalsData({
-        focusDecision: {
-          activeFocusTags: ["array", "string"],
-          algorithmReasoning: "Testing reasoning",
-          onboarding: true,
-          performanceLevel: "beginner"
-        }
-      });
-
-      expect(result.learningPlan.focus.activeFocusTags).toEqual(["array", "string"]);
-      expect(result.learningPlan.focus.algorithmReasoning).toBe("Testing reasoning");
-      expect(result.learningPlan.focus.onboarding).toBe(true);
-      expect(result.learningPlan.focus.performanceLevel).toBe("beginner");
     });
 
     it("calculates outcome trends from provided attempts and sessions", async () => {
@@ -176,28 +138,6 @@ describe("dashboardGoalsHelpers", () => {
 
       // 2 sessions * 12 (auto max) = 24
       expect(result.learningPlan.outcomeTrends.problemsPerWeek.target).toBe(24);
-    });
-
-    it("populates user and system focus areas separately", async () => {
-      const result = await generateGoalsData({
-        userFocusAreas: ["array", "string"],
-        systemFocusTags: ["tree", "graph"]
-      });
-
-      expect(result.learningPlan.focus.userFocusAreas).toEqual(["array", "string"]);
-      expect(result.learningPlan.focus.systemFocusTags).toEqual(["tree", "graph"]);
-    });
-
-    it("includes difficulty distribution in focus section", async () => {
-      const result = await generateGoalsData({
-        settings: {
-          difficultyDistribution: { easy: 30, medium: 50, hard: 20 },
-          reviewRatio: 50
-        }
-      });
-
-      expect(result.learningPlan.focus.difficultyDistribution).toEqual({ easy: 30, medium: 50, hard: 20 });
-      expect(result.learningPlan.focus.reviewRatio).toBe(50);
     });
 
     it("passes hint data to outcome trends calculation", async () => {

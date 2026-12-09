@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **problem_relationships replaced by node_relationships + ground-truth chain graph** - The old `problem_relationships` store guessed problem-to-problem similarity from tag co-occurrence and needed an expensive seed/rebuild pipeline. Replaced with `constants/problemRelatedness.js` (a pure, bundled graph derived from each problem's real verified `solutions[]` chain — same pattern as `masteryNodes.js`/`cellStats.js`, no DB, no seeding) plus `db/stores/node_relationships.js` (the per-user personalization layer, re-scoped from problems to the 40 real DS/technique nodes) and `db/stores/relatedProblemSelection.js` (orchestration). Drives the same 4 touchpoints as before: the "Problems Like This" UI, session assembly's PRIORITY 1 triggered reviews, skip/prerequisite handling, and new-problem re-ranking — now backed by verified solution data instead of tag guesses, with the per-user weight preserved. DB version bumped 51 → 52; `problem_relationships` is dropped for existing installs, `node_relationships` starts empty and grows from live attempts.
+
 ### Refactored
 - **problemHandlers.js — skip logic extracted into helpers** - Extracted `checkPostSkipCompletion`, `findAndReplaceWithPrerequisite`, and `applySkipReasonEffects` helpers to eliminate deep nesting and a 50-line if/else chain; replaced with a switch statement; reduces `handleSkipProblem` body by ~40 lines
 - **problemHandlers.js — deprecated session query replaced** - Replaced deprecated `getLatestSession()` (full table scan) with `getLatestSessionByType(null, 'in_progress')` (index-based) for both pre- and post-skip session lookups; also fixes a bug where `checkAndCompleteSession` was unreachable when session was empty

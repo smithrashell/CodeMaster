@@ -275,12 +275,14 @@ export const getInteractionStats = async () => {
       byHintType: {},
       byDifficulty: {},
       byBoxLevel: {},
+      byCell: {},
       recentInteractions: allInteractions.filter(
         (i) =>
           new Date(i.timestamp) > new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
       ).length,
       uniqueProblems: new Set(allInteractions.map((i) => i.problem_id)).size,
       uniqueSessions: new Set(allInteractions.map((i) => i.session_id)).size,
+      uniqueCells: new Set(allInteractions.map((i) => i.cell).filter(Boolean)).size,
     };
 
     // Count by action type
@@ -293,6 +295,11 @@ export const getInteractionStats = async () => {
         (stats.byDifficulty[interaction.problem_difficulty] || 0) + 1;
       stats.byBoxLevel[interaction.box_level] =
         (stats.byBoxLevel[interaction.box_level] || 0) + 1;
+      // Records written before cell attribution existed carry no `cell`; they
+      // are simply absent from this breakdown rather than bucketed as unknown.
+      if (interaction.cell) {
+        stats.byCell[interaction.cell] = (stats.byCell[interaction.cell] || 0) + 1;
+      }
     });
 
     return stats;

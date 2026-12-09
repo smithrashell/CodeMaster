@@ -61,8 +61,6 @@ export async function seedProductionLikeData(testDb) {
   const results = {
     standardProblems: false,
     strategyData: false,
-    tagRelationships: false,
-    problemRelationships: false,
     userSetup: false
   };
 
@@ -72,13 +70,11 @@ export async function seedProductionLikeData(testDb) {
 
     // Seed basic data
     await seedStrategyData(testDb, results);
-    await seedTagRelationships(testDb, results);
-    await buildProblemRelationships(testDb, results);
     await setupUserData(testDb, results);
 
     const successCount = Object.values(results).filter(Boolean).length;
     if (testDb.enableLogging) {
-      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/5 components seeded`);
+      console.log(`🌱 DATABASE TEST: Production-like seeding complete: ${successCount}/3 components seeded`);
     }
 
     return results;
@@ -128,9 +124,11 @@ async function loadStandardProblems(testDb, results) {
 async function seedStrategyData(testDb, results) {
   try {
     await testDb.put('strategy_data', {
-      id: 'array',
-      strategies: ['two-pointer', 'sliding-window'],
-      difficulty_levels: ['Easy', 'Medium']
+      node: 'array',
+      node_type: 'ds',
+      overview: 'Indexed sequential storage.',
+      strategy: 'Use index-based traversal.',
+      trigger: 'Input is a flat indexed sequence.'
     });
     results.strategyData = true;
     if (testDb.enableLogging) {
@@ -140,53 +138,6 @@ async function seedStrategyData(testDb, results) {
     if (testDb.enableLogging) {
       console.warn('⚠️ TEST DB: Basic strategy data seeding failed:', error.message);
     }
-  }
-}
-
-/**
- * Seed basic tag relationships
- */
-async function seedTagRelationships(testDb, results) {
-  try {
-    await testDb.put('tag_relationships', {
-      id: 'array-fundamentals',
-      related_tags: [
-        { tag: 'hash-table', strength: 0.8 },
-        { tag: 'two-pointer', strength: 0.7 }
-      ]
-    });
-    results.tagRelationships = true;
-    if (testDb.enableLogging) {
-      console.log('✅ TEST DB: Basic tag relationships built');
-    }
-  } catch (error) {
-    if (testDb.enableLogging) {
-      console.warn('⚠️ TEST DB: Basic tag relationships failed:', error.message);
-    }
-  }
-}
-
-/**
- * Build problem relationships using production algorithm
- */
-async function buildProblemRelationships(testDb, results) {
-  try {
-    if (testDb.enableLogging) {
-      console.log('🔁 TEST DB: Building problem relationships using production algorithm...');
-    }
-
-    const { buildProblemRelationships: buildRelationships } = require('../../services/focus/relationshipService.js');
-    await buildRelationships();
-
-    results.problemRelationships = true;
-    if (testDb.enableLogging) {
-      console.log('✅ TEST DB: Problem relationships built successfully using production algorithm');
-    }
-  } catch (error) {
-    if (testDb.enableLogging) {
-      console.warn('⚠️ TEST DB: Problem relationships building failed:', error.message);
-    }
-    results.problemRelationships = false;
   }
 }
 

@@ -8,7 +8,7 @@ export function FAQSection() {
         <Accordion.Control>What is CodeMaster?</Accordion.Control>
         <Accordion.Panel>
           <Text>
-            CodeMaster is a Chrome extension that helps you master algorithms through personalized spaced repetition and pattern ladders.
+            CodeMaster is a Chrome extension that helps you master algorithms through personalized spaced repetition and data structure &amp; technique progression.
             It tracks your LeetCode progress and provides smart analytics to optimize your learning journey.
           </Text>
         </Accordion.Panel>
@@ -32,24 +32,27 @@ export function FAQSection() {
         <Accordion.Control>What are box levels and how do they work?</Accordion.Control>
         <Accordion.Panel>
           <Text mb="sm">
-            CodeMaster uses the Leitner system with box levels to optimize your learning through spaced repetition:
+            CodeMaster schedules reviews with FSRS. Each attempt updates how stable your memory of a problem is,
+            and the box level shows how far out its next review is:
           </Text>
           <List spacing="xs" size="sm">
-            <List.Item><strong>Box 1:</strong> New problems - high frequency review</List.Item>
-            <List.Item><strong>Box 2-3:</strong> Learning phase - medium frequency</List.Item>
-            <List.Item><strong>Box 4-5:</strong> Mastered - low frequency, longer intervals</List.Item>
-            <List.Item>Problems move up when solved correctly, down when incorrect</List.Item>
+            <List.Item><strong>Box 1-2:</strong> New or recently missed - reviewed within days</List.Item>
+            <List.Item><strong>Box 3-5:</strong> Learning - reviewed every one to eight weeks</List.Item>
+            <List.Item><strong>Box 6-8:</strong> Mastered - reviewed every two to four months or longer. Box 8 is 120+ days.</List.Item>
+            <List.Item>A solved problem moves out, and a missed one drops back. How far depends on how fast you solved it and how hard it felt.</List.Item>
           </List>
         </Accordion.Panel>
       </Accordion.Item>
 
       <Accordion.Item value="pattern-ladders">
-        <Accordion.Control>How do pattern ladders help me learn?</Accordion.Control>
+        <Accordion.Control>How does CodeMaster track my progress across topics?</Accordion.Control>
         <Accordion.Panel>
           <Text>
-            Pattern ladders provide structured learning paths for each algorithm topic (Arrays, Trees, Dynamic Programming, etc.).
-            They guide you through problems of increasing difficulty, helping you build mastery step by step.
-            Each ladder tracks your progress and adjusts to your skill level.
+            Problems are organized into a grid of data structures crossed with techniques — for example, &quot;Array&quot; &times;
+            &quot;Sliding Window.&quot; Each cell in that grid tracks its own difficulty and steps up or down as you solve
+            problems in it, so you&apos;re always working at the right level for that specific combination.
+            Mastery is tracked per data structure and per technique, so the Node Mastery page shows exactly which
+            ones you&apos;ve built real command of and which still need attention.
           </Text>
         </Accordion.Panel>
       </Accordion.Item>

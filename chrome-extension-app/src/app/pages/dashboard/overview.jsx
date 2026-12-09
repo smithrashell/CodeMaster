@@ -3,7 +3,7 @@ import { Container, Grid, Title, Button, Group, Select } from "@mantine/core";
 import { useNavigate } from "react-router-dom";
 import { IconRefresh } from "@tabler/icons-react";
 import { EmptyStateCard } from "../../components/onboarding/EmptyStateCard";
-import { FocusAreasDisplay } from "../../components/dashboard/FocusAreasDisplay.jsx";
+import { ActiveCellsOverviewCard } from "../../components/dashboard/ActiveCellsOverviewCard.jsx";
 import { usePageData } from "../../hooks/usePageData";
 import { useStatsState } from "../../hooks/useStatsState";
 import { StatsMetrics } from "../../components/overview/StatsMetrics";
@@ -82,7 +82,7 @@ export function Stats() {
           {/* Focus Areas - Full Width Second Row */}
           <Grid gutter="md" mt="md" className="dashboard-focus-areas">
             <Grid.Col span={12}>
-              <FocusAreasDisplay 
+              <ActiveCellsOverviewCard
                 onNavigateToSettings={() => navigate("/settings/general")}
               />
             </Grid.Col>

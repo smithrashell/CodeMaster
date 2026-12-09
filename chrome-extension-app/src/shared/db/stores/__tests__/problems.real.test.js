@@ -23,27 +23,8 @@ jest.mock('../../index.js', () => ({
 }));
 
 jest.mock('../problemSelectionHelpers.js', () => ({
-  normalizeTags: jest.fn(t => t),
-  getDifficultyScore: jest.fn(() => 1),
-  getSingleLadder: jest.fn(),
   filterProblemsByDifficultyCap: jest.fn(p => p),
-  loadProblemSelectionContext: jest.fn().mockResolvedValue({
-    enhancedFocusTags: [],
-    masteryData: {},
-    tagRelationshipsRaw: [],
-    availableProblems: [],
-  }),
-  logProblemSelectionStart: jest.fn(),
-  calculateTagDifficultyAllowances: jest.fn(() => ({})),
-  logSelectedProblems: jest.fn(),
-  selectProblemsForTag: jest.fn().mockResolvedValue([]),
-  addExpansionProblems: jest.fn(),
-  selectPrimaryAndExpansionProblems: jest.fn().mockResolvedValue({
-    selectedProblems: [],
-    usedProblemIds: new Set(),
-  }),
-  expandWithRemainingFocusTags: jest.fn().mockResolvedValue(undefined),
-  fillRemainingWithRandomProblems: jest.fn(),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
 }));
 
 jest.mock('../problemsRetryHelpers.js', () => ({
@@ -59,6 +40,14 @@ jest.mock('../problemsRetryHelpers.js', () => ({
 jest.mock('../standard_problems.js', () => ({
   getAllStandardProblems: jest.fn().mockResolvedValue([]),
   fetchProblemById: jest.fn().mockResolvedValue(null),
+}));
+
+jest.mock('../cellProblemSelection.js', () => ({
+  selectProblemsFromActiveCells: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('../../../services/storage/storageService.js', () => ({
+  StorageService: { getSettings: jest.fn().mockResolvedValue({ maxDifficulty: 'all' }) },
 }));
 
 jest.mock('../../../services/attempts/attemptsService.js', () => ({
@@ -77,14 +66,11 @@ jest.mock('../../../services/session/sessionService.js', () => ({
 import { createTestDb, closeTestDb, seedStore, readAll } from '../../../../../test/testDbHelper.js';
 import { dbHelper } from '../../index.js';
 import { getAllStandardProblems, fetchProblemById } from '../standard_problems.js';
+import { selectProblemsFromActiveCells } from '../cellProblemSelection.js';
+import { StorageService } from '../../../services/storage/storageService.js';
 import { AttemptsService } from '../../../services/attempts/attemptsService.js';
 import { SessionService } from '../../../services/session/sessionService.js';
-import {
-  loadProblemSelectionContext,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems,
-} from '../problemSelectionHelpers.js';
+import { loadAvailableProblemsForSelection } from '../problemSelectionHelpers.js';
 
 import {
   updateProblemsWithRatings,
@@ -97,8 +83,6 @@ import {
   checkDatabaseForProblem,
   fetchAllProblems,
   fetchAdditionalProblems,
-  addStabilityToProblems,
-  updateStabilityFSRS,
   updateProblemsWithRating,
   updateProblemWithTags,
   getProblemWithOfficialDifficulty,
@@ -439,7 +423,9 @@ describe('addProblem', () => {
     expect(all[0].leetcode_id).toBe(101);
     expect(all[0].box_level).toBe(1);
     expect(all[0].stability).toBe(1.0);
-    expect(all[0].consecutive_failures).toBe(0);
+    expect(all[0]).not.toHaveProperty('consecutive_failures');
+    expect(all[0]).not.toHaveProperty('cooldown_status');
+    expect(all[0]).not.toHaveProperty('perceived_difficulty');
   });
 
   it('does not create a duplicate when problem with same leetcode_id exists', async () => {
@@ -516,99 +502,6 @@ describe('addProblem', () => {
     const all = await readAll(testDb.db, 'problems');
     // The function should still add the problem even with null leetcode_id
     expect(all).toHaveLength(1);
-  });
-});
-
-// =========================================================================
-// updateStabilityFSRS (pure function)
-// =========================================================================
-
-describe('updateStabilityFSRS', () => {
-  it('increases stability on correct answer: stability * 1.2 + 0.5', () => {
-    const result = updateStabilityFSRS(1.0, true);
-    expect(result).toBe(1.7);
-  });
-
-  it('decreases stability on wrong answer: stability * 0.7', () => {
-    const result = updateStabilityFSRS(1.0, false);
-    expect(result).toBe(0.7);
-  });
-
-  it('does not apply forgetting factor when lastAttemptDate is within 30 days', () => {
-    const recentDate = new Date().toISOString();
-    const result = updateStabilityFSRS(1.0, true, recentDate);
-    expect(result).toBe(1.7);
-  });
-
-  it('applies forgetting factor when lastAttemptDate is > 30 days ago', () => {
-    const daysAgo = 60;
-    const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
-    const rawStability = 1.0 * 1.2 + 0.5;
-    const forgettingFactor = Math.exp(-daysAgo / 90);
-    const expected = parseFloat((rawStability * forgettingFactor).toFixed(2));
-
-    const result = updateStabilityFSRS(1.0, true, pastDate);
-    expect(result).toBe(expected);
-  });
-
-  it('handles invalid date string gracefully (no extra decay)', () => {
-    const result = updateStabilityFSRS(1.0, true, 'garbage');
-    // Invalid date -> NaN in comparison -> no forgetting factor
-    expect(result).toBe(1.7);
-  });
-
-  it('handles null lastAttemptDate (no decay)', () => {
-    const result = updateStabilityFSRS(2.0, false, null);
-    expect(result).toBe(1.4);
-  });
-
-  it('applies stronger decay for longer time gaps', () => {
-    const date60 = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    const date180 = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
-
-    const r60 = updateStabilityFSRS(2.0, true, date60);
-    const r180 = updateStabilityFSRS(2.0, true, date180);
-    expect(r180).toBeLessThan(r60);
-  });
-});
-
-// =========================================================================
-// addStabilityToProblems
-// =========================================================================
-
-describe('addStabilityToProblems', () => {
-  it('resolves with no problems in the store', async () => {
-    await expect(addStabilityToProblems()).resolves.toBeUndefined();
-  });
-
-  it('calculates stability from attempts for each problem', async () => {
-    const prob = makeProblem({ problem_id: 'stab-1', stability: 1.0 });
-    // The function uses problem.id (not problem_id) for attempt lookup
-    prob.id = 'stab-1';
-    await seedStore(testDb.db, 'problems', [prob]);
-
-    // Seed attempts with the by_problem_id index
-    await seedStore(testDb.db, 'attempts', [
-      { id: 'a1', problem_id: 'stab-1', success: true, attempt_date: '2025-01-01' },
-      { id: 'a2', problem_id: 'stab-1', success: false, attempt_date: '2025-01-02' },
-    ]);
-
-    await addStabilityToProblems();
-
-    const all = await readAll(testDb.db, 'problems');
-    // After correct (1.0 * 1.2 + 0.5 = 1.7) then wrong (1.7 * 0.7 = 1.19)
-    expect(all[0].stability).toBe(1.19);
-  });
-
-  it('leaves stability at 1.0 when no attempts exist', async () => {
-    const prob = makeProblem({ problem_id: 'stab-2', stability: 1.0 });
-    prob.id = 'stab-no-attempts';
-    await seedStore(testDb.db, 'problems', [prob]);
-
-    await addStabilityToProblems();
-
-    const all = await readAll(testDb.db, 'problems');
-    expect(all[0].stability).toBe(1.0);
   });
 });
 
@@ -848,53 +741,71 @@ describe('fixCorruptedDifficultyFields', () => {
 // =========================================================================
 
 describe('fetchAdditionalProblems', () => {
-  it('returns selected problems from the selection pipeline', async () => {
-    const mockProblems = [
+  it('returns problems from cell-based selection', async () => {
+    const cellProblems = [
       { id: 1, title: 'p1' },
       { id: 2, title: 'p2' },
     ];
-
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: mockProblems,
-      usedProblemIds: new Set([1, 2]),
-    });
+    selectProblemsFromActiveCells.mockResolvedValueOnce(cellProblems);
 
     const result = await fetchAdditionalProblems(5, new Set(), [], []);
-    expect(result).toHaveLength(2);
-    expect(loadProblemSelectionContext).toHaveBeenCalled();
+
+    expect(result).toEqual(cellProblems);
+    expect(loadAvailableProblemsForSelection).toHaveBeenCalled();
   });
 
   it('returns empty array on error', async () => {
-    loadProblemSelectionContext.mockRejectedValueOnce(new Error('context failed'));
+    loadAvailableProblemsForSelection.mockRejectedValueOnce(new Error('context failed'));
 
     const result = await fetchAdditionalProblems(5);
     expect(result).toEqual([]);
   });
 
-  it('passes options through to the selection pipeline', async () => {
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [],
-      usedProblemIds: new Set(),
-    });
-
+  it('does not pre-filter the pool by currentDifficultyCap before cell selection', async () => {
     await fetchAdditionalProblems(3, new Set(), [], [], {
       currentDifficultyCap: 'Medium',
       isOnboarding: true,
     });
 
-    expect(loadProblemSelectionContext).toHaveBeenCalledWith('Medium', expect.any(Function));
+    // currentDifficultyCap (the adaptive new-problem circuit breaker) must
+    // not strip the pool before cell selection runs -- it's composed as a
+    // ceiling inside selectProblemsFromActiveCells instead, so a cell's own
+    // target difficulty is always evaluated against the real pool first.
+    expect(loadAvailableProblemsForSelection).toHaveBeenCalledWith(null, expect.any(Function));
   });
 
-  it('calls expandWithRemainingFocusTags and fillRemainingWithRandomProblems', async () => {
-    selectPrimaryAndExpansionProblems.mockResolvedValueOnce({
-      selectedProblems: [],
-      usedProblemIds: new Set(),
+  it('passes settings.maxDifficulty through to cell-based selection', async () => {
+    StorageService.getSettings.mockResolvedValueOnce({ maxDifficulty: 'Medium' });
+
+    await fetchAdditionalProblems(2, new Set());
+
+    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'Medium', null);
+  });
+
+  it('passes currentDifficultyCap through to cell-based selection as a ceiling, not a pool filter', async () => {
+    await fetchAdditionalProblems(2, new Set(), [], [], { currentDifficultyCap: 'Easy' });
+
+    expect(selectProblemsFromActiveCells).toHaveBeenCalledWith(2, expect.any(Array), 'all', 'Easy');
+  });
+
+  it('excludes already-used problem ids from the pool passed to cell-based selection', async () => {
+    loadAvailableProblemsForSelection.mockResolvedValueOnce({
+      availableProblems: [{ id: 99 }, { id: 100 }],
     });
 
-    await fetchAdditionalProblems(5);
+    await fetchAdditionalProblems(2, new Set([99]));
 
-    expect(expandWithRemainingFocusTags).toHaveBeenCalled();
-    expect(fillRemainingWithRandomProblems).toHaveBeenCalled();
+    const poolPassed = selectProblemsFromActiveCells.mock.calls[0][1];
+    expect(poolPassed.some((p) => p.id === 99)).toBe(false);
+    expect(poolPassed.some((p) => p.id === 100)).toBe(true);
+  });
+
+  it('returns fewer than requested when cell-based selection cannot fill the count (no tag/ladder or random fallback)', async () => {
+    selectProblemsFromActiveCells.mockResolvedValueOnce([{ id: 1, title: 'p1' }]);
+
+    const result = await fetchAdditionalProblems(5, new Set());
+
+    expect(result).toHaveLength(1);
   });
 });
 

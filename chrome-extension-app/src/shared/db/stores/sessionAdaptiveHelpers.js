@@ -7,11 +7,12 @@
 import { getMostRecentAttempt } from "./attempts.js";
 import SessionLimits from "../../utils/session/sessionLimits.js";
 import logger from "../../utils/logging/logger.js";
+import { MIN_NEW_PROBLEMS_PER_SESSION } from "../../utils/session/sessionConstants.js";
 
 /**
  * Apply onboarding mode settings with safety constraints
  */
-export function applyOnboardingSettings(settings, sessionState, allowedTags, focusDecision) {
+export function applyOnboardingSettings(settings, sessionState, allowedTags) {
   logger.info("Onboarding mode: Enforcing session parameters for optimal learning");
 
   const maxOnboardingSessionLength = SessionLimits.getMaxSessionLength(sessionState);
@@ -38,7 +39,7 @@ export function applyOnboardingSettings(settings, sessionState, allowedTags, foc
     logger.info(`User new problems preference applied: ${userMaxNewProblems} → capped at ${numberOfNewProblems} for onboarding`);
   }
 
-  logger.info(`Focus tags from coordination service: [${allowedTags.join(', ')}] (${focusDecision.reasoning})`);
+  logger.info(`Focus tags: [${allowedTags.join(', ')}]`);
 
   return { sessionLength, numberOfNewProblems };
 }
@@ -143,27 +144,34 @@ export function calculateNewProblems(accuracy, sessionLength, settings, intervie
     logger.info(`Interview insight: New problems adjusted from ${originalNewProblems} to ${numberOfNewProblems} (transfer performance: ${(interviewInsights.transferAccuracy * 100).toFixed(1)}%)`);
   }
 
-  return numberOfNewProblems;
+  // Applied last so no cap or adjustment above can zero it out.
+  return Math.max(MIN_NEW_PROBLEMS_PER_SESSION, numberOfNewProblems);
 }
 
 /**
- * Apply interview insights to focus tag selection
+ * Apply interview insights to focus area selection.
+ *
+ * `allowedTags` here are DS/technique NODE ids (see sessions.js's
+ * determineSessionParameters, whose fallback is "array"), which is why the
+ * insights now supply `weakNodes` rather than the old `weakTags`: those were
+ * flat LeetCode tag names, so the `includes` check below never matched and
+ * the weak-area redirect silently did nothing every time it fired.
  */
 export function applyInterviewInsightsToTags(allowedTags, focusTags, interviewInsights, accuracy) {
   let tagCount = allowedTags.length;
 
   if (interviewInsights.hasInterviewData) {
     const recs = interviewInsights.recommendations;
-    const focusWeight = recs.focusTagsWeight;
+    const focusWeight = recs.focusNodesWeight;
 
     if (focusWeight < 1.0) {
-      const weakTags = recs.weakTags || [];
-      if (weakTags.length > 0) {
-        const weakTagsInFocus = allowedTags.filter(tag => weakTags.includes(tag));
-        if (weakTagsInFocus.length > 0) {
+      const weakNodes = recs.weakNodes || [];
+      if (weakNodes.length > 0) {
+        const weakNodesInFocus = allowedTags.filter(nodeId => weakNodes.includes(nodeId));
+        if (weakNodesInFocus.length > 0) {
           const originalTags = [...allowedTags];
-          allowedTags = weakTagsInFocus.slice(0, Math.max(2, Math.ceil(tagCount * focusWeight)));
-          logger.info(`Interview insight: Focusing on weak tags [${allowedTags.join(', ')}] (was [${originalTags.join(', ')}]) due to poor transfer`);
+          allowedTags = weakNodesInFocus.slice(0, Math.max(2, Math.ceil(tagCount * focusWeight)));
+          logger.info(`Interview insight: Focusing on weak nodes [${allowedTags.join(', ')}] (was [${originalTags.join(', ')}]) due to poor transfer`);
         }
       }
     } else if (focusWeight > 1.0) {

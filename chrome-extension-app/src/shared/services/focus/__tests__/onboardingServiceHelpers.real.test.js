@@ -115,11 +115,24 @@ describe('onboardingServiceHelpers', () => {
   });
 
   describe('initializeDebugConsoleCommands', () => {
-    it('attaches debug commands to window', () => {
+    const originalEnv = process.env.NODE_ENV;
+    afterEach(() => {
+      process.env.NODE_ENV = originalEnv;
+      delete window.debugOnboarding;
+    });
+
+    it('attaches debug commands to window in development', () => {
+      process.env.NODE_ENV = 'development';
       initializeDebugConsoleCommands(jest.fn(), jest.fn(), jest.fn(), jest.fn(), jest.fn());
       expect(window.debugOnboarding).toBeDefined();
       expect(typeof window.debugOnboarding.checkAllPagesStatus).toBe('function');
       expect(typeof window.debugOnboarding.testAllPages).toBe('function');
+    });
+
+    it('does not expose debug commands outside development', () => {
+      process.env.NODE_ENV = 'production';
+      initializeDebugConsoleCommands(jest.fn(), jest.fn(), jest.fn(), jest.fn(), jest.fn());
+      expect(window.debugOnboarding).toBeUndefined();
     });
   });
 });

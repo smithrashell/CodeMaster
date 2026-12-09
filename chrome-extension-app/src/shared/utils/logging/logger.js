@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import { ErrorReportService } from "../../services/monitoring/ErrorReportService.js";
 
 /**
@@ -40,7 +41,7 @@ class ProductionLogger {
    * Generate unique session identifier for log correlation
    */
   _generateSessionId() {
-    return `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    return `session_${uuidv4()}`;
   }
 
   /**

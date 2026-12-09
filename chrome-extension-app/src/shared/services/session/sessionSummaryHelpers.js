@@ -4,7 +4,6 @@
  */
 
 import { getSessionPerformance } from "../../db/stores/sessions.js";
-import { updateProblemRelationships } from "../../db/stores/problem_relationships.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
 import { storeSessionAnalytics, debugGetAllSessionAnalytics } from "../../db/stores/sessionAnalytics.js";
 import logger from "../../utils/logging/logger.js";
@@ -89,12 +88,11 @@ export async function getMasteryDeltas() {
 }
 
 /**
- * Update problem relationships and get post-session mastery
+ * Get post-session mastery for delta calculation. Node relationships are
+ * already updated per-attempt (attemptsService.js), not again here -- this
+ * only needs the mastery snapshot itself.
  */
-export async function updateRelationshipsAndGetPostMastery(session) {
-  logger.info("🔗 Updating problem relationships...");
-  await updateProblemRelationships(session);
-
+export async function getPostSessionMastery() {
   const postSessionTagMastery = await getTagMastery();
   const postSessionMasteryMap = new Map(
     (postSessionTagMastery || []).map((tm) => [tm.tag, tm])

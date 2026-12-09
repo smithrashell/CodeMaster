@@ -20,19 +20,13 @@ jest.mock('../../db/stores/standard_problems.js', () => ({
 jest.mock('../../db/stores/tag_mastery.js', () => ({
   getTagMastery: jest.fn()
 }));
-jest.mock('../../db/stores/problem_relationships.js', () => ({
-  selectOptimalProblems: jest.fn(),
+jest.mock('../../db/stores/relatedProblemSelection.js', () => ({
+  scoreNewProblemCandidates: jest.fn(),
   getRecentAttempts: jest.fn(),
   getFailureTriggeredReviews: jest.fn()
 }));
 jest.mock('../../db/stores/sessionAnalytics.js', () => ({
   getRecentSessionAnalytics: jest.fn()
-}));
-jest.mock('../../db/stores/tag_relationships.js', () => ({
-  getTagRelationships: jest.fn()
-}));
-jest.mock('../../utils/leitner/patternLadderUtils.js', () => ({
-  getPatternLadders: jest.fn()
 }));
 jest.mock('../../utils/session/sessionBalancing.js', () => ({
   applySafetyGuardRails: jest.fn()
@@ -42,7 +36,16 @@ jest.mock('../../db/stores/problemSelectionHelpers.js', () => ({
     const order = { Easy: 1, Medium: 2, Hard: 3 };
     const max = order[cap] || 3;
     return problems.filter(p => (order[p.difficulty] || 2) <= max);
-  })
+  }),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] })
+}));
+jest.mock('../../db/stores/cellProblemSelection.js', () => ({
+  // requireActual so splitCountAcrossCells is the real one -- takeAcrossCells
+  // calls it, and a mock factory that omits it makes the call throw into
+  // selectNewProblems' catch, silently falling back to a flat slice.
+  ...jest.requireActual('../../db/stores/cellProblemSelection.js'),
+  selectReplacementProblemsForCells: jest.fn().mockResolvedValue([]),
+  rankDueReviews: jest.fn((problems) => Promise.resolve(problems))
 }));
 
 // Mock services
@@ -94,7 +97,7 @@ import {
   problemSortingCriteria
 } from '../problem/problemServiceSession.js';
 
-import { getRecentAttempts, getFailureTriggeredReviews, selectOptimalProblems } from '../../db/stores/problem_relationships.js';
+import { getRecentAttempts, getFailureTriggeredReviews, scoreNewProblemCandidates } from '../../db/stores/relatedProblemSelection.js';
 import { fetchAdditionalProblems } from '../../db/stores/problems.js';
 import { ScheduleService } from '../schedule/scheduleService.js';
 import { getTagMastery } from '../../db/stores/tag_mastery.js';
@@ -244,6 +247,48 @@ describe('addReviewProblemsToSession', () => {
     expect(sessionProblems.length).toBeLessThanOrEqual(3);
   });
 
+  describe('with an explicit new-problem count', () => {
+    const tenReviews = () => Array.from({ length: 10 }, (_, i) => ({
+      leetcode_id: i + 1, title: `P${i + 1}`, difficulty: 'Easy', tags: ['a'], box_level: 2
+    }));
+
+    it('gives reviews every slot the new problems do not claim', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      // length 5, 1 new => 4 review slots (the old 30% rule gave 2)
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 1 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('still reserves one new problem when the count is 0', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 0 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('reserves a larger new-problem count when asked for one', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 8, false, [], { numberOfNewProblems: 4 });
+      expect(sessionProblems).toHaveLength(4);
+    });
+
+    it('gives reviews every slot when the backlog gate pauses new problems', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews());
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 0, pauseNewProblems: true });
+      expect(sessionProblems).toHaveLength(5);
+    });
+
+    it('adds only as many reviews as are due', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue(tenReviews().slice(0, 2));
+      const sessionProblems = [];
+      await addReviewProblemsToSession(sessionProblems, 5, false, [], { numberOfNewProblems: 1 });
+      expect(sessionProblems).toHaveLength(2);
+    });
+  });
+
   it('should exclude duplicates already in session', async () => {
     ScheduleService.getDailyReviewSchedule.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], box_level: 2 }
@@ -274,10 +319,43 @@ describe('addReviewProblemsToSession', () => {
       { leetcode_id: 2, title: 'Hard P', difficulty: 'Hard', tags: ['array'], box_level: 2 }
     ]);
     const sessionProblems = [];
-    await addReviewProblemsToSession(sessionProblems, 10, false, [], Infinity, 'Medium');
+    await addReviewProblemsToSession(sessionProblems, 10, false, [], { currentDifficultyCap: 'Medium' });
     const difficulties = sessionProblems.map(p => p.difficulty);
     expect(difficulties).not.toContain('Hard');
     expect(difficulties).toContain('Easy');
+  });
+
+  describe('eligibility is applied before the review slots are taken', () => {
+    it('refills slots with the next due review when a top-ranked one is over the difficulty cap', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { leetcode_id: 1, title: 'Hard 1', difficulty: 'Hard', tags: ['a'], box_level: 2 },
+        { leetcode_id: 2, title: 'Hard 2', difficulty: 'Hard', tags: ['a'], box_level: 2 },
+        { leetcode_id: 3, title: 'Easy 3', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 4, title: 'Easy 4', difficulty: 'Easy', tags: ['a'], box_level: 2 }
+      ]);
+      const sessionProblems = [];
+
+      // 2 review slots; the two top-ranked reviews are Hard and excluded by the cap.
+      await addReviewProblemsToSession(sessionProblems, 3, false, [], {
+        numberOfNewProblems: 1, currentDifficultyCap: 'Medium'
+      });
+
+      expect(sessionProblems.map(p => p.leetcode_id)).toEqual([3, 4]);
+    });
+
+    it('refills slots when a top-ranked review is already in the session', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 2, title: 'P2', difficulty: 'Easy', tags: ['a'], box_level: 2 },
+        { leetcode_id: 3, title: 'P3', difficulty: 'Easy', tags: ['a'], box_level: 2 }
+      ]);
+      const sessionProblems = [{ id: 1, leetcode_id: 1, title: 'Triggered' }];
+
+      // length 4, 1 already placed, 1 new reserved => 2 review slots
+      await addReviewProblemsToSession(sessionProblems, 4, false, [], { numberOfNewProblems: 1 });
+
+      expect(sessionProblems.map(p => p.leetcode_id)).toEqual([1, 2, 3]);
+    });
   });
 });
 
@@ -299,7 +377,7 @@ describe('addNewProblemsToSession', () => {
     fetchAdditionalProblems.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], slug: 's1' }
     ]);
-    selectOptimalProblems.mockResolvedValue([
+    scoreNewProblemCandidates.mockResolvedValue([
       { leetcode_id: 1, title: 'P1', difficulty: 'Easy', tags: ['a'], slug: 's1' }
     ]);
     getTagMastery.mockResolvedValue([]);
@@ -325,7 +403,7 @@ describe('addNewProblemsToSession', () => {
       userFocusAreas: [], currentAllowedTags: ['array'], currentDifficultyCap: 'Easy', isOnboarding: true
     });
     expect(sessionProblems).toHaveLength(3);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
   });
 
   it('should normalize slug and attempts for added problems', async () => {
@@ -372,9 +450,9 @@ describe('selectNewProblems', () => {
   it('should apply optimal path scoring for non-onboarding', async () => {
     const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
     getTagMastery.mockResolvedValue([]);
-    selectOptimalProblems.mockResolvedValue([{ id: 2 }, { id: 1 }, { id: 3 }]);
+    scoreNewProblemCandidates.mockResolvedValue([{ id: 2 }, { id: 1 }, { id: 3 }]);
     const result = await selectNewProblems(candidates, 2, false);
-    expect(selectOptimalProblems).toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).toHaveBeenCalled();
     expect(result).toHaveLength(2);
   });
 
@@ -390,14 +468,84 @@ describe('selectNewProblems', () => {
     const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
     const result = await selectNewProblems(candidates, 2, true);
     expect(result).toHaveLength(2);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
   });
 
   it('should use simple slice when not enough candidates', async () => {
     const candidates = [{ id: 1 }];
     const result = await selectNewProblems(candidates, 5, false);
     expect(result).toHaveLength(1);
-    expect(selectOptimalProblems).not.toHaveBeenCalled();
+    expect(scoreNewProblemCandidates).not.toHaveBeenCalled();
+  });
+
+  // The pool is over-fetched 3x across the active cells, so ranking runs on a
+  // list where one cell can hold every top slot. A flat slice would hand back
+  // a session drawn entirely from that cell, discarding splitCountAcrossCells'
+  // 60/40 primary/secondary allocation.
+  it('keeps the primary/secondary cell split when one cell sweeps the ranking', async () => {
+    // Over-fetched pool: 3 from graph::bfs, 2 from array::two pointers.
+    // Deliberately listed in a DIFFERENT order from the ranked output below,
+    // so a flat slice of the candidate list would return 2/2 and fail. Without
+    // this the test also passes when takeAcrossCells never runs at all.
+    const candidates = [
+      { id: 10, _sourceCell: 'array::two pointers' },
+      { id: 11, _sourceCell: 'array::two pointers' },
+      { id: 20, _sourceCell: 'graph::bfs' },
+      { id: 21, _sourceCell: 'graph::bfs' },
+      { id: 22, _sourceCell: 'graph::bfs' },
+    ];
+    getTagMastery.mockResolvedValue([]);
+    // Every graph::bfs problem outranks every array::two pointers problem.
+    scoreNewProblemCandidates.mockResolvedValue([
+      { id: 20, _sourceCell: 'graph::bfs', pathScore: 5 },
+      { id: 21, _sourceCell: 'graph::bfs', pathScore: 4 },
+      { id: 22, _sourceCell: 'graph::bfs', pathScore: 3 },
+      { id: 10, _sourceCell: 'array::two pointers', pathScore: 2 },
+      { id: 11, _sourceCell: 'array::two pointers', pathScore: 1 },
+    ]);
+
+    const result = await selectNewProblems(candidates, 4, false);
+
+    expect(result).toHaveLength(4);
+    // splitCountAcrossCells(4, 2) -> [3, 1]: graph::bfs is seen first so it
+    // takes the primary share, array::two pointers still gets its slot.
+    expect(result.filter((p) => p.id >= 20)).toHaveLength(3);
+    expect(result.filter((p) => p.id < 20)).toHaveLength(1);
+  });
+
+  it('backfills from other cells when one cell cannot fill its share', async () => {
+    // graph::bfs is nearly exhausted -- only one problem left for a 3-slot share.
+    // Ordered so the top-ranked candidate (20) sits last and a flat slice would
+    // drop it, which distinguishes real backfill from the error fallback.
+    const candidates = [
+      { id: 99, _sourceCell: 'array::two pointers' },
+      { id: 12, _sourceCell: 'array::two pointers' },
+      { id: 11, _sourceCell: 'array::two pointers' },
+      { id: 10, _sourceCell: 'array::two pointers' },
+      { id: 20, _sourceCell: 'graph::bfs' },
+    ];
+    getTagMastery.mockResolvedValue([]);
+    scoreNewProblemCandidates.mockResolvedValue([
+      { id: 20, _sourceCell: 'graph::bfs', pathScore: 5 },
+      { id: 10, _sourceCell: 'array::two pointers', pathScore: 4 },
+      { id: 11, _sourceCell: 'array::two pointers', pathScore: 3 },
+      { id: 12, _sourceCell: 'array::two pointers', pathScore: 2 },
+      { id: 99, _sourceCell: 'array::two pointers', pathScore: 1 },
+    ]);
+
+    const result = await selectNewProblems(candidates, 4, false);
+
+    // The unfillable share is handed back rather than returning a short session,
+    // and the surviving graph::bfs pick is kept rather than sliced off.
+    expect(result).toHaveLength(4);
+    expect(result.map((p) => p.id).sort((a, b) => a - b)).toEqual([10, 11, 12, 20]);
+  });
+
+  it('strips the internal _sourceCell tag from returned problems', async () => {
+    const candidates = [{ id: 1, _sourceCell: 'array::two pointers' }];
+    const result = await selectNewProblems(candidates, 1, true);
+    expect(result[0]).not.toHaveProperty('_sourceCell');
+    expect(result[0].id).toBe(1);
   });
 });
 

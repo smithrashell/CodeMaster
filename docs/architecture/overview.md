@@ -201,17 +201,17 @@ flowchart TD
 
 ### Development Documentation
 
-**[Environment Setup](environment-setup.md)**
+**[Environment Setup](../environment-setup.md)**
 - Chrome extension development environment
 - IndexedDB debugging and testing setup
 - Performance monitoring and optimization
 
-**[API Documentation](api-documentation.md)**
+**[API Documentation](../api-documentation.md)**
 - Chrome messaging patterns and protocols
 - Service layer APIs and integration examples
 - Hook usage patterns and component APIs
 
-**[Troubleshooting Guide](troubleshooting.md)**
+**[Troubleshooting Guide](../troubleshooting.md)**
 - Common Chrome extension development issues
 - IndexedDB debugging techniques
 - Testing and build system problems

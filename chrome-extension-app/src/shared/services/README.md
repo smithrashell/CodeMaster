@@ -24,12 +24,12 @@ The services layer provides business logic abstraction between UI components and
 
 ### 🏷️ **TagService** (`tagServices.js`)
 
-**Purpose**: Tag mastery and learning state management
+**Purpose**: DS/technique node mastery and focus-area state (name predates the node-mastery migration)
 
-- `getCurrentLearningState()` - Analyzes current mastery across all tags
-- `getIntelligentFocusTags()` - Identifies tags needing focused practice
-- `updateTagMastery()` - Recalculates mastery scores after attempts
-- **Key Integration**: Database (tag_mastery, pattern_ladders), ScheduleService (FSRS calculations)
+- `getCurrentLearningState()` / `getCurrentTier()` - Returns mastered/focus node ids ranked by mastery-closeness (the tier classification these were named for was removed — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`)
+- `getIntelligentFocusTags()` - Identifies nodes needing focused practice
+- Mastery recalculation is `calculateTagMastery()` in `tag_mastery.js`, not a `TagService` method — `updateTagMastery()` no longer exists
+- **Key Integration**: Database (tag_mastery, cell_progress), ScheduleService (FSRS calculations)
 
 ### 📈 **AttemptsService** (`attemptsService.js`)
 
@@ -59,21 +59,18 @@ The services layer provides business logic abstraction between UI components and
 - `generatePrimers()` - Creates educational content for algorithm concepts
 - **Integration**: useStrategy hook, strategy_data store
 
-### 🧠 **ProblemReasoningService** (`problemReasoningService.js`)
+### 🧠 **problemReasoningService.js** (`content/services/`)
 
-**Purpose**: Transparent problem selection reasoning
+**Purpose**: Cell-aware "Why This Problem?" explanations. Enriches (never
+replaces) the real `selectionReason.type` problemServiceSession.js already
+sets -- adds shortText/fullText/details describing the cell, active-cell vs.
+adjacent-cell-fallback framing, mastery-closeness, chain-readiness, and
+current difficulty tier.
 
-- `generateReasoning()` - Creates "Why This Problem?" explanations
-- `analyzeSelectionContext()` - Provides context for problem recommendations
-- **Integration**: ProblemService (session creation), UI (ProblemInfoIcon)
-
-### 🔗 **ProblemRelationshipService** (`problemRelationshipService.js`)
-
-**Purpose**: Problem similarity and relationship analysis
-
-- `updateRelationships()` - Maintains problem relationship graph
-- `findSimilarProblems()` - Identifies related problems for recommendations
-- **Integration**: SessionService (relationship updates), problem_relationships store
+- `generateSessionReasons(problems)` - Enriches every problem in a session batch
+- `enrichSelectionReason(problem, context)` - Enriches a single problem
+- `buildCellReasoningContext()` - Fetches active cells + mastery closeness once per batch
+- **Integration**: `problemService.js`'s `addProblemReasoningToSession`, UI (`WhyThisProblem.jsx`, `ProblemInfoIcon.jsx`)
 
 ### 🗂️ **StorageService** (`storageService.js`)
 
@@ -115,13 +112,13 @@ The services layer provides business logic abstraction between UI components and
 - `calibrateRatings()` - Adjusts ratings based on user performance
 - **Integration**: ProblemService, problems store
 
-### 🗄️ **RelationshipService** (`relationshipService.js`)
-
-**Purpose**: Tag and problem relationship management
-
-- `calculateTagRelationships()` - Maintains tag relationship strengths
-- `updateRelationshipScores()` - Adjusts relationship weights
-- **Integration**: tag_relationships store, TagService
+Problem/node relationship management (formerly `relationshipService.js` +
+`problemRelationshipService.js`, both tag-cooccurrence-based) now lives in
+`shared/db/stores/`: `constants/problemRelatedness.js` (pure ground-truth chain/cell
+graph), `db/stores/node_relationships.js` (per-user node strength), and
+`db/stores/relatedProblemSelection.js` (orchestration — similar-problems display,
+triggered reviews, skip/prerequisite handling, new-problem re-ranking). See
+`shared/db/README.md`.
 
 ### 📏 **LimitService** (`limitService.js`)
 
@@ -130,14 +127,6 @@ The services layer provides business logic abstraction between UI components and
 - `getProblemLimits()` - Retrieves time limits for problems
 - `updateLimits()` - Adjusts limits based on difficulty and performance
 - **Integration**: limits store, TimerComponent
-
-### 🏗️ **ProblemLadderService** (`problemladderService.js`)
-
-**Purpose**: Pattern ladder progression management
-
-- `updateLadderProgress()` - Tracks progression through difficulty ladders
-- `getNextLadderProblem()` - Selects next problem in progression sequence
-- **Integration**: pattern_ladders store, TagService
 
 ### 🔄 **IndexedDBRetryService** (`IndexedDBRetryService.js`)
 

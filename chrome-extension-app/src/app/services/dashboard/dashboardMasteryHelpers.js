@@ -5,7 +5,7 @@
 
 import { StorageService } from "../../../shared/services/storage/storageService.js";
 import { calculateProgressPercentage, calculateSuccessRate, calculateWindowedProgressPercentage } from "../../../shared/utils/leitner/Utils.js";
-import { getTagRelationships } from "../../../shared/db/stores/tag_relationships.js";
+import { getAllNodeIds } from "../../../shared/constants/masteryNodes.js";
 import logger from "../../../shared/utils/logging/logger.js";
 
 /**
@@ -14,8 +14,7 @@ import logger from "../../../shared/utils/logging/logger.js";
 export async function generateMasteryData(learningState) {
   try {
     const settings = await StorageService.getSettings();
-    const sessionState = await StorageService.getSessionState();
-    const focusTags = sessionState?.current_focus_tags || settings.focusAreas || [];
+    const focusTags = settings.focusAreas || [];
 
     const enhancedMasteryData = (learningState.masteryData || []).map(mastery => {
       const totalAttempts = mastery.total_attempts ?? mastery.totalAttempts ?? 0;
@@ -36,8 +35,7 @@ export async function generateMasteryData(learningState) {
       };
     });
 
-    const allTagRelationships = await getTagRelationships();
-    const allKnownTags = Object.keys(allTagRelationships);
+    const allKnownTags = getAllNodeIds();
     const masteryMap = new Map(enhancedMasteryData.map(m => [m.tag, m]));
 
     const allTagsWithData = allKnownTags.map(tagName => {
@@ -56,33 +54,12 @@ export async function generateMasteryData(learningState) {
       }
     });
 
-    const tierTags = (learningState.allTagsInCurrentTier || []);
-    const currentTierTagsWithData = tierTags.map(tagName => {
-      if (masteryMap.has(tagName)) {
-        return masteryMap.get(tagName);
-      } else {
-        return {
-          tag: tagName,
-          total_attempts: 0,
-          successful_attempts: 0,
-          mastered: false,
-          isFocus: focusTags.includes(tagName),
-          progress: 0,
-          hintHelpfulness: "low"
-        };
-      }
-    });
-
     return {
-      currentTier: learningState.currentTier || "Core Concept",
       masteredTags: learningState.masteredTags || [],
-      allTagsInCurrentTier: learningState.allTagsInCurrentTier || [],
       focusTags,
-      tagsinTier: learningState.tagsinTier || learningState.allTagsInCurrentTier || [],
       unmasteredTags: learningState.unmasteredTags || [],
       masteryData: enhancedMasteryData,
       allTagsData: allTagsWithData,
-      tierTagsData: currentTierTagsWithData,
       learningState: {
         ...learningState,
         focusTags,
@@ -93,110 +70,14 @@ export async function generateMasteryData(learningState) {
     logger.error("Error generating mastery data:", error.message || error.toString());
     console.error("Full error stack:", error);
     return {
-      currentTier: "Core Concept",
       masteredTags: [],
-      allTagsInCurrentTier: [],
       focusTags: [],
-      tagsinTier: [],
       unmasteredTags: [],
       masteryData: [],
       allTagsData: [],
-      tierTagsData: [],
       learningState: {}
     };
   }
-}
-
-/**
- * Build dynamic tag relationships from actual attempt history
- */
-export function buildDynamicTagRelationships(attempts, problems) {
-  const tagCoOccurrence = new Map();
-  const problemMap = new Map(problems.map(p => [p.leetcode_id || p.id, p]));
-
-  console.log('🔨 buildDynamicTagRelationships:', {
-    attemptsCount: attempts.length,
-    problemsCount: problems.length,
-    sampleProblem: problems[0],
-    sampleAttempt: attempts[0]
-  });
-
-  let skipped = 0;
-  let processed = 0;
-
-  attempts.forEach(attempt => {
-    const problemId = attempt.leetcode_id || attempt.problem_id;
-    const problem = problemMap.get(problemId);
-
-    if (!problem) {
-      console.log('⚠️ No problem found for attempt:', { problemId, attempt });
-      skipped++;
-      return;
-    }
-
-    const tags = problem.tags;
-    if (!tags) {
-      console.log('⚠️ Problem has no tags:', problem);
-      skipped++;
-      return;
-    }
-    if (tags.length < 2) {
-      console.log('⚠️ Problem has only 1 tag:', tags, 'problem:', problem.id || problem.leetcode_id);
-      skipped++;
-      return;
-    }
-
-    processed++;
-    const success = attempt.success;
-
-    for (let i = 0; i < tags.length; i++) {
-      for (let j = i + 1; j < tags.length; j++) {
-        const tag1 = tags[i].toLowerCase();
-        const tag2 = tags[j].toLowerCase();
-        const key = tag1 < tag2 ? `${tag1}:${tag2}` : `${tag2}:${tag1}`;
-
-        if (!tagCoOccurrence.has(key)) {
-          tagCoOccurrence.set(key, {
-            tag1: tag1 < tag2 ? tag1 : tag2,
-            tag2: tag1 < tag2 ? tag2 : tag1,
-            strength: 0,
-            problems: [],
-            successCount: 0
-          });
-        }
-
-        const connection = tagCoOccurrence.get(key);
-        connection.strength++;
-        if (success) connection.successCount++;
-
-        if (connection.problems.length < 3) {
-          connection.problems.push({
-            id: problem.id,
-            title: problem.title || `Problem ${problem.id}`,
-            success: success,
-            difficulty: problem.difficulty
-          });
-        }
-      }
-    }
-  });
-
-  const relationships = {};
-  tagCoOccurrence.forEach((data, key) => {
-    relationships[key] = {
-      ...data,
-      successRate: data.strength > 0 ? Math.round((data.successCount / data.strength) * 100) : 0
-    };
-  });
-
-  console.log('✅ buildDynamicTagRelationships complete:', {
-    processed,
-    skipped,
-    relationshipsCreated: Object.keys(relationships).length,
-    sampleRelationship: Object.keys(relationships)[0] ? relationships[Object.keys(relationships)[0]] : null
-  });
-
-  return relationships;
 }
 
 /**

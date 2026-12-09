@@ -35,9 +35,16 @@ export function getDefaultSettings() {
     sessionLength: 'auto',
     numberofNewProblemsPerSession: 3,
     limit: "Auto",
+    // Shape must match what sessionHabitLearning.checkConsistencyAlerts reads —
+    // it gates on `enabled` then each named reminder type. The old
+    // { enabled, time } shape meant reset-to-defaults silently dropped every
+    // reminder type flag.
     reminder: {
-      enabled: true,
-      time: "12",
+      enabled: false,
+      streakAlerts: false,
+      cadenceNudges: false,
+      weeklyGoals: false,
+      reEngagement: false
     },
     interviewMode: "disabled",
     interviewReadinessThreshold: 0.8,
@@ -74,8 +81,51 @@ export function InterviewModeSelector({ currentMode, currentModeData, settings, 
   );
 }
 
+/** Percent for display, tolerating a missing metric. */
+function pct(value) {
+  return Number.isFinite(value) ? Math.round(value * 100) : null;
+}
+
+/**
+ * The live gate for Full Interview, in real numbers.
+ *
+ * The threshold slider on its own reads as "unlocks at 85% mastery", which was
+ * wrong twice over: nothing is gated on a single mastery percentage, and a bare
+ * percentage says nothing about how close you actually are. This pairs the
+ * configured bar with the current values behind it.
+ */
+export function ReadinessSummary({ interviewReadiness, threshold }) {
+  const metrics = interviewReadiness?.metrics;
+  const thresholdPct = Math.round(threshold * 100);
+  const required = metrics?.masteredCellsRequired ?? 2;
+
+  return (
+    <>
+      <Text size="xs" mt="xs">
+        Full Interview unlocks at {thresholdPct}% recent accuracy and {thresholdPct}% transfer
+        readiness, with at least {required} mastered DS×technique cells.
+      </Text>
+
+      {metrics && (
+        <Text size="xs" mt={4} c="dimmed">
+          Now: {pct(metrics.accuracy) ?? "—"}% accuracy · {pct(metrics.transferReadinessScore) ?? "—"}% transfer ·{" "}
+          {metrics.masteredCellCount ?? 0} of {required} mastered cells
+        </Text>
+      )}
+
+      {interviewReadiness?.reasoning && !interviewReadiness.fullInterviewUnlocked && (
+        <Text size="xs" mt={4}>
+          {interviewReadiness.reasoning}
+        </Text>
+      )}
+    </>
+  );
+}
+
 // Interview Frequency Controls Component
-export function InterviewFrequencyControls({ settings, updateSettings }) {
+export function InterviewFrequencyControls({ settings, updateSettings, interviewReadiness }) {
+  const threshold = settings?.interviewReadinessThreshold || 0.8;
+
   return (
     <Stack gap="md" mt="md" pt="md" style={{ borderTop: '1px solid var(--mantine-color-gray-3)' }}>
       <div>
@@ -109,8 +159,8 @@ export function InterviewFrequencyControls({ settings, updateSettings }) {
 
         <Text size="xs" mt="xs">
           {settings?.interviewFrequency === "manual" && "🎯 Interview sessions available on demand"}
-          {settings?.interviewFrequency === "weekly" && "⏰ System will suggest interview sessions every 7-10 days"}
-          {settings?.interviewFrequency === "level-up" && "📈 Interview sessions suggested after tag mastery improvements"}
+          {settings?.interviewFrequency === "weekly" && "⏰ An interview session is suggested once 7 days pass without one"}
+          {settings?.interviewFrequency === "level-up" && "📈 An interview session is suggested each time you master a new DS×technique cell"}
         </Text>
       </div>
 
@@ -121,7 +171,7 @@ export function InterviewFrequencyControls({ settings, updateSettings }) {
             <IconTrophy size={16} />
             Readiness Threshold
             <Tooltip
-              label="Minimum performance score needed before suggesting Full Interview mode"
+              label="How strict the unlock for Full Interview mode is. Applies to recent accuracy and transfer readiness; Interview-Like keeps its own fixed bar."
               withArrow
               position="top"
               styles={{
@@ -135,27 +185,27 @@ export function InterviewFrequencyControls({ settings, updateSettings }) {
             </Tooltip>
           </Text>
 
+          {/* Floor is 70% because that is Interview-Like's own bar — below it
+              Full Interview would be the easier unlock of the two, so the
+              service clamps anything lower anyway. */}
           <Slider
-            value={(settings?.interviewReadinessThreshold || 0.7) * 100}
+            value={threshold * 100}
             onChange={(value) => updateSettings({
               ...settings,
               interviewReadinessThreshold: value / 100
             })}
-            min={50}
+            min={70}
             max={100}
             step={5}
             marks={[
-              { value: 50, label: 'Conservative' },
-              { value: 70, label: '70%' },
+              { value: 70, label: 'Unlock earlier' },
               { value: 85, label: '85%' },
-              { value: 100, label: 'Confident' }
+              { value: 100, label: 'Strictest' }
             ]}
             color="var(--cm-active-blue)"
           />
 
-          <Text size="xs" mt="xs" ta="center">
-            🎯 Full Interview mode unlocks at {Math.round((settings?.interviewReadinessThreshold || 0.7) * 100)}% mastery
-          </Text>
+          <ReadinessSummary interviewReadiness={interviewReadiness} threshold={threshold} />
         </div>
       )}
     </Stack>
@@ -188,7 +238,7 @@ export function InterviewModeLoadingState() {
 }
 
 // Interview Mode Controls Component
-export function InterviewModeControls({ settings, updateSettings, _interviewReadiness }) {
+export function InterviewModeControls({ settings, updateSettings, interviewReadiness }) {
   const currentMode = settings?.interviewMode || "disabled";
   const currentModeData = getInterviewModeData().find(mode => mode.value === currentMode);
 
@@ -224,6 +274,7 @@ export function InterviewModeControls({ settings, updateSettings, _interviewRead
         <InterviewFrequencyControls
           settings={settings}
           updateSettings={updateSettings}
+          interviewReadiness={interviewReadiness}
         />
       )}
     </div>

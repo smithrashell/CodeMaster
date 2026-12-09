@@ -35,8 +35,8 @@ module.exports = (env, argv) => {
         },
         { from: "src/app/app.css", to: "app.css" },
         {
-          from: "src/shared/constants/LeetCode_Tags_Combined.json",
-          to: "LeetCode_Tags_Combined.json",
+          from: "src/shared/constants/standard_problems_classified.json",
+          to: "standard_problems_classified.json",
         },
         {
           from: "src/shared/constants/strategy_data.json",

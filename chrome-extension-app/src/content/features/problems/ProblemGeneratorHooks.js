@@ -108,26 +108,16 @@ export const useSessionManagement = (settings, settingsLoaded, sessionCreationAt
     setShowRegenerationBanner(false);
 
     try {
-      // Get fresh settings to determine correct session type
-      const freshSettings = await getFreshSettings(settings);
-
-      // Determine session type:
-      // 1. If currently in an interview session, keep that type (user explicitly chose it)
-      // 2. Otherwise, check settings for auto-interview mode
-      // 3. Fall back to standard
+      // Regenerating replaces the session in place, so it keeps whatever type
+      // the user is already in: an interview session regenerates as an
+      // interview, a standard one as standard. It must NOT re-apply the
+      // interview cadence — that would turn every regeneration into an
+      // interview whenever frequency wasn't "manual", and the cadence is the
+      // background's call anyway (resolveAutoSessionType).
       const currentSessionType = sessionData?.session_type;
-      const isCurrentlyInterview = currentSessionType && currentSessionType !== 'standard';
-
-      let sessionType = 'standard';
-      if (isCurrentlyInterview) {
-        // Keep the current interview session type
-        sessionType = currentSessionType;
-      } else if (freshSettings?.interviewMode &&
-        freshSettings.interviewMode !== 'disabled' &&
-        freshSettings.interviewFrequency !== 'manual') {
-        // Use settings if auto-interview is enabled
-        sessionType = freshSettings.interviewMode;
-      }
+      const sessionType = currentSessionType && currentSessionType !== 'standard'
+        ? currentSessionType
+        : 'standard';
 
       logger.info('handleRegenerateSession:', { currentSessionType, resolvedSessionType: sessionType });
 
@@ -171,8 +161,7 @@ export const useSessionLoader = (options) => {
     setProblems,
     setSessionData,
     setShowInterviewBanner,
-    setShowRegenerationBanner,
-    cacheClearedRecently
+    setShowRegenerationBanner
   } = options;
   const [_manualSessionTypeOverride, _setManualSessionTypeOverride] = useState(null);
 
@@ -182,19 +171,15 @@ export const useSessionLoader = (options) => {
     error: _sessionError,
     retry: triggerSessionLoad
   } = useChromeMessage(
+    // Only an explicit user choice pins the session type. Whether the
+    // configured interview cadence is DUE is decided in the background
+    // (resolveAutoSessionType -> shouldCreateInterviewSession), which is the
+    // only side with the mastery data the cadence depends on. Sending
+    // `session_type: interviewMode` from here — as this used to whenever
+    // frequency wasn't "manual" — forced every session into interview mode.
     {
       type: "getOrCreateSession",
-      ...(_manualSessionTypeOverride && { session_type: _manualSessionTypeOverride }),
-      ...(settings?.interviewMode &&
-        settings.interviewMode !== 'disabled' &&
-        settings.interviewFrequency !== 'manual' &&
-        !_manualSessionTypeOverride &&
-        { session_type: settings.interviewMode }),
-      ...(settings?.interviewMode &&
-        settings.interviewMode !== 'disabled' &&
-        cacheClearedRecently &&
-        !_manualSessionTypeOverride &&
-        { session_type: settings.interviewMode })
+      ...(_manualSessionTypeOverride && { session_type: _manualSessionTypeOverride })
     },
     [settings, settingsLoaded, _manualSessionTypeOverride],
     {

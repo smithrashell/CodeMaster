@@ -2,7 +2,7 @@
 
 Complete directory structure and organization of the CodeMaster codebase.
 
-**Last Updated:** 2025-12-01
+**Last Updated:** 2026-09-11 (partial refresh — corrected dead stores/services; new 2026 additions like `app/components/cells/` aren't itemized here yet, see `docs/traversal-algorithm-spec.md`)
 
 ---
 
@@ -231,8 +231,7 @@ src/shared/
 ├── services/                    # Business logic layer (domain-organized)
 │   ├── problem/                 # Problem management
 │   │   ├── problemService.js
-│   │   ├── problemNormalizer.js
-│   │   └── problemRelationshipService.js
+│   │   └── problemNormalizer.js
 │   ├── schedule/                # Scheduling & spaced repetition
 │   │   ├── scheduleService.js
 │   │   └── recalibrationService.js
@@ -241,15 +240,13 @@ src/shared/
 │   │   └── interviewService.js
 │   ├── hints/                   # Hint system
 │   │   ├── hintInteractionService.js
-│   │   └── StrategyCacheService.js
+│   │   └── hintAttribution.js   # Cell/node attribution (StrategyCacheService was deleted -- strategy reads are sync over bundled constants now)
 │   ├── attempts/                # Attempt tracking
 │   │   ├── attemptsService.js
 │   │   ├── tagServices.js
 │   │   └── adaptiveLimitsService.js
 │   ├── monitoring/              # System monitoring
-│   │   ├── AlertingService.js
-│   │   ├── ErrorReportService.js
-│   │   └── RetryDiagnostics.js
+│   │   └── ErrorReportService.js  # AlertingService.js/RetryDiagnostics.js were deleted (dead alerting/crash-reporting cleanup)
 │   ├── storage/                 # Storage management
 │   │   ├── storageService.js
 │   │   ├── IndexedDBRetryService.js
@@ -369,9 +366,9 @@ src/popup/
 | `problem/` | ProblemService, ProblemNormalizer | Problem selection & normalization |
 | `schedule/` | ScheduleService, RecalibrationService | FSRS scheduling & recalibration |
 | `session/` | SessionService, InterviewService | Session lifecycle management |
-| `hints/` | HintInteractionService, StrategyCacheService | Hint system & caching |
+| `hints/` | HintInteractionService, hintAttribution | Hint system & cell/node attribution |
 | `attempts/` | AttemptsService, TagServices, AdaptiveLimitsService | Attempt tracking & limits |
-| `monitoring/` | AlertingService, ErrorReportService, RetryDiagnostics | System monitoring |
+| `monitoring/` | ErrorReportService | System monitoring |
 | `storage/` | StorageService, IndexedDBRetryService, StorageMigrationService | Storage management |
 | `chrome/` | ChromeAPIErrorHandler, NavigationService | Chrome API wrappers |
 | `focus/` | FocusCoordinationService, OnboardingService | Focus area & onboarding |
@@ -384,23 +381,29 @@ src/popup/
 | Directory | Contents | Purpose |
 |-----------|----------|---------|
 | `core/` | dbHelperFactory, dbHelperMethods, dbHelperAdvanced, connectionUtils, storeCreation, common | Database infrastructure & CRUD |
-| `stores/` | problems, sessions, attempts, tag_mastery, standard_problems, strategy_data, etc. | Store-specific operations (13 stores) |
+| `stores/` | problems, sessions, attempts, tag_mastery, standard_problems, cell_progress, strategy_data, etc. | Store-specific operations (17 stores) |
 | `migrations/` | backupDB, restoreDB, migrationOrchestrator | Backup, restore & schema migrations |
 
-**13 IndexedDB Stores:**
+**17 IndexedDB Stores** (from `createObjectStore` calls in `db/core/storeCreation.js` — count and names here previously listed stores, like `pattern_ladders`/`focus_tags`/`review`/`session_problems`, that never existed or have since been deleted; verify against that file rather than this list before relying on it):
 1. `problems` - Problem metadata & scheduling
 2. `sessions` - Session data & history
 3. `attempts` - Problem attempt records
-4. `tag_mastery` - Tag learning progress
-5. `pattern_ladders` - Ladder progression tracking
-6. `settings` - User preferences
-7. `focus_tags` - Focus area management
-8. `review` - Review schedule (FSRS)
-9. `problem_relationships` - Similar problems
+4. `limits` - Time/attempt limits
+5. `session_state` - Adaptive session state
+6. `tag_mastery` - DS/technique node mastery
+7. `settings` - User preferences
+8. `node_relationships` - Per-user node relationship strength
+9. `cell_progress` - Per DS×technique cell difficulty progression
 10. `hint_interactions` - Hint usage analytics
-11. `strategy_data` - Strategy content data
-12. `session_problems` - Session-problem relationships
-13. `standard_problems` - LeetCode problem database
+11. `strategy_data` - Node primer content
+12. `standard_problems` - LeetCode problem database
+13. `backup_storage` - Backup/restore payloads
+14. `session_analytics` - Detailed per-session analytics
+15. `user_actions` - User action log
+16. `excluded_problems` - Problems excluded from selection
+17. `error_reports` - Error report records
+
+`pattern_ladders` and `tag_relationships`/`tag_taxonomy` were both deleted (migrations v51, v54) — see `docs/issues/dead-tag-ladder-selection-code.md` and `docs/issues/tier-progression-vs-cell-traversal-overlap.md`.
 
 ---
 
@@ -506,7 +509,7 @@ docs/
 
 **Tests:**
 - Unit tests: `src/**/__tests__/`
-- Integration tests: `browser-tests/`
+- In-extension tests: `src/background/core-business-tests.js` (dev build only; run from the service worker console)
 - Test utilities: `test/`
 
 **Configuration:**
@@ -549,5 +552,5 @@ docs/
 
 ---
 
-**Last Updated:** 2025-12-01
+**Last Updated:** 2026-09-11 (partial refresh — corrected dead stores/services; new 2026 additions like `app/components/cells/` aren't itemized here yet, see `docs/traversal-algorithm-spec.md`)
 **Maintained By:** CodeMaster Team

@@ -2,14 +2,16 @@ import { ProblemService } from "../../shared/services/problem/problemService.js"
 import { AttemptsService } from "../../shared/services/attempts/attemptsService.js";
 import { getProblemWithOfficialDifficulty } from "../../shared/db/stores/problems.js";
 import {
-  weakenRelationshipsForSkip,
-  weakenRelationshipsForNotRelevant,
-  hasRelationshipsToAttempted,
-  findPrerequisiteProblem
-} from "../../shared/db/stores/problem_relationships.js";
+  weakenNodeRelationshipsForSkip,
+  weakenNodeRelationshipsForNotRelevant,
+  hasAttemptedChainNodes,
+} from "../../shared/db/stores/node_relationships.js";
+import { findPrerequisiteProblem } from "../../shared/db/stores/relatedProblemSelection.js";
 import { SessionService } from "../../shared/services/session/sessionService.js";
 import { getLatestSessionByType, saveSessionToStorage } from "../../shared/db/stores/sessions.js";
 import { excludeProblem } from "../../shared/db/stores/excludedProblems.js";
+import { getCellProgress, isCellStruggling, DIFFICULTY_ORDER } from "../../shared/db/stores/cell_progress.js";
+import { getProblemClassification, getProblemMetadata } from "../../shared/constants/masteryNodes.js";
 import { normalizeProblem } from "../../shared/services/problem/problemNormalizer.js";
 
 export function handleGetProblemByDescription(request, _dependencies, sendResponse, finishRequest) {
@@ -44,6 +46,17 @@ export function handleCountProblemsByBoxLevel(request, _dependencies, sendRespon
     .catch((error) => {
       console.error("❌ Background: Error counting problems by box level:", error);
       sendResponse({ error: error.message });
+    })
+    .finally(finishRequest);
+  return true;
+}
+
+export function handleGetLibraryRecall(_request, _dependencies, sendResponse, finishRequest) {
+  ProblemService.getLibraryRecall()
+    .then((data) => sendResponse({ success: true, data }))
+    .catch((error) => {
+      console.error("❌ Background: Error computing library recall:", error);
+      sendResponse({ success: false, error: error.message });
     })
     .finally(finishRequest);
   return true;
@@ -118,9 +131,14 @@ async function checkPostSkipCompletion(session, result) {
   }
 }
 
-async function findAndReplaceWithPrerequisite(leetcodeId, session, result) {
+/**
+ * @param {string} [mode] - "scaffold" (too difficult: needs a smaller problem)
+ *   or "restate" (don't understand: needs the same concept posed differently).
+ *   The two reasons want opposite things and used to share one ranking.
+ */
+async function findAndReplaceWithPrerequisite(leetcodeId, session, result, mode = "scaffold") {
   const excludeIds = session.problems?.map(p => p.leetcode_id) || [];
-  const prerequisite = await findPrerequisiteProblem(leetcodeId, excludeIds);
+  const prerequisite = await findPrerequisiteProblem(leetcodeId, excludeIds, { mode });
   if (prerequisite) {
     result.prerequisite = prerequisite;
     result.replaced = true;
@@ -133,27 +151,86 @@ async function findAndReplaceWithPrerequisite(leetcodeId, session, result) {
   }
 }
 
+/**
+ * Whether a skip is evidence about the TRANSITION into this cell, or just
+ * about the one problem.
+ *
+ * The node-relationship penalty is transition-scoped, so it should only fire
+ * when the cell itself is going badly. Two ways a skip fails to be evidence
+ * about the cell:
+ *   - the cell is fine (isCellStruggling) -- one hard problem in a cell you
+ *     are otherwise clearing says nothing about the transition;
+ *   - the problem was served ABOVE the cell's current tier, which
+ *     selectProblemsForCell does once the tier's own pool is exhausted. That
+ *     skip is about the tier running dry, not about the cell.
+ * @param {number} leetcodeId
+ * @returns {Promise<boolean>}
+ */
+async function skipReflectsOnCell(leetcodeId) {
+  const cell = getProblemClassification({ id: Number(leetcodeId) })?.cell;
+  if (!cell) return false;
+
+  const cellProgress = await getCellProgress(cell);
+  if (!isCellStruggling(cellProgress)) return false;
+
+  const difficulty = getProblemMetadata({ id: Number(leetcodeId) })?.difficulty;
+  const servedTier = DIFFICULTY_ORDER.indexOf(String(difficulty || "").toLowerCase());
+  const cellTier = DIFFICULTY_ORDER.indexOf(cellProgress?.current_difficulty);
+  if (servedTier > -1 && cellTier > -1 && servedTier > cellTier) return false;
+
+  return true;
+}
+
 // All skip reasons remove the problem — they differ only in graph effects and prerequisite search.
 async function applySkipReasonEffects(skipReason, leetcodeId, session, result, hasRelationships) {
   switch (skipReason) {
-    case 'too_difficult':
-      if (hasRelationships) {
-        const weakenResult = await weakenRelationshipsForSkip(leetcodeId);
+    case 'too_difficult': {
+      if (hasRelationships && await skipReflectsOnCell(leetcodeId)) {
+        const weakenResult = await weakenNodeRelationshipsForSkip(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
-        console.log(`📉 Graph updated: ${weakenResult.updated} relationships weakened`);
+        console.log(`📉 Graph updated: ${weakenResult.updated} node relationships weakened`);
+      } else {
+        console.log(`🎯 Skip scoped to problem ${leetcodeId} — cell is healthy, transition untouched`);
       }
+      // Back the problem off rather than burying it. Without this the skip
+      // left nothing persistent at all -- selection filters on "attempted" and
+      // "excluded", a skipped problem is in neither, so it was eligible again
+      // on the very next draw.
+      const backoff = await excludeProblem(leetcodeId, 'too_difficult', { backoff: true });
+      result.backoffUntil = backoff.expires_at;
+      result.skipCount = backoff.skip_count;
+      console.log(
+        backoff.expires_at
+          ? `⏳ Backed off problem ${leetcodeId} until ${backoff.expires_at} (skip #${backoff.skip_count})`
+          : `🚫 Problem ${leetcodeId} excluded permanently after skip #${backoff.skip_count}`
+      );
       await findAndReplaceWithPrerequisite(leetcodeId, session, result);
       break;
+    }
 
     case 'dont_understand':
-      await findAndReplaceWithPrerequisite(leetcodeId, session, result);
+      // "The problem statement or concept is unclear" -- the concept isn't out
+      // of reach, it isn't landing. A same-chain problem in the same cell is
+      // the goal here, not a failure: dropping a concept would change the
+      // subject rather than clarify it. No backoff either -- the problem isn't
+      // the issue, so it stays eligible.
+      await findAndReplaceWithPrerequisite(leetcodeId, session, result, "restate");
+      break;
+
+    case 'gave_up':
+      // Attempted and out of reach: permanent, no graph penalty -- the attempt
+      // history already carries the evidence, and this is a verdict on the
+      // problem, not on the transition into its cell.
+      await excludeProblem(leetcodeId, 'gave_up');
+      await removeFromSession(session, leetcodeId);
+      console.log(`🏳️ Problem ${leetcodeId} given up and permanently excluded`);
       break;
 
     case 'not_relevant':
       if (hasRelationships) {
-        const weakenResult = await weakenRelationshipsForNotRelevant(leetcodeId);
+        const weakenResult = await weakenNodeRelationshipsForNotRelevant(leetcodeId);
         result.graphUpdated = weakenResult.updated > 0;
-        console.log(`🚫 Graph updated: ${weakenResult.updated} relationships weakened for not-relevant`);
+        console.log(`🚫 Graph updated: ${weakenResult.updated} node relationships weakened for not-relevant`);
       }
       await excludeProblem(leetcodeId, 'not_relevant');
       await removeFromSession(session, leetcodeId);
@@ -172,13 +249,14 @@ async function applySkipReasonEffects(skipReason, leetcodeId, session, result, h
  * - too_difficult:   weaken graph relationships + search for a prerequisite replacement
  * - dont_understand: search for a prerequisite replacement (no graph penalty)
  * - not_relevant:    weaken ALL graph connections permanently + write to excluded_problems store + remove
+ * - gave_up:         permanent exclusion after an attempt (also stops reviews), no graph effects
  * - other:           remove only
  *
- * Free skip: problems with no relationships to attempted problems skip graph effects entirely.
+ * Free skip: problems whose chain nodes have no attempt history skip graph effects entirely.
  */
 export function handleSkipProblem(request, _dependencies, sendResponse, finishRequest) {
   const leetcodeId = request.leetcodeId;
-  const VALID_SKIP_REASONS = ['too_difficult', 'dont_understand', 'not_relevant', 'other'];
+  const VALID_SKIP_REASONS = ['too_difficult', 'dont_understand', 'not_relevant', 'gave_up', 'other'];
   const skipReason = VALID_SKIP_REASONS.includes(request.skipReason) ? request.skipReason : 'other';
 
   if (!leetcodeId) {
@@ -201,10 +279,17 @@ export function handleSkipProblem(request, _dependencies, sendResponse, finishRe
         freeSkip: false
       };
 
-      const hasRelationships = await hasRelationshipsToAttempted(leetcodeId);
+      const hasRelationships = await hasAttemptedChainNodes(leetcodeId);
       result.freeSkip = !hasRelationships;
 
       const session = await getLatestSessionByType(null, 'in_progress');
+
+      if (!session && skipReason === 'gave_up') {
+        // A review can be attempted outside a session; the exclusion is what matters.
+        await excludeProblem(leetcodeId, 'gave_up');
+        sendResponse(result);
+        return;
+      }
 
       if (!session) {
         console.error("❌ No active session found for skip operation");
@@ -263,6 +348,7 @@ export function handleGetProblemAttemptStats(request, _dependencies, sendRespons
 export const problemHandlers = {
   'getProblemByDescription': handleGetProblemByDescription,
   'countProblemsByBoxLevel': handleCountProblemsByBoxLevel,
+  'getLibraryRecall': handleGetLibraryRecall,
   'addProblem': handleAddProblem,
   'problemSubmitted': handleProblemSubmitted,
   'skipProblem': handleSkipProblem,

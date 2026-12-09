@@ -1,61 +1,15 @@
 /**
- * Tests for leitnerHelpers - applyStabilityAdjustment & calculateTimePerformanceScore
- * Verifies the case sensitivity bug fix: attemptData.success (lowercase) is used correctly
- * Verifies time performance scoring based on difficulty and time_spent
+ * Tests for leitnerHelpers: time scoring (an input to the FSRS grade) and the
+ * attempt_stats / obsolete-field helpers.
  */
 
-import { applyStabilityAdjustment, calculateTimePerformanceScore, calculateNextReviewDate } from "../leitnerHelpers.js";
-
-describe("applyStabilityAdjustment", () => {
-  const baseProblem = { stability: 2.0, box_level: 3 };
-
-  it("should pass true to updateStabilityFSRS when attemptData.success is true (lowercase)", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 300 };
-
-    applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.2, mockUpdateStability);
-
-    expect(mockUpdateStability).toHaveBeenCalledWith(2.0, true);
-  });
-
-  it("should multiply stability by timePerformanceScore on success", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 300 };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.2, mockUpdateStability);
-
-    expect(result.stability).toBeCloseTo(2.5 * 1.2);
-  });
-
-  it("should NOT multiply stability by timePerformanceScore on failure", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(1.5);
-    const attemptData = { success: false, difficulty: 2, time_spent: 300 };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.2, mockUpdateStability);
-
-    expect(mockUpdateStability).toHaveBeenCalledWith(2.0, false);
-    expect(result.stability).toBe(1.5);
-  });
-
-  it("should pass false to updateStabilityFSRS when attemptData is null", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(1.0);
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, null, 1.0, mockUpdateStability);
-
-    expect(mockUpdateStability).toHaveBeenCalledWith(2.0, false);
-    expect(result.stability).toBe(1.0);
-  });
-
-  it("should default timePerformanceScore to 1.0 when not provided", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 300 };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, undefined, mockUpdateStability);
-
-    expect(result.stability).toBeCloseTo(2.5 * 1.0);
-    expect(Number.isNaN(result.stability)).toBe(false);
-  });
-});
+import {
+  calculateTimePerformanceScore,
+  updateProblemStats,
+  stripObsoleteProblemFields,
+  OBSOLETE_PROBLEM_FIELDS,
+  BOX_INTERVALS
+} from "../leitnerHelpers.js";
 
 describe("calculateTimePerformanceScore", () => {
   it("should return neutral 1.0 when attemptData is null", () => {
@@ -138,81 +92,45 @@ describe("calculateTimePerformanceScore", () => {
   });
 });
 
-describe("calculateTimePerformanceScore → applyStabilityAdjustment integration", () => {
-  it("should scale stability by time performance for successful fast attempts", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 1000 };
+describe("updateProblemStats", () => {
+  it("counts successes and failures in attempt_stats", () => {
+    const problem = { attempt_stats: { total_attempts: 2, successful_attempts: 1, unsuccessful_attempts: 1 } };
 
-    const { timePerformanceScore } = calculateTimePerformanceScore(attemptData);
-    const result = applyStabilityAdjustment({ stability: 2.0, box_level: 3 }, attemptData, timePerformanceScore, mockUpdateStability);
+    updateProblemStats(problem, { success: true });
+    updateProblemStats(problem, { success: false });
 
-    expect(timePerformanceScore).toBe(1.2);
-    expect(result.stability).toBeCloseTo(2.5 * 1.2);
+    expect(problem.attempt_stats).toEqual({ total_attempts: 4, successful_attempts: 2, unsuccessful_attempts: 2 });
   });
 
-  it("should penalize stability for successful slow attempts", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 3500 };
+  it("creates attempt_stats when the record has none and ignores a missing attempt", () => {
+    const problem = {};
+    updateProblemStats(problem, null);
+    expect(problem.attempt_stats).toBeUndefined();
 
-    const { timePerformanceScore } = calculateTimePerformanceScore(attemptData);
-    const result = applyStabilityAdjustment({ stability: 2.0, box_level: 3 }, attemptData, timePerformanceScore, mockUpdateStability);
-
-    expect(timePerformanceScore).toBe(0.6);
-    expect(result.stability).toBeCloseTo(2.5 * 0.6);
-  });
-});
-
-describe("applyStabilityAdjustment — user_intent handling", () => {
-  const baseProblem = { stability: 2.0, box_level: 3 };
-
-  it("should reduce stability by 0.85 when user_intent is 'stuck' and attempt failed", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(1.5);
-    const attemptData = { success: false, difficulty: 2, time_spent: 300, user_intent: "stuck" };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.0, mockUpdateStability);
-
-    expect(result.stability).toBeCloseTo(1.5 * 0.85);
+    updateProblemStats(problem, { success: true });
+    expect(problem.attempt_stats).toEqual({ total_attempts: 1, successful_attempts: 1, unsuccessful_attempts: 0 });
   });
 
-  it("should NOT reduce stability when user_intent is 'stuck' but attempt succeeded", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(2.5);
-    const attemptData = { success: true, difficulty: 2, time_spent: 300, user_intent: "stuck" };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.0, mockUpdateStability);
-
-    // Success path: stability * timePerformanceScore, no 0.85 penalty
-    expect(result.stability).toBeCloseTo(2.5 * 1.0);
-  });
-
-  it("should leave stability unchanged when user_intent is 'solving'", () => {
-    const mockUpdateStability = jest.fn().mockReturnValue(1.5);
-    const attemptData = { success: false, difficulty: 2, time_spent: 300, user_intent: "solving" };
-
-    const result = applyStabilityAdjustment({ ...baseProblem }, attemptData, 1.0, mockUpdateStability);
-
-    // No penalty for "solving" intent
-    expect(result.stability).toBe(1.5);
+  it("does not accumulate perceived difficulty on the problem", () => {
+    const problem = {};
+    updateProblemStats(problem, { success: true, perceived_difficulty: 3 });
+    expect(problem).not.toHaveProperty("perceived_difficulty");
   });
 });
 
-describe("calculateNextReviewDate — user_intent handling", () => {
-  it("should cap review days at 7 when user_intent is 'stuck' and attempt failed", () => {
-    // box_level 5 → base 30 days, stability 2.0 → multiplier 1.0 → 30 days before cap
-    const problem = { box_level: 5, stability: 2.0, cooldown_status: false };
-    const attemptData = { success: false, user_intent: "stuck", attempt_date: new Date() };
+describe("stripObsoleteProblemFields", () => {
+  it("removes every obsolete field and keeps the rest", () => {
+    const problem = { problem_id: "p", stability: 5, box_level: 3 };
+    OBSOLETE_PROBLEM_FIELDS.forEach((field) => { problem[field] = 1; });
 
-    const { nextReviewDays } = calculateNextReviewDate(problem, attemptData);
+    stripObsoleteProblemFields(problem);
 
-    expect(nextReviewDays).toBeLessThanOrEqual(7);
+    expect(problem).toEqual({ problem_id: "p", stability: 5, box_level: 3 });
   });
+});
 
-  it("should NOT cap review days when user_intent is 'stuck' but attempt succeeded", () => {
-    // box_level 5 → base 30 days, stability 2.0 → multiplier 1.0 → 30 days
-    const problem = { box_level: 5, stability: 2.0, cooldown_status: false };
-    const attemptData = { success: true, user_intent: "stuck", attempt_date: new Date() };
-
-    const { nextReviewDays } = calculateNextReviewDate(problem, attemptData);
-
-    expect(nextReviewDays).toBeGreaterThan(7);
+describe("BOX_INTERVALS", () => {
+  it("is the tier table the derived box level is read from", () => {
+    expect(BOX_INTERVALS).toEqual([1, 3, 7, 14, 30, 60, 90, 120]);
   });
 });

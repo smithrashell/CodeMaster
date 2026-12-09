@@ -5,6 +5,9 @@
 import { StorageService } from "../storage/storageService.js";
 import logger from "../../utils/logging/logger.js";
 import { calculateSuccessRate } from "../../utils/leitner/Utils.js";
+import { getAllNodeIds, getNodeConfig } from "../../constants/masteryNodes.js";
+import { extractNodeMasteryInputs } from "../../db/stores/tag_mastery.js";
+import { computeMasteryCloseness } from "../../db/stores/tagMasteryGateHelpers.js";
 
 /**
  * Calculates learning velocity based on recent performance trends
@@ -57,36 +60,15 @@ export function calculateTagWeight(tagData, masteryThreshold = 0.8) {
 }
 
 /**
- * Calculates relationship score based on weighted proficiency of related tags
+ * How close a node is to full mastery (0-1), reusing the same gate-based
+ * closeness score cellSelection.js's mastery-closeness ranking uses for cell
+ * traversal (docs/traversal-algorithm-spec.md §3) -- replaces the old
+ * tag-co-occurrence relationship score now that node_relationships is the
+ * ground-truth relationship graph and tag co-occurrence isn't used anywhere.
  */
-export function calculateRelationshipScore(tag, masteryData, tagRelationships, masteryThresholds = {}) {
-  const relationships = tagRelationships[tag] || {};
-
-  if (!Array.isArray(masteryData) || !tagRelationships) {
-    return 0;
-  }
-
-  let relationshipScore = 0;
-
-  for (const attemptedTag of masteryData) {
-    if (!attemptedTag || typeof attemptedTag !== 'object') continue;
-
-    const totalAttempts = attemptedTag.total_attempts || 0;
-    if (totalAttempts === 0) continue;
-
-    const tagName = attemptedTag.tag;
-    const relationshipStrength = relationships[tagName] || 0;
-
-    if (relationshipStrength === 0) continue;
-
-    const threshold = masteryThresholds[tagName] || 0.8;
-    const tagWeight = calculateTagWeight(attemptedTag, threshold);
-
-    relationshipScore += relationshipStrength * tagWeight;
-  }
-
-  const totalRelationships = Object.keys(relationships).length;
-  return totalRelationships > 0 ? relationshipScore / totalRelationships : 0;
+export function calculateMasteryCloseness(tag, masteryRecord) {
+  if (!getNodeConfig(tag)) return 0;
+  return computeMasteryCloseness(extractNodeMasteryInputs(tag, masteryRecord ?? null));
 }
 
 /**
@@ -128,16 +110,15 @@ export function applyTimeBasedEscapeHatch(tag, baseMasteryThreshold = 0.8) {
 /**
  * Process and enrich tag data with calculated scores
  */
-export function processAndEnrichTags(masteryData, tierTags, tagRelationships, masteryThresholds, tagRelationshipsData) {
+export function processAndEnrichTags(masteryData, tierTags) {
   return masteryData
     .filter((tag) => tierTags.includes(tag.tag) && tag.total_attempts > 0)
     .map((tag) => {
       const successRate = calculateSuccessRate(tag.successful_attempts, tag.total_attempts);
-      const baseMasteryThreshold = masteryThresholds[tag.tag] || 0.8;
+      const baseMasteryThreshold = getNodeConfig(tag.tag)?.masteryThreshold ?? 0.8;
       const { adjustedMasteryThreshold, timeBasedEscapeHatch } = applyTimeBasedEscapeHatch(tag, baseMasteryThreshold);
 
-      const tagRelationship = tagRelationshipsData.find(tr => tr.id === tag.tag);
-      const dist = tagRelationship?.difficulty_distribution || { easy: 0, medium: 0, hard: 0 };
+      const dist = getNodeConfig(tag.tag)?.problemCounts || { easy: 0, medium: 0, hard: 0 };
       const totalProblems = dist.easy + dist.medium + dist.hard;
 
       return {
@@ -146,7 +127,7 @@ export function processAndEnrichTags(masteryData, tierTags, tagRelationships, ma
         adjustedMasteryThreshold,
         timeBasedEscapeHatch,
         learningVelocity: calculateLearningVelocity(tag),
-        relationshipScore: calculateRelationshipScore(tag.tag, masteryData, tagRelationships, masteryThresholds),
+        closeness: calculateMasteryCloseness(tag.tag, tag),
         totalProblems,
       };
     });
@@ -159,8 +140,8 @@ export function sortAndSelectFocusTags(unmasteredTags, count = 5) {
   console.log('🔍 TAG SORTING DEBUG: Sorting', unmasteredTags.length, 'candidate tags');
 
   const sortedTags = unmasteredTags.sort((a, b) => {
-    if (Math.abs(a.relationshipScore - b.relationshipScore) > 0.05) {
-      return b.relationshipScore - a.relationshipScore;
+    if (Math.abs(a.closeness - b.closeness) > 0.05) {
+      return b.closeness - a.closeness;
     }
 
     const aMaturity = Math.min(1, a.total_attempts / 8);
@@ -180,7 +161,7 @@ export function sortAndSelectFocusTags(unmasteredTags, count = 5) {
 
   console.log('🔍 TAG SORTING DEBUG: Top 10 sorted tags:', sortedTags.slice(0, 10).map(t => ({
     tag: t.tag,
-    relationshipScore: t.relationshipScore,
+    closeness: t.closeness,
     attempts: t.total_attempts,
     totalProblems: t.totalProblems
   })));
@@ -216,8 +197,8 @@ export async function resetTagIndexForNewWindow() {
 /**
  * Creates a new stable system focus pool
  */
-export async function createSystemPool(masteryData, tierTags, currentTier, excludeTags, getCandidatesForSystemPool) {
-  const candidates = await getCandidatesForSystemPool(masteryData, tierTags, excludeTags);
+export async function createSystemPool(masteryData, availableTags, excludeTags, getCandidatesForSystemPool) {
+  const candidates = await getCandidatesForSystemPool(masteryData, availableTags, excludeTags);
   const poolSize = Math.min(5 - excludeTags.length, 5);
   const selectedTags = sortAndSelectFocusTags(candidates, poolSize);
 
@@ -226,7 +207,6 @@ export async function createSystemPool(masteryData, tierTags, currentTier, exclu
     ...settings,
     systemFocusPool: {
       tags: selectedTags,
-      tier: currentTier,
       lastGenerated: new Date().toISOString()
     }
   });
@@ -238,7 +218,7 @@ export async function createSystemPool(masteryData, tierTags, currentTier, exclu
 /**
  * Maintains existing stable system pool
  */
-export async function maintainSystemPool(existing, masteryData, tierTags, currentTier, excludeTags, getCandidatesForSystemPool) {
+export async function maintainSystemPool(existing, masteryData, availableTags, excludeTags, getCandidatesForSystemPool) {
   const poolSize = Math.min(5 - excludeTags.length, 5);
 
   const keptTags = existing.tags.filter(tag => {
@@ -260,7 +240,7 @@ export async function maintainSystemPool(existing, masteryData, tierTags, curren
 
     const candidates = await getCandidatesForSystemPool(
       masteryData,
-      tierTags,
+      availableTags,
       [...excludeTags, ...keptTags]
     );
     const newTags = sortAndSelectFocusTags(candidates, emptySlots);
@@ -272,7 +252,6 @@ export async function maintainSystemPool(existing, masteryData, tierTags, curren
       ...settings,
       systemFocusPool: {
         tags: updatedTags,
-        tier: currentTier,
         lastGenerated: existing.lastGenerated,
         lastUpdated: new Date().toISOString()
       }
@@ -288,23 +267,23 @@ export async function maintainSystemPool(existing, masteryData, tierTags, curren
 /**
  * Gets stable system focus pool or creates new one
  */
-export async function getStableSystemPool(masteryData, tierTags, currentTier, excludeTags, getCandidatesForSystemPool) {
+export async function getStableSystemPool(masteryData, availableTags, excludeTags, getCandidatesForSystemPool) {
   const settings = await StorageService.getSettings();
   const existing = settings.systemFocusPool;
 
-  if (!existing || existing.tier !== currentTier || !Array.isArray(existing.tags)) {
-    logger.info(`🔄 Creating new system focus pool for tier: ${currentTier}`);
-    return await createSystemPool(masteryData, tierTags, currentTier, excludeTags, getCandidatesForSystemPool);
+  if (!existing || !Array.isArray(existing.tags)) {
+    logger.info('🔄 Creating new system focus pool');
+    return await createSystemPool(masteryData, availableTags, excludeTags, getCandidatesForSystemPool);
   }
 
   logger.info('✅ Maintaining existing system focus pool');
-  return await maintainSystemPool(existing, masteryData, tierTags, currentTier, excludeTags, getCandidatesForSystemPool);
+  return await maintainSystemPool(existing, masteryData, availableTags, excludeTags, getCandidatesForSystemPool);
 }
 
 /**
  * Checks if user focus areas need to be updated due to mastery graduation
  */
-export async function checkFocusAreasGraduation(getCurrentLearningState, openDB) {
+export async function checkFocusAreasGraduation(getCurrentLearningState) {
   try {
     const settings = await StorageService.getSettings();
     const userFocusAreas = settings.focusAreas || [];
@@ -313,35 +292,21 @@ export async function checkFocusAreasGraduation(getCurrentLearningState, openDB)
       return { needsUpdate: false, masteredTags: [], suggestions: [] };
     }
 
-    const { masteredTags, allTagsInCurrentTier, masteryData } = await getCurrentLearningState();
+    const { masteredTags, masteryData } = await getCurrentLearningState();
 
     const masteredFocusAreas = userFocusAreas.filter(tag =>
       masteredTags.includes(tag)
     );
 
-    const db = await openDB();
-    const tagRelationshipsData = await new Promise((resolve, reject) => {
-      const tx = db.transaction("tag_relationships", "readonly");
-      const store = tx.objectStore("tag_relationships");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-
-    const masteryThresholds = tagRelationshipsData.reduce((acc, item) => {
-      acc[item.id] = item.mastery_threshold || 0.8;
-      return acc;
-    }, {});
-
     const nearMasteryFocusAreas = userFocusAreas.filter(tag => {
       const tagData = masteryData.find(m => m.tag === tag);
       if (!tagData || tagData.total_attempts === 0) return false;
       const successRate = tagData.successful_attempts / tagData.total_attempts;
-      const threshold = masteryThresholds[tag] || 0.8;
+      const threshold = getNodeConfig(tag)?.masteryThreshold ?? 0.8;
       return successRate >= threshold && !masteredTags.includes(tag);
     });
 
-    const availableForFocus = allTagsInCurrentTier.filter(tag =>
+    const availableForFocus = getAllNodeIds().filter(tag =>
       !masteredTags.includes(tag) &&
       !userFocusAreas.includes(tag)
     );

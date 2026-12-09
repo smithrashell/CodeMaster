@@ -94,8 +94,8 @@ describe('HintInteractionService', () => {
           hint_type: 'pattern',
           hint_id: 'hint_1',
           action: 'expand',
-          primary_tag: 'arrays',
-          related_tag: 'sorting',
+          primary_node: 'arrays',
+          related_node: 'sorting',
           content: 'Try sorting first',
           problem_tags: ['arrays', 'sorting'],
         },
@@ -114,8 +114,8 @@ describe('HintInteractionService', () => {
           box_level: 3,
           problem_difficulty: 'Hard',
           user_action: 'expand',
-          primary_tag: 'arrays',
-          related_tag: 'sorting',
+          primary_node: 'arrays',
+          related_node: 'sorting',
           content: 'Try sorting first',
           tags_combination: ['arrays', 'sorting'],
         })
@@ -370,24 +370,24 @@ describe('HintInteractionService', () => {
           session_id: 's1',
           user_action: 'expand',
           hint_type: 'pattern',
-          primary_tag: 'arrays',
-          related_tag: 'sorting',
+          primary_node: 'arrays',
+          related_node: 'sorting',
           timestamp: '2024-01-01T10:00:00Z',
         },
         {
           session_id: 's1',
           user_action: 'dismiss',
           hint_type: 'general',
-          primary_tag: 'arrays',
-          related_tag: null,
+          primary_node: 'arrays',
+          related_node: null,
           timestamp: '2024-01-01T10:05:00Z',
         },
         {
           session_id: 's2',
           user_action: 'expand',
           hint_type: 'pattern',
-          primary_tag: 'dp',
-          related_tag: null,
+          primary_node: 'dp',
+          related_node: null,
           timestamp: '2024-01-02T10:00:00Z',
         },
       ];
@@ -425,9 +425,9 @@ describe('HintInteractionService', () => {
 
     it('should build mostPopularHints correctly', async () => {
       const interactions = [
-        { session_id: 's1', user_action: 'expand', hint_type: 'pattern', primary_tag: 'arrays', related_tag: 'sorting', timestamp: '2024-01-01T10:00:00Z' },
-        { session_id: 's1', user_action: 'expand', hint_type: 'pattern', primary_tag: 'arrays', related_tag: 'sorting', timestamp: '2024-01-01T10:01:00Z' },
-        { session_id: 's1', user_action: 'expand', hint_type: 'general', primary_tag: 'dp', related_tag: undefined, timestamp: '2024-01-01T10:02:00Z' },
+        { session_id: 's1', user_action: 'expand', hint_type: 'pattern', primary_node: 'arrays', related_node: 'sorting', timestamp: '2024-01-01T10:00:00Z' },
+        { session_id: 's1', user_action: 'expand', hint_type: 'pattern', primary_node: 'arrays', related_node: 'sorting', timestamp: '2024-01-01T10:01:00Z' },
+        { session_id: 's1', user_action: 'expand', hint_type: 'general', primary_node: 'dp', related_node: undefined, timestamp: '2024-01-01T10:02:00Z' },
       ];
       mockGetInteractionsByProblem.mockResolvedValue(interactions);
 
@@ -486,7 +486,136 @@ describe('HintInteractionService', () => {
   // =========================================================================
   // getSystemAnalytics
   // =========================================================================
+  describe('cell attribution', () => {
+    beforeEach(() => {
+      jest.spyOn(HintInteractionService, '_isContentScriptContext').mockReturnValue(false);
+      mockSaveHintInteraction.mockResolvedValue({ id: 'hint_1' });
+    });
+
+    it('attributes a saved interaction to its cell and solution-chain nodes', async () => {
+      // Leetcode id 3 is hash table::sliding window, chained across
+      // ["hash table", "string"] x ["sliding window"].
+      await HintInteractionService.saveHintInteraction({
+        problem_id: 3,
+        hint_type: 'structure',
+        action: 'reveal',
+        primary_node: 'hash table',
+      });
+
+      expect(mockSaveHintInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cell: 'hash table::sliding window',
+          primary_ds: 'hash table',
+          primary_technique: 'sliding window',
+          chain_nodes: expect.arrayContaining(['hash table', 'sliding window']),
+        })
+      );
+    });
+
+    it('takes difficulty from the bundled classification over the enriched value', async () => {
+      // The classification is authoritative; a stale enriched value must lose.
+      await HintInteractionService.saveHintInteraction(
+        { problem_id: 1, hint_type: 'primer', action: 'expand' },
+        { problem_difficulty: 'Hard' }
+      );
+
+      expect(mockSaveHintInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({ problem_difficulty: 'Easy' })
+      );
+    });
+
+    it('falls back to the session difficulty for an unclassified problem', async () => {
+      await HintInteractionService.saveHintInteraction(
+        { problem_id: 99999999, hint_type: 'primer', action: 'expand' },
+        { problem_difficulty: 'Hard' }
+      );
+
+      expect(mockSaveHintInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({ cell: null, problem_difficulty: 'Hard' })
+      );
+    });
+
+    it('saves an unattributed record rather than failing when there is no problem id', async () => {
+      await HintInteractionService.saveHintInteraction({ hint_type: 'primer', action: 'expand' });
+
+      expect(mockSaveHintInteraction).toHaveBeenCalledWith(
+        expect.objectContaining({ problem_id: 'unknown', cell: null, chain_nodes: [] })
+      );
+    });
+
+    it('no longer writes the dead relationship_score field', async () => {
+      await HintInteractionService.saveHintInteraction({
+        problem_id: 1,
+        hint_type: 'primer',
+        action: 'expand',
+        relationship_score: 0.9,
+      });
+
+      expect(mockSaveHintInteraction).toHaveBeenCalledWith(
+        expect.not.objectContaining({ relationship_score: expect.anything() })
+      );
+    });
+  });
+
   describe('getSystemAnalytics', () => {
+    it('breaks hint reliance down by cell and node', async () => {
+      mockGetAllInteractions.mockResolvedValue([
+        { timestamp: '2024-01-01T10:00:00Z', hint_type: 'structure', user_action: 'reveal', problem_id: 3, cell: 'hash table::sliding window', chain_nodes: ['hash table', 'sliding window'], rung_level: 1 },
+        { timestamp: '2024-01-01T10:05:00Z', hint_type: 'approach', user_action: 'reveal', problem_id: 3, cell: 'hash table::sliding window', chain_nodes: ['hash table', 'sliding window'], rung_level: 4 },
+        { timestamp: '2024-01-02T10:00:00Z', hint_type: 'primer', user_action: 'expand', problem_id: 1, cell: 'hash table::none', chain_nodes: ['hash table'] },
+      ]);
+      mockGetInteractionStats.mockResolvedValue({});
+      mockGetHintEffectiveness.mockResolvedValue({});
+
+      const result = await HintInteractionService.getSystemAnalytics();
+
+      expect(result.reliance.byCell[0]).toEqual(
+        expect.objectContaining({ cell: 'hash table::sliding window', interactions: 2, deepestRung: 4 })
+      );
+      expect(result.reliance.byNode[0].node).toBe('hash table');
+      expect(result.reliance.byNode[0].interactions).toBe(3);
+      expect(result.reliance.unattributed).toBe(0);
+    });
+
+    it('counts records written before attribution existed as unattributed', async () => {
+      mockGetAllInteractions.mockResolvedValue([
+        { timestamp: '2024-01-01T10:00:00Z', hint_type: 'general', user_action: 'expand', problem_id: 'unknown' },
+      ]);
+      mockGetInteractionStats.mockResolvedValue({});
+      mockGetHintEffectiveness.mockResolvedValue({});
+
+      const result = await HintInteractionService.getSystemAnalytics();
+
+      expect(result.reliance.byCell).toEqual([]);
+      expect(result.reliance.unattributed).toBe(1);
+    });
+
+    it('filters by cell', async () => {
+      mockGetAllInteractions.mockResolvedValue([
+        { timestamp: '2024-01-01T10:00:00Z', hint_type: 'structure', user_action: 'reveal', cell: 'hash table::none', chain_nodes: ['hash table'] },
+        { timestamp: '2024-01-02T10:00:00Z', hint_type: 'structure', user_action: 'reveal', cell: 'array::two pointers', chain_nodes: ['array'] },
+      ]);
+      mockGetInteractionStats.mockResolvedValue({});
+      mockGetHintEffectiveness.mockResolvedValue({});
+
+      const result = await HintInteractionService.getSystemAnalytics({ cell: 'array::two pointers' });
+
+      expect(result.reliance.byCell).toHaveLength(1);
+      expect(result.reliance.byCell[0].cell).toBe('array::two pointers');
+    });
+
+    it('surfaces the heaviest-reliance cell as an insight', async () => {
+      mockGetAllInteractions.mockResolvedValue([
+        { timestamp: new Date().toISOString(), hint_type: 'approach', user_action: 'reveal', problem_id: 3, cell: 'hash table::sliding window', chain_nodes: ['hash table'], rung_level: 4 },
+      ]);
+      mockGetInteractionStats.mockResolvedValue({});
+      mockGetHintEffectiveness.mockResolvedValue({});
+
+      const result = await HintInteractionService.getSystemAnalytics();
+
+      expect(result.insights.some((i) => i.includes('hash table::sliding window') && i.includes('rung 4'))).toBe(true);
+    });
+
     it('should return full system analytics without filters', async () => {
       const interactions = [
         { timestamp: '2024-01-01T10:00:00Z', hint_type: 'pattern', problem_difficulty: 'Easy', user_action: 'expand' },

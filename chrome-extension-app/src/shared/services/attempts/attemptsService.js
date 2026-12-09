@@ -6,14 +6,17 @@ import { calculateLeitnerBox } from "../../utils/leitner/leitnerSystem.js";
 import { createAttemptRecord } from "../../utils/leitner/Utils.js";
 import { saveSessionToStorage, updateSessionInDB, saveNewSessionToDB } from "../../db/stores/sessions.js";
 import { ProblemService } from "../problem/problemService.js";
-import FocusCoordinationService from "../focus/focusCoordinationService.js";
 import { debug, success, system } from "../../utils/logging/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { updateTagMasteryForAttempt } from "../../db/stores/tag_mastery.js";
-import { updateProblemRelationships } from "../../db/stores/problem_relationships.js";
-import { updatePatternLaddersOnAttempt } from "../problem/problemladderService.js";
+import { advanceActiveCellsAfterAttempt } from "../../db/stores/cellSelection.js";
+import { updateNodeRelationships } from "../../db/stores/node_relationships.js";
+import { shouldSplitOnTopic, TOPIC_WINDOW } from "../session/trackingTopicHelpers.js";
 
 const openDB = dbHelper.openDB;
+
+// Matches classifyTrackingSession: past this, a tracking session is stale.
+const TRACKING_INACTIVITY_HOURS = 6;
 
 
 /**
@@ -104,50 +107,34 @@ class SessionAttributionEngine {
 
   /**
    * Get recent tracking session within optimal parameters
-   * Uses updated parameters: 4-6 hours active time, 2+ hours inactivity threshold
+   * Uses updated parameters: 4-6 hours active time, 6+ hours inactivity threshold (the same point sessions classify as stale)
    */
-  static async getRecentTrackingSession() {
+  static async getRecentTrackingSession(problem = null) {
     const db = await openDB();
-    const transaction = db.transaction('sessions', 'readonly');
-    const store = transaction.objectStore('sessions');
+    const store = db.transaction('sessions', 'readonly').objectStore('sessions');
 
-    // Look for tracking sessions using session_type
-    const request = store.openCursor(null, 'prev');
-
-    return new Promise((resolve) => {
-
-      request.onsuccess = async (event) => {
-        const cursor = event.target.result;
-        if (cursor) {
-          const session = cursor.value;
-
-          // Filter for tracking sessions that are in progress
-          if (session.session_type !== 'tracking' || session.status !== 'in_progress') {
-            cursor.continue();
-            return;
-          }
-          const lastActivity = new Date(session.last_activity_time || session.date);
-          const hoursStale = (Date.now() - lastActivity.getTime()) / (1000 * 60 * 60);
-          const attemptCount = session.attempts?.length || 0;
-
-          // Check if session should be rotated based on optimal parameters
-          const shouldRotate = this.shouldRotateTrackingSession(session, hoursStale, attemptCount);
-
-          if (shouldRotate) {
-            // Complete the session with focus determination before rotation
-            await this.completeTrackingSessionWithFocus(session);
-          }
-
-          if (!shouldRotate && hoursStale <= 6) { // Within 6-hour active window
-            resolve(session);
-            return;
-          }
-        }
-        resolve(null);
-      };
-
-      request.onerror = () => resolve(null);
+    const sessions = await new Promise((resolve) => {
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => resolve([]);
     });
+
+    // Sessions are keyed by random uuid, so a key-order scan would pick an
+    // arbitrary one -- take the most recently active in-progress tracking session.
+    const activityOf = (s) => new Date(s.last_activity_time || s.date).getTime() || 0;
+    const session = sessions
+      .filter((s) => s.session_type === 'tracking' && s.status === 'in_progress')
+      .reduce((latest, s) => (!latest || activityOf(s) > activityOf(latest) ? s : latest), null);
+    if (!session) return null;
+
+    const hoursStale = (Date.now() - activityOf(session)) / (1000 * 60 * 60);
+    const attemptCount = session.attempts?.length || 0;
+
+    if (this.shouldRotateTrackingSession(session, hoursStale, attemptCount, problem)) {
+      await this.completeTrackingSessionWithFocus(session);
+      return null;
+    }
+    return session;
   }
 
   /**
@@ -155,11 +142,12 @@ class SessionAttributionEngine {
    * @param {Object} session - Current tracking session
    * @param {number} hoursStale - Hours since last activity
    * @param {number} attemptCount - Number of attempts in session
+   * @param {Object|null} problem - The incoming problem, for the topic-change check
    * @returns {boolean} True if session should be rotated
    */
-  static shouldRotateTrackingSession(session, hoursStale, attemptCount) {
-    // Inactivity threshold: 2+ hours gap starts new session
-    if (hoursStale >= 2) {
+  static shouldRotateTrackingSession(session, hoursStale, attemptCount, problem = null) {
+    // Inactivity threshold: 6+ hours gap starts new session
+    if (hoursStale >= TRACKING_INACTIVITY_HOURS) {
       system(`🔄 Rotating tracking session: ${hoursStale.toFixed(1)}h inactivity`);
       return true;
     }
@@ -178,16 +166,9 @@ class SessionAttributionEngine {
       return true;
     }
 
-    // Topic coherence check: max 4 different problem categories
-    const uniqueTags = new Set();
-    session.attempts?.forEach(attempt => {
-      if (attempt.tags) {
-        attempt.tags.forEach(tag => uniqueTags.add(tag));
-      }
-    });
-
-    if (uniqueTags.size > 4) {
-      system(`🔄 Rotating tracking session: ${uniqueTags.size} different topics (max 4)`);
+    // Topic change: two consecutive attempts off the recent DS/technique window
+    if (shouldSplitOnTopic(session.attempts, problem)) {
+      system('🔄 Rotating tracking session: moved to a different topic');
       return true;
     }
 
@@ -195,40 +176,32 @@ class SessionAttributionEngine {
   }
 
   /**
-   * Complete tracking session with focus determination using FocusCoordinationService
-   * Integrates with existing learning system patterns
+   * Complete tracking session, marking it done for the session record.
    */
   static async completeTrackingSessionWithFocus(session) {
     try {
-      system(`🎯 Completing tracking session ${session.id} with focus determination`);
+      system(`🎯 Completing tracking session ${session.id}`);
 
       // Only complete sessions that have attempts and aren't already completed
       if (!session.attempts?.length || session.status === 'completed') {
         return;
       }
 
-      const focusDecision = await FocusCoordinationService.getFocusDecision("session_state");
-
       const completionData = {
         status: 'completed',
         completedAt: new Date().toISOString(),
         completionType: 'auto_completion_tracking',
-        attemptCount: session.attempts.length,
-        sessionFocus: {
-          recommendedTags: focusDecision.recommendedTags || [],
-          focusReasoning: focusDecision.reasoning || 'Tracking session auto-completion',
-          focusCoordination: focusDecision
-        }
+        attemptCount: session.attempts.length
       };
 
       const updatedSession = { ...session, ...completionData };
       await updateSessionInDB(updatedSession);
       await saveSessionToStorage(updatedSession, true);
 
-      success(`✅ Completed tracking session ${session.id} with focus`, { recommendedTags: completionData.sessionFocus.recommendedTags });
+      success(`✅ Completed tracking session ${session.id}`);
 
     } catch (error) {
-      console.error('Error completing tracking session with focus:', error);
+      console.error('Error completing tracking session:', error);
     }
   }
 
@@ -249,8 +222,8 @@ class SessionAttributionEngine {
         optimalParameters: {
           maxAttempts: 12,
           maxActiveHours: 6,
-          inactivityThreshold: 2,
-          maxTopicCategories: 4
+          inactivityThreshold: TRACKING_INACTIVITY_HOURS,
+          topicWindow: TOPIC_WINDOW
         }
       }
     };
@@ -424,10 +397,21 @@ class SessionAttributionEngine {
     }
 
     try {
-      await updateProblemRelationships(session);
-      console.log("✅ Problem relationships updated for attempt");
+      // Re-evaluates whether the active cell(s) should move or change
+      // concurrency now that cell_progress reflects this attempt. Own
+      // try/catch, same as tag mastery above — a failure here must not
+      // block the rest of attempt processing.
+      await advanceActiveCellsAfterAttempt();
+      console.log("✅ Active cells advanced for attempt");
     } catch (error) {
-      console.error("❌ Error updating problem relationships for attempt:", error);
+      console.error("❌ Error advancing active cells for attempt:", error);
+    }
+
+    try {
+      await updateNodeRelationships(record);
+      console.log("✅ Node relationships updated for attempt");
+    } catch (error) {
+      console.error("❌ Error updating node relationships for attempt:", error);
     }
 
     // Check if guided session is complete (tracking sessions don't auto-complete)
@@ -468,16 +452,8 @@ class SessionAttributionEngine {
  * @param {Object} problem - The problem object.
  * @returns {Promise<Object>} - A success message or an error.
  */
-// Helper to update pattern ladders and notify UI after attempt
-async function postAttemptUpdates(problem) {
-  // Update pattern ladders for this attempted problem
-  try {
-    await updatePatternLaddersOnAttempt(problem.leetcode_id || problem.id);
-  } catch (error) {
-    console.error("❌ Error updating pattern ladders after attempt:", error);
-    // Don't fail the attempt if pattern ladder update fails
-  }
-
+// Helper to notify UI after attempt
+function postAttemptUpdates() {
   // Notify UI to refresh focus area eligibility
   try {
     window.dispatchEvent(new CustomEvent("cm:attempt-recorded"));
@@ -570,7 +546,7 @@ async function addAttempt(attemptData, problem) {
         if (!alreadyAttempted) {
           console.log(`✅ First attempt — attaching to guided session`);
           const result = await SessionAttributionEngine.attachToGuidedSession(guidedSession, attemptData, problem);
-          await postAttemptUpdates(problem);
+          postAttemptUpdates();
           return result;
         }
 
@@ -584,14 +560,14 @@ async function addAttempt(attemptData, problem) {
 
     // 3. Fall back to tracking session (independent problem solving)
     console.log("🔄 Routing to tracking session for independent problem solving");
-    let trackingSession = await SessionAttributionEngine.getRecentTrackingSession();
+    let trackingSession = await SessionAttributionEngine.getRecentTrackingSession(problem);
     if (!trackingSession) {
       trackingSession = await SessionAttributionEngine.createTrackingSession();
     }
 
     const result = await SessionAttributionEngine.attachToTrackingSession(trackingSession, attemptData, problem);
 
-    await postAttemptUpdates(problem);
+    postAttemptUpdates();
 
     // Cache invalidation no longer needed - real-time dashboard data bypasses cache
 

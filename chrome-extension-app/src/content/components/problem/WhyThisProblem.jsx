@@ -12,37 +12,17 @@ import { getLearningTip } from "./learningTips.js";
  */
 const getReasonIcon = (type) => {
   switch (type) {
-    case "tag_weakness":
+    case "triggered_review":
       return {
-        component: <span style={{ fontSize: "16px" }}>⚠️</span>,
-        color: "#f59e0b",
+        component: <span style={{ fontSize: "16px" }}>🌉</span>,
+        color: "#06b6d4",
       };
-    case "spaced_repetition":
+    case "learning_review":
       return {
         component: <span style={{ fontSize: "16px" }}>🔄</span>,
         color: "#3b82f6",
       };
-    case "new_tag_introduction":
-      return {
-        component: <span style={{ fontSize: "16px" }}>✨</span>,
-        color: "#10b981",
-      };
-    case "difficulty_progression":
-      return {
-        component: <span style={{ fontSize: "16px" }}>📈</span>,
-        color: "#8b5cf6",
-      };
-    case "performance_recovery":
-      return {
-        component: <span style={{ fontSize: "16px" }}>💪</span>,
-        color: "#ef4444",
-      };
-    case "pattern_reinforcement":
-      return {
-        component: <span style={{ fontSize: "16px" }}>🎯</span>,
-        color: "#06b6d4",
-      };
-    case "review_problem":
+    case "passive_mastered_review":
       return {
         component: <span style={{ fontSize: "16px" }}>📚</span>,
         color: "#6b7280",
@@ -53,6 +33,9 @@ const getReasonIcon = (type) => {
         color: "#10b981",
       };
     default:
+      // Covers "general" plus any historical old-vocabulary types
+      // (spaced_repetition, tag_weakness, review_problem, etc.) still stored
+      // on already-completed sessions -- no data migration needed.
       return {
         component: <BrainIcon className="problem-sidebar-section-icon" />,
         color: "var(--cm-link)",
@@ -136,10 +119,7 @@ const renderExpandedContent = (selectionReason, currentProblemId, similarProblem
         </div>
 
         {/* Detailed breakdown */}
-        <ReasonDetailsRenderer 
-          type={selectionReason.type}
-          details={selectionReason.details}
-        />
+        <ReasonDetailsRenderer details={selectionReason.details} />
 
         {/* Learning tip based on reason type */}
         <div

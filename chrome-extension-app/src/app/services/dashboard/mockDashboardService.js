@@ -159,18 +159,8 @@ function createMasteryObject(mockData) {
   ];
 
   return {
-    currentTier: mockData.learningState.currentTier || "Core Concept",
     masteredTags: mockData.learningState.masteredTags || ["array", "hash-table"],
-    allTagsInCurrentTier: mockData.learningState.allTagsInCurrentTier || [
-      "array", "hash-table", "string", "two-pointers", 
-      "binary-search", "sliding-window", "dynamic-programming",
-      "greedy", "stack", "queue", "heap", "tree", "graph"
-    ],
     focusTags: mockData.learningState.focusTags || ["array", "string", "two-pointers"],
-    tagsinTier: mockData.learningState.tagsinTier || [
-      "array", "hash-table", "string", "two-pointers", 
-      "binary-search", "sliding-window"
-    ],
     unmasteredTags: mockData.learningState.unmasteredTags || [
       "string", "two-pointers", "binary-search", "sliding-window", 
       "dynamic-programming", "greedy", "stack", "queue", "heap", "tree", "graph"
@@ -483,22 +473,6 @@ export async function getMockProductivityInsightsData(userType = USER_SCENARIOS.
   };
 }
 
-/**
- * Get mock data specifically for the Tag Mastery page
- */
-export async function getMockTagMasteryData(userType = USER_SCENARIOS.ACTIVE_USER) {
-  const fullData = await getMockDashboardStatistics(userType);
-  return fullData.mastery;
-}
-
-/**
- * Get mock data specifically for the Learning Path page
- */
-export async function getMockLearningPathData(userType = USER_SCENARIOS.ACTIVE_USER) {
-  const fullData = await getMockDashboardStatistics(userType);
-  return fullData.mastery;
-}
-
 // Export user scenarios for easy access
 export { USER_SCENARIOS };
 
@@ -510,8 +484,6 @@ export default {
   getMockStatsData,
   getMockSessionHistoryData,
   getMockProductivityInsightsData,
-  getMockTagMasteryData,
-  getMockLearningPathData,
   MockDashboardService,
   mockDashboardService,
   USER_SCENARIOS,

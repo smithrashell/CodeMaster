@@ -4,9 +4,53 @@
  */
 
 import { StorageService } from "../../shared/services/storage/storageService.js";
-import { backupIndexedDB, getBackupFile } from "../../shared/db/migrations/backupDB.js";
+import {
+  backupIndexedDB,
+  getBackupFile,
+  createDownloadableBackup,
+  getBackupableStoreNames,
+  restoreIndexedDB,
+} from "../../shared/db/migrations/backupDB.js";
 import { getWelcomeBackStrategy, createDiagnosticSession, processDiagnosticResults, createAdaptiveRecalibrationSession, processAdaptiveSessionCompletion } from "../../shared/services/schedule/recalibrationService.js";
 import { adaptiveLimitsService } from "../../shared/services/attempts/adaptiveLimitsService.js";
+
+/** Focus areas compared as a set — reordering the same cells is not a change. */
+function sameFocusAreas(a, b) {
+  const left = [...(a || [])].sort();
+  const right = [...(b || [])].sort();
+  return left.length === right.length && left.every((value, i) => value === right[i]);
+}
+
+/**
+ * Records WHEN the user last changed their focus areas, so
+ * checkSessionStaleness can offer to regenerate a session whose problems were
+ * picked for the old ones.
+ *
+ * Stamped here rather than inside StorageService.setSettings because the
+ * SYSTEM also rewrites focusAreas (tagServicesHelpers graduates mastered nodes
+ * and auto-adds new ones). Stamping those would flag the running session as
+ * stale immediately after an attempt. Only writes arriving over Chrome
+ * messaging — i.e. from a settings UI — count as the user changing their mind.
+ *
+ * @param {Object} incoming - settings as submitted by the UI
+ * @returns {Promise<Object>} the settings to persist
+ */
+async function stampFocusAreaChange(incoming) {
+  if (!Array.isArray(incoming?.focusAreas)) return incoming;
+
+  try {
+    const current = await StorageService.getSettings();
+    if (sameFocusAreas(current?.focusAreas, incoming.focusAreas)) return incoming;
+
+    console.log("🎯 Focus areas changed by user - flagging existing sessions as stale");
+    return { ...incoming, focusAreasLastChanged: new Date().toISOString() };
+  } catch (error) {
+    // Never block a settings save on this; worst case the user isn't offered
+    // a regeneration they could have used.
+    console.warn("Could not compare focus areas, leaving change flag untouched:", error);
+    return incoming;
+  }
+}
 
 export const storageHandlers = {
   backupIndexedDB: (_request, _dependencies, sendResponse, _finishRequest) => {
@@ -37,6 +81,39 @@ export const storageHandlers = {
     return true;
   },
 
+  getBackupableStoreNames: (_request, _dependencies, sendResponse, finishRequest) => {
+    getBackupableStoreNames()
+      .then((storeNames) => sendResponse({ status: "success", storeNames }))
+      .catch((error) => {
+        console.error("Error listing backupable stores:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
+    return true;
+  },
+
+  createSelectiveBackup: (request, _dependencies, sendResponse, finishRequest) => {
+    createDownloadableBackup(request.storeNames)
+      .then((backup) => sendResponse({ status: "success", backup }))
+      .catch((error) => {
+        console.error("Error creating selective backup:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
+    return true;
+  },
+
+  restoreFromBackupFile: (request, _dependencies, sendResponse, finishRequest) => {
+    restoreIndexedDB(request.backupData, request.storeNames)
+      .then((result) => sendResponse({ status: "success", ...result }))
+      .catch((error) => {
+        console.error("Error restoring from backup:", error);
+        sendResponse({ status: "error", message: error.message });
+      })
+      .finally(finishRequest);
+    return true;
+  },
+
   setStorage: (request, _dependencies, sendResponse, finishRequest) => {
     StorageService.set(request.key, request.value)
       .then(sendResponse)
@@ -58,9 +135,19 @@ export const storageHandlers = {
     return true;
   },
 
+  /**
+   * Settings written from a settings UI. This is the only path a USER-initiated
+   * settings change takes — the system's own focus-area rotation
+   * (tagServicesHelpers' auto-add/graduation) calls StorageService.setSettings
+   * directly and deliberately bypasses this, so it never marks sessions stale
+   * mid-session.
+   */
   setSettings: (request, _dependencies, sendResponse, finishRequest) => {
-    StorageService.setSettings(request.message)
-      .then((result) => {
+    stampFocusAreaChange(request.message)
+      .then((settings) =>
+        StorageService.setSettings(settings).then((result) => ({ result, settings }))
+      )
+      .then(({ result, settings: newSettings }) => {
         // Clear adaptiveLimitsService cache so new settings take effect immediately
         // This fixes the bug where timer limit changes weren't being applied
         adaptiveLimitsService.clearCache();
@@ -68,7 +155,7 @@ export const storageHandlers = {
 
         if (chrome.storage && chrome.storage.local) {
           chrome.storage.local.set({
-            settings: request.message
+            settings: newSettings
           }, () => {
             if (chrome.runtime.lastError) {
               console.warn("Failed to sync settings to Chrome storage:", chrome.runtime.lastError.message);
@@ -77,7 +164,6 @@ export const storageHandlers = {
 
           // Update currentInterviewMode when interview settings change
           // This ensures Timer and ProblemDetail pages reflect the correct mode
-          const newSettings = request.message;
           if (newSettings?.interviewMode) {
             const isInterviewEnabled = newSettings.interviewMode !== 'disabled';
             const interviewInfo = {

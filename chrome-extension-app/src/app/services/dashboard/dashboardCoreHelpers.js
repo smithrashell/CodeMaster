@@ -14,23 +14,6 @@ import { getInteractionsBySession } from "../../../shared/db/stores/hint_interac
 import { getLatestSession } from "../../../shared/db/stores/sessions.js";
 import logger from "../../../shared/utils/logging/logger.js";
 
-const DEFAULT_FOCUS_AREAS = [
-  "array",
-  "hash table",
-  "string",
-  "dynamic programming",
-  "tree"
-];
-
-export function getInitialFocusAreas(providedFocusAreas) {
-  if (providedFocusAreas && providedFocusAreas.length > 0) {
-    return providedFocusAreas;
-  }
-
-  logger.warn("No focus areas provided by background script", { context: 'focus_areas_fallback' });
-  return DEFAULT_FOCUS_AREAS;
-}
-
 export async function enrichSessionsWithHintCounts(sessions) {
   if (!Array.isArray(sessions) || sessions.length === 0) {
     return sessions;
@@ -158,21 +141,16 @@ export function calculateCoreStatistics(filteredProblems, filteredAttempts, prob
     Hard: { successful: 0, total: 0 },
   };
 
-  // Calculate problem statistics by box level (support both snake_case and PascalCase)
+  // Calculate problem statistics by box level (support both snake_case and PascalCase).
+  // Box 7+ means FSRS stability of 90+ days, so the top box counts as mastered too.
   filteredProblems.forEach((problem) => {
     const boxLevel = Math.round(problem.box_level || problem.BoxLevel || 1);
-    switch (boxLevel) {
-      case 1:
-        statistics.new++;
-        break;
-      case 7:
-        statistics.mastered++;
-        break;
-      default:
-        if (boxLevel >= 2 && boxLevel <= 6) {
-          statistics.inProgress++;
-        }
-        break;
+    if (boxLevel === 1) {
+      statistics.new++;
+    } else if (boxLevel >= 7) {
+      statistics.mastered++;
+    } else {
+      statistics.inProgress++;
     }
   });
   statistics.totalSolved = statistics.mastered + statistics.inProgress;

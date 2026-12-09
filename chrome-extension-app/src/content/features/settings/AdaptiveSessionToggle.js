@@ -7,7 +7,7 @@ const AdaptiveSessionToggle = ({ adaptive, onChange }) => {
   const [hovered, setHovered] = useState(false);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+    <div id="tour-settings-adaptive" style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
       <div
         style={{
           display: "flex",

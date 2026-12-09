@@ -25,9 +25,9 @@ CodeMaster collects and stores the following information **locally on your devic
 
 ### 2. Learning Progress Data
 - **Spaced repetition metadata** - box levels, review schedules, stability scores
-- **Tag mastery tracking** - progress across algorithm patterns (arrays, dynamic programming, etc.)
+- **Node mastery tracking** - progress across data structures and techniques (arrays, dynamic programming, etc.)
 - **Session history** - problem sets completed, session dates, performance analytics
-- **Pattern ladder progression** - difficulty advancement within algorithm categories
+- **Cell progression** - advancement across the data-structure × technique grid
 
 ### 3. User Preferences
 - **Settings and configurations** - session length, difficulty caps, focus areas
@@ -66,13 +66,13 @@ We use the collected information **exclusively on your local device** to:
 
 2. **Provide Analytics and Insights**
    - Display progress dashboards and statistics
-   - Show tag mastery visualizations
+   - Show node mastery visualizations
    - Track learning velocity and retention rates
 
 3. **Optimize Session Difficulty**
    - Adjust problem difficulty based on recent performance
    - Balance review problems with new challenges
-   - Apply pattern ladder progression logic
+   - Move you through the data-structure × technique grid as you improve
 
 4. **Maintain Learning State**
    - Remember your position in learning paths
@@ -87,15 +87,15 @@ All data is stored **locally on your device** using:
 - **Chrome Storage API** - User preferences and extension settings
 
 ### Storage Details
-- Database Name: `CodeMasterDB`
-- Database Version: 22
+- Database Name: `CodeMaster`
+- Database Version: 56 (increases as the schema evolves — see `src/shared/db/index.js` for the current number)
 - Primary Data Stores:
   - `problems` - Problem metadata and learning state
   - `attempts` - Individual problem attempt records
   - `sessions` - Learning session history
-  - `tag_mastery` - Algorithm pattern mastery tracking
+  - `tag_mastery` - Data-structure/technique mastery tracking
   - `standard_problems` - LeetCode problem database (2000+ problems)
-  - `pattern_ladders` - Difficulty progression tracking
+  - `cell_progress` - Per data-structure×technique difficulty progression
   - `hint_interactions` - Hint usage analytics
   - `settings` - User preferences
 
@@ -185,12 +185,11 @@ CodeMaster requires the following Chrome permissions:
 | Permission | Purpose | Privacy Impact |
 |------------|---------|----------------|
 | `storage` | Store learning data locally | Local only, no transmission |
-| `tabs` | Detect LeetCode page navigation | Read-only URL checking |
-| `activeTab` | Inject content script on LeetCode | Only on user-visited pages |
-| `scripting` | Add timer and tracking UI to LeetCode | Visual overlay only |
-| `notifications` | Show review reminders (optional) | Local notifications only |
-| `alarms` | Schedule review notifications | Local scheduling only |
-| `host_permissions: leetcode.com` | Access LeetCode page content | Read problem metadata only |
+| `activeTab` | Message the LeetCode tab you are using | Only the tab you are on |
+| `notifications` | Tell you when the dashboard is still setting up its database | Local notifications only |
+| `host_permissions: leetcode.com` | Run the timer overlay and read problem metadata on LeetCode | Read problem metadata only |
+
+CodeMaster does not request the `tabs` permission, so it cannot see the URLs or titles of your other open tabs.
 
 **We do NOT request:**
 - ❌ Access to all websites (only leetcode.com)

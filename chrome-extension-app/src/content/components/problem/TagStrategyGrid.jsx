@@ -2,14 +2,28 @@ import logger from "../../../shared/utils/logging/logger.js";
 import React, { useState, useCallback } from "react";
 import { useStrategy } from "../../../shared/hooks/useStrategy";
 import ChromeAPIErrorHandler from "../../../shared/services/chrome/chromeAPIErrorHandler.js";
+import { getInterviewModeConfig } from "./revealBudget.js";
 
+/**
+ * Node primer shown before the problem is attempted. Deliberately node-level,
+ * not the problem's own solution chain — not a spoiler rule (hint/primer use
+ * is never scored), just division of labour: primers are the cheap tier, the
+ * hint ladder is progressive, SolutionApproaches is the whole comparison.
+ *
+ * The recognition cue leads, ahead of the how-to strategy, because recognizing
+ * that a problem is hash-table-shaped is the association the cell system exists
+ * to build. It sits behind a toggle rather than always-on only because stacking
+ * both texts blew the card up — collapsed, it costs one click.
+ */
 const StrategyHintContent = ({ strategy }) => {
+  const [showTrigger, setShowTrigger] = useState(false);
+
   if (!strategy) {
     return (
       <div className="tag-strategy-hint expanded">
         <div className="tag-strategy-hint-content">
           <div className="tag-strategy-hint-empty">
-            No strategy information available for this tag
+            No strategy information available for this concept
           </div>
         </div>
       </div>
@@ -19,30 +33,26 @@ const StrategyHintContent = ({ strategy }) => {
   return (
     <div id="tour-strategy-dropdown" className="tag-strategy-hint expanded">
       <div className="tag-strategy-hint-content">
-        <div className="tag-strategy-hint-header">
-          <span className="tag-strategy-hint-title">
-            {strategy.tag.charAt(0).toUpperCase() + strategy.tag.slice(1)}{" "}
-            Strategy
-          </span>
-        </div>
+        {strategy.trigger && (
+          <>
+            <button
+              type="button"
+              className="tag-strategy-hint-trigger-toggle"
+              onClick={() => setShowTrigger(!showTrigger)}
+              aria-expanded={showTrigger}
+              title={showTrigger ? "Hide when to reach for this" : "Show when to reach for this"}
+            >
+              <span>Reach for it when</span>
+              <span aria-hidden="true">{showTrigger ? "▲" : "▼"}</span>
+            </button>
+            {showTrigger && (
+              <div className="tag-strategy-hint-trigger">{strategy.trigger}</div>
+            )}
+          </>
+        )}
 
         {strategy.strategy && (
           <div className="tag-strategy-hint-body">{strategy.strategy}</div>
-        )}
-
-        {strategy.patterns && strategy.patterns.length > 0 && (
-          <div className="tag-strategy-hint-patterns">
-            <div className="tag-strategy-hint-patterns-title">
-              Key Patterns:
-            </div>
-            <div className="tag-strategy-hint-patterns-list">
-              {strategy.patterns.slice(0, 3).map((pattern, index) => (
-                <span key={index} className="tag-strategy-hint-pattern">
-                  {pattern}
-                </span>
-              ))}
-            </div>
-          </div>
         )}
       </div>
     </div>
@@ -73,16 +83,16 @@ const TagButton = ({
       type="button"
       aria-expanded={isExpanded}
       aria-label={!primersAvailable
-        ? `${tag} tag - strategies disabled in interview mode`
+        ? `${tag} - primers disabled in interview mode`
         : isLimitReached
-          ? `${tag} tag - strategy limit reached`
-          : `Toggle strategy for ${tag} tag`}
+          ? `${tag} - primer limit reached`
+          : `Toggle primer for ${tag}`}
       disabled={isDisabled}
       title={!primersAvailable
-        ? `Strategies are not available in ${sessionType} mode`
+        ? `Primers are not available in ${sessionType} mode`
         : isLimitReached
-          ? "Strategy limit reached"
-          : `Click to view ${tag} strategy`}
+          ? "Primer limit reached"
+          : `Click to view the ${tag} primer`}
       style={{
         ...(isExpanded
           ? {
@@ -114,9 +124,9 @@ const TagButton = ({
 const TagSectionHeader = ({ strategiesCount, isInterviewMode, primersAvailable, strategiesRemaining, maxStrategies }) => (
   <div className="problem-sidebar-section-header">
     <span className="problem-sidebar-section-title">
-      Tags{" "}
+      Concepts{" "}
       {strategiesCount > 0 &&
-        `(${strategiesCount} strategies)`}
+        `(${strategiesCount} primer${strategiesCount === 1 ? "" : "s"})`}
       {isInterviewMode && !primersAvailable && (
         <span
           className="interview-constraint-indicator"
@@ -147,15 +157,40 @@ const TagSectionHeader = ({ strategiesCount, isInterviewMode, primersAvailable, 
   </div>
 );
 
+/**
+ * Resolves the page's raw LeetCode tags to the DS/technique NODES that have
+ * primer content, and returns only those — filters out the dead-end buttons
+ * a tag outside the node vocabulary ("Ordered Set", "Number Theory") used to
+ * render. Node ids are the same normalized lowercase strings LeetCode tags
+ * use (see nodePrimers.js), so the mapping is a lookup, not a translation.
+ *
+ * Deliberately still driven by the page's tags rather than the problem's own
+ * solution chain — division of labour, not a spoiler rule; see this file's
+ * header.
+ */
 const useStrategyLoader = (problemTags) => {
-  const { primers, loading } = useStrategy(problemTags);
+  // Primers come from bundled constants, so there is nothing to wait on.
+  const { primers } = useStrategy({ tags: problemTags });
   const strategies = primers.reduce((acc, primer) => {
-    if (primer && primer.tag) {
-      acc[primer.tag] = primer;
+    if (primer && primer.node) {
+      acc[primer.node] = primer;
     }
     return acc;
   }, {});
-  return { strategies, loading };
+
+  // Preserve the page's tag order for the nodes that did resolve, deduped —
+  // two raw tags can normalize onto the same node.
+  const seen = new Set();
+  const nodes = (problemTags || []).reduce((acc, tag) => {
+    const nodeId = String(tag).toLowerCase().trim();
+    if (strategies[nodeId] && !seen.has(nodeId)) {
+      seen.add(nodeId);
+      acc.push(nodeId);
+    }
+    return acc;
+  }, []);
+
+  return { strategies, nodes };
 };
 
 const useScrollManagement = () => {
@@ -213,33 +248,43 @@ const createScrollingHandler = (scrollManagement) => () => {
   }, 100);
 };
 
-const trackHintInteraction = async (tag, problemId) => {
-  const normalizedTag = tag.toLowerCase().trim();
-  logger.info(`🏷️ Tracking tag strategy view: ${tag}`, { problemId });
-  
+/**
+ * Records a primer view.
+ *
+ * Keys are snake_case because that is what `saveHintInteraction` reads. They
+ * used to be camelCase (`problemId`/`hintType`/`primaryTag`/`sessionContext`),
+ * so every record this wrote landed as `problem_id: "unknown"`,
+ * `hint_type: "general"`, `primary_node: undefined` — and because they all
+ * shared the literal id "unknown", they collapsed into one bucket in the
+ * `by_problem_id` index.
+ */
+const trackHintInteraction = async (node, problemId) => {
+  const normalizedNode = node.toLowerCase().trim();
+  logger.info(`🏷️ Tracking primer view: ${node}`, { problemId });
+
   // Validate problemId before sending
   if (!problemId) {
     logger.warn("🏷️ No problemId provided for hint interaction, skipping tracking");
     return;
   }
-  
+
   try {
     await ChromeAPIErrorHandler.sendMessageWithRetry({
       type: "saveHintInteraction",
       interactionData: {
-        problemId: problemId,
-        hintType: "primer", 
-        primaryTag: normalizedTag,
-        content: `Viewed strategy for ${tag} tag`,
+        problem_id: problemId,
+        hint_type: "primer",
+        primary_node: normalizedNode,
+        content: `Viewed primer for ${node}`,
         action: "expand",
-        sessionContext: {
+        session_context: {
           componentType: "TagStrategyGrid",
-          expandedTag: normalizedTag
+          expandedNode: normalizedNode
         }
       }
     });
   } catch (error) {
-    logger.warn("Failed to track tag strategy view:", error);
+    logger.warn("Failed to track primer view:", error);
   }
 };
 
@@ -258,28 +303,7 @@ const handleTagToggle = (expandedTag, normalizedTag, setExpandedTag, scrollingHa
   }
 };
 
-const DEFAULT_STRATEGY_LIMITS = {
-  'standard': null,        // unlimited
-  'interview-like': 2,     // same as hints limit
-  'full-interview': 0      // none allowed
-};
-
-const getInterviewModeConfig = (sessionType, interviewConfig, strategiesUsed = 0) => {
-  const isInterviewMode = sessionType && sessionType !== 'standard';
-  const primersAvailable = !isInterviewMode || (interviewConfig?.primers?.available !== false);
-  const primersEncouraged = !isInterviewMode || (interviewConfig?.primers?.encouraged !== false);
-
-  // Get max strategies: use config value if available, otherwise fall back to defaults
-  const configMax = interviewConfig?.primers?.max;
-  const maxStrategies = configMax !== undefined ? configMax : (DEFAULT_STRATEGY_LIMITS[sessionType] ?? null);
-
-  const strategiesRemaining = maxStrategies === null ? null : Math.max(0, maxStrategies - strategiesUsed);
-  const canExpandMore = maxStrategies === null || strategiesUsed < maxStrategies;
-
-  return { isInterviewMode, primersAvailable, primersEncouraged, maxStrategies, strategiesRemaining, canExpandMore };
-};
-
-const createTagClickHandler = ({ expandedTag, setExpandedTag, interviewState, problemId, scrollManagement, onStrategyUsed }) => {
+const createTagClickHandler =({ expandedTag, setExpandedTag, interviewState, problemId, scrollManagement, onStrategyUsed }) => {
   return async (tag) => {
     const normalizedTag = tag.toLowerCase().trim();
     const isExpanding = expandedTag !== normalizedTag;
@@ -315,13 +339,13 @@ const createTagClickHandler = ({ expandedTag, setExpandedTag, interviewState, pr
   };
 };
 
-const renderNoTagsMessage = (className) => {
+const renderNoNodesMessage = (className) => {
   return (
     <div className={`problem-sidebar-section ${className}`}>
       <div className="problem-sidebar-section-header">
-        <span className="problem-sidebar-section-title">Tags</span>
+        <span className="problem-sidebar-section-title">Concepts</span>
       </div>
-      <span className="problem-sidebar-no-tags">No tags available</span>
+      <span className="problem-sidebar-no-tags">No primers available for this problem</span>
     </div>
   );
 };
@@ -331,14 +355,18 @@ function TagStrategyGrid({
   problemId,
   className = "",
   interviewConfig = null,
-  sessionType = null
+  sessionType = null,
+  // The reveal budget is owned by ProblemDetail and shared with
+  // SolutionApproaches — see revealBudget.js. Defaults keep this component
+  // usable standalone.
+  strategiesUsed = 0,
+  onStrategyUsed = null
 }) {
   const [expandedTag, setExpandedTag] = useState(null);
-  const [strategiesUsed, setStrategiesUsed] = useState(0);
 
   const { isInterviewMode, primersAvailable, primersEncouraged, maxStrategies, strategiesRemaining, canExpandMore } = getInterviewModeConfig(sessionType, interviewConfig, strategiesUsed);
 
-  const { strategies, loading } = useStrategyLoader(problemTags);
+  const { strategies, nodes } = useStrategyLoader(problemTags);
   const {
     ensureProblemCardVisibility,
     handleExpandedContainerScrolling,
@@ -349,10 +377,6 @@ function TagStrategyGrid({
     return null;
   }
 
-  const onStrategyUsed = () => {
-    setStrategiesUsed(prev => prev + 1);
-  };
-
   const handleTagClick = createTagClickHandler({
     expandedTag,
     setExpandedTag,
@@ -362,24 +386,27 @@ function TagStrategyGrid({
     onStrategyUsed
   });
 
-  const getTagRowIndex = (tagIndex) => Math.floor(tagIndex / 2);
+  const getNodeRowIndex = (nodeIndex) => Math.floor(nodeIndex / 2);
 
-  const getExpandedTagRowIndex = () => {
+  const getExpandedNodeRowIndex = () => {
     if (!expandedTag) return -1;
-    const idx = problemTags.findIndex((tag) => tag.toLowerCase().trim() === expandedTag);
-    return idx !== -1 ? getTagRowIndex(idx) : -1;
+    const idx = nodes.indexOf(expandedTag);
+    return idx !== -1 ? getNodeRowIndex(idx) : -1;
   };
 
-  if (!problemTags || problemTags.length === 0) {
-    return renderNoTagsMessage(className);
+  // Covers both "the page exposed no tags" and "none of its tags are nodes we
+  // have primer content for" — from the learner's side those are the same
+  // state, and neither should render a grid of dead buttons.
+  if (nodes.length === 0) {
+    return renderNoNodesMessage(className);
   }
 
-  const expandedRowIndex = getExpandedTagRowIndex();
+  const expandedRowIndex = getExpandedNodeRowIndex();
 
   return (
     <div id="tour-tag-strategy-section" className={`problem-sidebar-section tag-strategy-container ${className}`}>
       <TagSectionHeader
-        strategiesCount={Object.keys(strategies).length}
+        strategiesCount={nodes.length}
         isInterviewMode={isInterviewMode}
         primersAvailable={primersAvailable}
         strategiesRemaining={strategiesRemaining}
@@ -387,17 +414,16 @@ function TagStrategyGrid({
       />
 
       <div className="tag-strategy-simple-grid">
-        {problemTags.map((tag, index) => {
-          const normalizedTag = tag.toLowerCase().trim();
-          const isExpanded = expandedTag === normalizedTag;
-          const currentRowIndex = getTagRowIndex(index);
-          const isLastInRow = index % 2 === 1 || index === problemTags.length - 1;
+        {nodes.map((node, index) => {
+          const isExpanded = expandedTag === node;
+          const currentRowIndex = getNodeRowIndex(index);
+          const isLastInRow = index % 2 === 1 || index === nodes.length - 1;
           const showHintAfterThisRow = isLastInRow && expandedRowIndex === currentRowIndex;
 
           return (
-            <React.Fragment key={index}>
+            <React.Fragment key={node}>
               <TagButton
-                tag={tag}
+                tag={node}
                 isExpanded={isExpanded}
                 primersAvailable={primersAvailable}
                 primersEncouraged={primersEncouraged}
@@ -406,17 +432,13 @@ function TagStrategyGrid({
                 canExpandMore={canExpandMore}
               />
 
-              {/* Show expanded strategy content after the row containing the expanded tag */}
+              {/* Show expanded primer after the row containing the expanded node */}
               {showHintAfterThisRow && expandedTag && (
                 <StrategyHintContent strategy={strategies[expandedTag]} />
               )}
             </React.Fragment>
           );
         })}
-
-        {loading && (
-          <div className="tag-strategy-loading">Loading strategies...</div>
-        )}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 ## 🚀 New Contributors Start Here
 
 **Quick Start (15 minutes to running extension):**
-1. [Installation & Setup](getting-started/environment-setup.md) - Get CodeMaster running locally
+1. [Installation & Setup](environment-setup.md) - Get CodeMaster running locally
 2. [Architecture Overview](architecture/overview.md) - Understand the core system design
 3. [Development Workflow](development/contributing.md) - Learn how to contribute effectively
 
@@ -67,7 +67,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 
 ### Database APIs
 - [**Database API Reference**](api/database-api.md) - Complete IndexedDB layer documentation
-  - Store APIs: problems, sessions, attempts, tag_mastery, pattern_ladders
+  - Store APIs: problems, sessions, attempts, tag_mastery, cell_progress (pattern_ladders was removed — see `docs/issues/dead-tag-ladder-selection-code.md`)
   - Utilities: backupDB, restoreDB, migrations, performance optimization
   - Schema: Relationships, indexes, version management
 
@@ -86,7 +86,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 
 | Document | Purpose | When to Use |
 |----------|---------|-------------|
-| [Common Issues](troubleshooting/common-issues.md) | Frequent problems & solutions | Build errors, extension loading, data issues |
+| [Common Issues](troubleshooting.md) | Frequent problems & solutions | Build errors, extension loading, data issues |
 | [Performance Guide](troubleshooting/performance.md) | Performance optimization | Slow queries, memory leaks, Chrome API issues |
 | [Emergency Fixes](troubleshooting/emergency-fixes.md) | Critical issue resolution | Production blockers, data corruption, system failures |
 
@@ -103,7 +103,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 - **17 IndexedDB Stores** - Problems, sessions, analytics, mastery tracking
 - **17 Service Modules** - Business logic abstraction layer
 - **4 Entry Points** - Popup, content script, background worker, standalone app
-- **36 Database Versions** - Iterative schema evolution with migrations
+- **56+ Database Versions** - Iterative schema evolution with migrations (check `src/shared/db/index.js` for the current number — it moves often)
 - **110+ Tests** - Comprehensive test coverage across services and components
 
 ## 🎯 Learning Algorithms
@@ -112,9 +112,9 @@ CodeMaster implements sophisticated learning algorithms:
 
 1. **Leitner Spaced Repetition** - Problems progress through 5 boxes based on mastery
 2. **FSRS Scheduling** - Modern spaced repetition with personalized forgetting curves
-3. **Pattern Ladders** - Progressive difficulty scaling within algorithm categories
+3. **DS×Technique Cell System** - Problem selection/progression tracked over a data-structure × technique grid, not flat tags (replaced Pattern Ladders, which was deleted — see `docs/traversal-algorithm-spec.md`)
 4. **Adaptive Sessions** - Dynamic problem selection based on performance and goals
-5. **Tag Mastery Engine** - Tracks learning progress across 50+ algorithm patterns
+5. **Node Mastery Engine** - Tracks windowed success rate per DS/technique node (`tag_mastery` store)
 
 ### Data Flow Architecture
 
@@ -132,7 +132,7 @@ graph TB
     
     I[Leitner System] --> D
     J[Adaptive Sessions] --> G
-    K[Pattern Ladders] --> D
+    K[DS x Technique Cell System] --> D
 ```
 
 ## 🔍 Quick Navigation by Task
@@ -146,7 +146,7 @@ graph TB
 - [Contributing Guide](development/contributing.md) → [Coding Standards](development/coding-standards.md) → [Services API](api/services-api.md)
 
 **Fix a bug:**
-- [Common Issues](troubleshooting/common-issues.md) → [Database API](api/database-api.md) → [Performance Guide](troubleshooting/performance.md)
+- [Common Issues](troubleshooting.md) → [Database API](api/database-api.md) → [Performance Guide](troubleshooting/performance.md)
 
 **Optimize performance:**
 - [Performance Guide](troubleshooting/performance.md) → [Database API](api/database-api.md) → [Chrome API Usage](architecture/chrome-api-usage.md)
@@ -205,6 +205,6 @@ When updating documentation:
 
 *This documentation hub is continuously updated to reflect the latest system state. Last updated: 2025-11-25*
 
-**Getting Started?** → [Environment Setup](getting-started/environment-setup.md)
-**Need Help?** → [Troubleshooting](troubleshooting/common-issues.md)
+**Getting Started?** → [Environment Setup](environment-setup.md)
+**Need Help?** → [Troubleshooting](troubleshooting.md)
 **Want to Contribute?** → [Contributing Guide](development/contributing.md)

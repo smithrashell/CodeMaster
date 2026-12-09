@@ -323,6 +323,33 @@ export function useTargetElementMonitoring(isVisible, currentStepData) {
   return targetExists;
 }
 
+// How long a step's target gets to appear (async data, animations) before the
+// step is considered unreachable.
+export const MISSING_TARGET_GRACE_MS = 800;
+
+// A step whose target never renders (e.g. a NEW badge when every problem on the
+// page has attempt history) makes PageSpecificTour render nothing, which strands
+// the tour with no Next or Skip button. Move past such a step instead.
+// Steps that need the menu open are excluded: their target only exists once the
+// menu's own auto-open logic has run.
+export function useSkipMissingTarget(isVisible, currentStepData, onSkip) {
+  const onSkipRef = React.useRef(onSkip);
+  onSkipRef.current = onSkip;
+
+  React.useEffect(() => {
+    if (!isVisible || !currentStepData?.target || currentStepData.requiresMenuOpen) return;
+
+    const timeoutId = setTimeout(() => {
+      if (!document.querySelector(currentStepData.target)) {
+        logger.warn(`⏭️ Tour step "${currentStepData.id}" skipped: target not found (${currentStepData.target})`);
+        onSkipRef.current();
+      }
+    }, MISSING_TARGET_GRACE_MS);
+
+    return () => clearTimeout(timeoutId);
+  }, [isVisible, currentStepData]);
+}
+
 // Helper function to check if step should be shown
 export function shouldShowStep(currentStepData, menuOpenState) {
   if (currentStepData?.requiresMenuOpen && !menuOpenState) {

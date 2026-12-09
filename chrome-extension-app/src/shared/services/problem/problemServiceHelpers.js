@@ -30,6 +30,11 @@ export async function enrichReviewProblem(reviewProblem, fetchProblemById) {
     tags: reviewProblem.tags || standardProblem.tags,
     slug: reviewProblem.slug || standardProblem.slug,
     title: reviewProblem.title || standardProblem.title,
+    // Carried through so review selection can rank by cell-affinity
+    // (cellProblemSelection.js's rankDueReviews) without
+    // affecting review *timing* -- see
+    // docs/issues/escape-hatch-metadata-and-session-safety.md.
+    cell: reviewProblem.cell || standardProblem.cell,
     id: Number(leetcodeId),
     leetcode_id: Number(leetcodeId)
   };

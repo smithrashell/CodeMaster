@@ -203,10 +203,11 @@ const runDataTypeIntegrityTests = () => {
     it('should have valid reminder structure', () => {
       const defaults = StorageService._createDefaultSettings();
       
-      expect(defaults.reminder).toHaveProperty('value');
-      expect(defaults.reminder).toHaveProperty('label');
-      expect(typeof defaults.reminder.value).toBe('boolean');
-      expect(typeof defaults.reminder.label).toBe('string');
+      // Must match what sessionHabitLearning.checkConsistencyAlerts reads
+      expect(Object.keys(defaults.reminder).sort()).toEqual([
+        'cadenceNudges', 'enabled', 'reEngagement', 'streakAlerts', 'weeklyGoals'
+      ]);
+      Object.values(defaults.reminder).forEach(v => expect(typeof v).toBe('boolean'));
     });
   });
 };

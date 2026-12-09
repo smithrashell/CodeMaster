@@ -7,23 +7,14 @@ import { fetchProblemById } from "./standard_problems.js";
 import { v4 as uuidv4 } from "uuid";
 
 import { SessionService } from "../../services/session/sessionService.js";
+import { StorageService } from "../../services/storage/storageService.js";
+import { selectProblemsFromActiveCells } from "./cellProblemSelection.js";
 import logger from "../../utils/logging/logger.js";
 
 // Re-export selection helpers for backwards compatibility
 export {
-  normalizeTags,
-  getDifficultyScore,
-  getSingleLadder,
   filterProblemsByDifficultyCap,
-  loadProblemSelectionContext,
-  logProblemSelectionStart,
-  calculateTagDifficultyAllowances,
-  logSelectedProblems,
-  selectProblemsForTag,
-  addExpansionProblems,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems
+  loadAvailableProblemsForSelection
 } from "./problemSelectionHelpers.js";
 
 // Re-export retry helpers for backwards compatibility
@@ -38,14 +29,7 @@ export {
 } from "./problemsRetryHelpers.js";
 
 // Import selection helpers for internal use
-import {
-  loadProblemSelectionContext,
-  logProblemSelectionStart,
-  calculateTagDifficultyAllowances,
-  selectPrimaryAndExpansionProblems,
-  expandWithRemainingFocusTags,
-  fillRemainingWithRandomProblems
-} from "./problemSelectionHelpers.js";
+import { loadAvailableProblemsForSelection } from "./problemSelectionHelpers.js";
 
 const openDB = () => dbHelper.openDB();
 
@@ -250,11 +234,8 @@ export async function addProblem(problemData) {
       leetcode_id: leetCodeID,
       title: problemData.title.toLowerCase(),
       leetcode_address: address,
-      cooldown_status: false,
       box_level: 1,
       review_schedule: problemData.reviewSchedule,
-      perceived_difficulty: null,
-      consecutive_failures: 0,
       stability: 1.0,
       attempt_stats: {
         total_attempts: 0,
@@ -399,7 +380,7 @@ export async function fetchAllProblems() {
       const cursor = event.target.result;
 
       if (cursor) {
-        console.log('FETCH ALL PROBLEMS: Found problem:', cursor.value.id, cursor.value.title);
+        console.log('FETCH ALL PROBLEMS: Found problem:', cursor.value.leetcode_id, cursor.value.title);
         problems.push(cursor.value);
         cursor.continue();
       } else {
@@ -429,136 +410,36 @@ export async function fetchAdditionalProblems(
   logger.info("fetchAdditionalProblems called with isOnboarding:", isOnboarding);
 
   try {
-    const context = await loadProblemSelectionContext(currentDifficultyCap, fetchAllProblems);
-    logProblemSelectionStart(numNewProblems, context);
+    // Cell-based selection (cellProblemSelection.js) is the only source now,
+    // and it only needs the available-problems pool -- tier progression,
+    // pattern ladders, and focus-tag data are never consulted here (the
+    // tag/ladder selection path that used to need them was removed entirely,
+    // see docs/issues/dead-tag-ladder-selection-code.md), so there's no
+    // reason to pay for them on every session generation.
+    //
+    // currentDifficultyCap (the adaptive new-problem circuit breaker, see
+    // sessionsEscapeHatch.js) is deliberately NOT applied here as a pool
+    // pre-filter -- doing so silently stripped problems a specific cell
+    // might target before cell selection ever ran, so a cell could compute
+    // "Hard" as its target difficulty against a pool that already had no
+    // Hard problems left in it, and cell_progress would record the result
+    // against a difficulty it never actually got to request. It's passed
+    // through to selectProblemsFromActiveCells instead, composed as a
+    // ceiling there the same way settings.maxDifficulty already is.
+    const { availableProblems } = await loadAvailableProblemsForSelection(null, fetchAllProblems);
 
-    const tagDifficultyAllowances = calculateTagDifficultyAllowances(
-      context.enhancedFocusTags, context.masteryData, context.tagRelationshipsRaw
+    const settings = await StorageService.getSettings();
+    const cellAvailableProblems = availableProblems.filter((p) => !excludeIds.has(p.id));
+    const selectedProblems = await selectProblemsFromActiveCells(
+      numNewProblems, cellAvailableProblems, settings?.maxDifficulty, currentDifficultyCap
     );
 
-    const { selectedProblems, usedProblemIds } = await selectPrimaryAndExpansionProblems(
-      numNewProblems, context, tagDifficultyAllowances, currentDifficultyCap, excludeIds
-    );
-
-    await expandWithRemainingFocusTags({
-      numNewProblems, selectedProblems, usedProblemIds, context, currentDifficultyCap
-    });
-
-    fillRemainingWithRandomProblems(
-      numNewProblems, selectedProblems, usedProblemIds, context.availableProblems
-    );
-
-    logger.info(`Final selection: ${selectedProblems.length} problems`);
+    logger.info(`Final selection: ${selectedProblems.length}/${numNewProblems} problems from active cells`);
     return selectedProblems;
   } catch (error) {
     logger.error("Error in fetchAdditionalProblems:", error);
     return [];
   }
-}
-
-export async function addStabilityToProblems() {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(["problems", "attempts"], "readwrite");
-    const problemStore = transaction.objectStore("problems");
-    const attemptStore = transaction.objectStore("attempts");
-    let attemptIndex;
-    try {
-      attemptIndex = attemptStore.index("by_problem_id");
-    } catch (error) {
-      console.error(`PROBLEMS INDEX ERROR: by_problem_id index not found in attempts`, {
-        error: error.message,
-        availableIndexes: Array.from(attemptStore.indexNames),
-        storeName: "attempts"
-      });
-      reject(error);
-      return;
-    }
-
-    const problemsRequest = problemStore.getAll();
-
-    problemsRequest.onsuccess = async (event) => {
-      const problems = event.target.result;
-
-      for (let problem of problems) {
-        const problemId = problem.id;
-
-        const attempts = await new Promise((resolved, reject) => {
-          const request = attemptIndex.getAll(problemId);
-          request.onsuccess = (event) => {
-            resolved(event.target.result);
-          };
-          request.onerror = (event) => {
-            reject(event.target.error);
-          };
-        });
-
-        logger.info("Attempts:", attempts);
-
-        attempts.sort(
-          (a, b) => new Date(a.attempt_date) - new Date(b.attempt_date)
-        );
-
-        let currentStability = 1.0;
-
-        for (let attempt of attempts) {
-          currentStability = updateStabilityFSRS(
-            currentStability,
-            attempt.success
-          );
-        }
-
-        problem.stability = currentStability;
-
-        problemStore.put(problem);
-      }
-
-      transaction.oncomplete = () => {
-        logger.info("Stability added/updated for all problems.");
-        resolve();
-      };
-
-      transaction.onerror = (err) => {
-        logger.error("Transaction failed:", err);
-        reject(err);
-      };
-    };
-  });
-}
-
-/**
- * Updates stability considering both performance and time elapsed
- *
- * @param {number} currentStability - Current stability value
- * @param {boolean} wasCorrect - Whether the attempt was successful
- * @param {string|null} lastAttemptDate - ISO date string of last attempt (optional)
- * @returns {number} New stability value
- */
-export function updateStabilityFSRS(currentStability, wasCorrect, lastAttemptDate = null) {
-  let newStability;
-
-  if (wasCorrect) {
-    newStability = currentStability * 1.2 + 0.5;
-  } else {
-    newStability = currentStability * 0.7;
-  }
-
-  if (lastAttemptDate) {
-    try {
-      const lastDate = new Date(lastAttemptDate);
-      const now = new Date();
-      const daysSinceLastAttempt = Math.floor((now - lastDate) / (1000 * 60 * 60 * 24));
-
-      if (daysSinceLastAttempt > 30) {
-        const forgettingFactor = Math.exp(-daysSinceLastAttempt / 90);
-        newStability = newStability * forgettingFactor;
-      }
-    } catch (error) {
-      console.warn("Error applying time-based decay to stability:", error);
-    }
-  }
-
-  return parseFloat(newStability.toFixed(2));
 }
 
 /**

@@ -2,13 +2,24 @@
  * Helper functions for FloatingHintButton component
  */
 
-// Helper function to calculate interview restrictions
+import { DEFAULT_HINT_LIMITS } from '../problem/revealBudget.js';
+
+/**
+ * Hint-ladder allowance for the current session.
+ *
+ * The mode name is authoritative; interviewConfig only refines it. The guard
+ * used to bail out on `!interviewConfig` and return an UNLIMITED allowance —
+ * so a full-interview session whose config never reached the client got a
+ * hint ladder with no cap at all, in the one mode defined by having none.
+ * Only a genuinely non-interview session short-circuits now; anything else
+ * falls back to what its mode permits.
+ */
 export const calculateInterviewRestrictions = (interviewConfig, sessionType, hintsUsed) => {
-  if (!interviewConfig || !sessionType || sessionType === 'standard') {
+  if (!sessionType || sessionType === 'standard') {
     return { hintsAllowed: true, maxHints: null, hintsAvailable: true };
   }
 
-  const maxHints = interviewConfig.hints?.max ?? null;
+  const maxHints = interviewConfig?.hints?.max ?? DEFAULT_HINT_LIMITS[sessionType] ?? null;
   const hintsAllowed = maxHints === null || maxHints > 0;
   const hintsAvailable = hintsAllowed && (maxHints === null || hintsUsed < maxHints);
 
@@ -62,71 +73,6 @@ export const getButtonStyles = (uiMode, interviewRestrictions) => {
   }
 };
 
-// Helper function to calculate expanded hints count
-const calculateExpandedHintsCount = (isCurrentlyExpanded, expandedHints) => {
-  const currentSize = expandedHints?.size || 0;
-  return isCurrentlyExpanded ? currentSize - 1 : currentSize + 1;
-};
-
-// Helper function to create session context object
-const createSessionContext = (opened, hints, index, isCurrentlyExpanded, expandedHints) => ({
-  popoverOpen: opened,
-  totalHints: hints?.length || 0,
-  hintPosition: index || 0,
-  expandedHintsCount: calculateExpandedHintsCount(isCurrentlyExpanded, expandedHints),
-});
-
-// Helper function to create fallback hint data when hint is undefined
-const createFallbackHintData = (params) => {
-  const { problemId, hintId, hintType, problemTags, isCurrentlyExpanded, opened, hints, expandedHints, index } = params;
-  
-  return {
-    problemId: problemId || "unknown",
-    hintId: hintId || "unknown",
-    hintType,
-    primaryTag: "unknown",
-    relatedTag: "unknown",
-    content: "Unknown hint content",
-    relationshipScore: null,
-    timestamp: new Date().toISOString(),
-    problemTags: problemTags || [],
-    action: isCurrentlyExpanded ? "collapse" : "expand",
-    sessionContext: createSessionContext(opened, hints, index, isCurrentlyExpanded, expandedHints),
-  };
-};
-
-// Helper function to create hint click data
-export const createHintClickData = (params) => {
-  const { problemId, hintId, hintType, hint, problemTags, isCurrentlyExpanded, opened, hints, expandedHints, index } = params;
-
-  if (!hint) {
-    console.warn('⚠️ createHintClickData called with undefined hint:', params);
-    return createFallbackHintData(params);
-  }
-
-  // Use snake_case to match database schema
-  return {
-    problem_id: problemId || "unknown",
-    hint_id: hintId,
-    hint_type: hintType,
-    primary_tag: hint.primaryTag || "unknown",
-    related_tag: hint.relatedTag || "unknown",
-    content: hint.tip || "No content available",
-    relationship_score: hint.relationshipScore || null,
-    timestamp: new Date().toISOString(),
-    problem_tags: problemTags || [],
-    action: isCurrentlyExpanded ? "collapse" : "expand",
-    session_context: createSessionContext(opened, hints, index, isCurrentlyExpanded, expandedHints),
-  };
-};
-
-// Helper function to get tooltip label
-export const getTooltipLabel = (interviewRestrictions, totalHints) => {
-  return interviewRestrictions.isInterviewMode && interviewRestrictions.maxHints !== null
-    ? `${interviewRestrictions.hintsRemaining} of ${interviewRestrictions.maxHints} hints remaining (Interview Mode)`
-    : `${totalHints} strategy hints available`;
-};
-
 // Helper function to get aria label
 export const getAriaLabel = (interviewRestrictions, totalHints, problemTags) => {
   return interviewRestrictions.isInterviewMode && interviewRestrictions.maxHints !== null
@@ -159,45 +105,6 @@ export const shouldShowAlert = (interviewRestrictions) => {
   return interviewRestrictions.isInterviewMode && interviewRestrictions.maxHints !== null;
 };
 
-// Helper function to get popover dropdown styles
-export const getPopoverDropdownStyles = (colors) => ({
-  dropdown: {
-    maxHeight: "80vh",
-    overflowY: "auto",
-    backgroundColor: colors.expandedBg, // Force override Mantine defaults with timer colors
-    borderColor: colors.containerBorder, // Match timer border
-    border: `1px solid ${colors.containerBorder}`, // Ensure border is applied
-    color: colors.text, // Set text color to match timer
-    // Fix positioning - override Mantine's auto-calculation
-    position: "fixed !important",
-    transform: "none !important", // Disable Mantine's transform-based positioning
-    // Use CSS custom properties that can be updated dynamically
-    top: "var(--popover-top, auto)",
-    left: "var(--popover-left, auto)",
-    zIndex: "var(--cm-z-popover, 10000)",
-  },
-});
-
-// Helper function to calculate and set popover position
-export const calculatePopoverPosition = (buttonRef, popoverWidth = 350, offset = 8) => {
-  if (!buttonRef?.current) return;
-  
-  const button = buttonRef.current;
-  const rect = button.getBoundingClientRect();
-  
-  // Calculate position below the button with offset
-  const top = rect.bottom + offset;
-  const left = rect.left + (rect.width / 2) - (popoverWidth / 2);
-  
-  // Ensure popover stays within viewport
-  const viewportWidth = window.innerWidth;
-  const adjustedLeft = Math.max(10, Math.min(left, viewportWidth - popoverWidth - 10));
-  
-  // Set CSS custom properties for positioning
-  document.documentElement.style.setProperty('--popover-top', `${top}px`);
-  document.documentElement.style.setProperty('--popover-left', `${adjustedLeft}px`);
-};
-
 // Helper function to handle mouse enter events
 export const handleMouseEnter = (e) => {
   e.target.style.transform = "scale(1.20)";
@@ -209,40 +116,3 @@ export const handleMouseLeave = (e) => {
   e.target.style.transform = "scale(1)";
   e.target.style.boxShadow = "0 2px 8px rgba(0, 0, 0, 0.15)";
 };
-
-// Helper function to create keydown handler
-export const createKeyDownHandler = (handleButtonClick) => (e) => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    handleButtonClick();
-  }
-};
-
-// Helper function to create popover content props
-export const createPopoverContentProps = ({
-  loading,
-  error,
-  hints,
-  colors,
-  problemTags,
-  interviewRestrictions,
-  generalHints,
-  contextualHints,
-  expandedHints,
-  toggleHintExpansion,
-  onHintClick,
-  getHintId
-}) => ({
-  loading,
-  error,
-  hints,
-  colors,
-  problemTags,
-  interviewRestrictions,
-  generalHints,
-  contextualHints,
-  expandedHints,
-  toggleHintExpansion,
-  onHintClick,
-  getHintId
-});

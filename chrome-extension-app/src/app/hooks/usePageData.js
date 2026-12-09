@@ -7,8 +7,6 @@ import {
   getMockStatsData,
   getMockSessionHistoryData,
   getMockProductivityInsightsData,
-  getMockTagMasteryData,
-  getMockLearningPathData,
 } from "../services/dashboard/mockDashboardService.js";
 
 // Page configuration mapping - moved outside to prevent re-creation on every render
@@ -32,14 +30,6 @@ const PAGE_CONFIG = {
   'productivity-insights': {
     mockFunction: getMockProductivityInsightsData,
     messageType: 'getProductivityInsightsData'
-  },
-  'tag-mastery': {
-    mockFunction: getMockTagMasteryData,
-    messageType: 'getTagMasteryData'
-  },
-  'learning-path': {
-    mockFunction: getMockLearningPathData,
-    messageType: 'getLearningPathData'
   }
 };
 

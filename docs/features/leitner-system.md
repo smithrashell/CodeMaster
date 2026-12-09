@@ -368,8 +368,8 @@ export const calculateOptimalLoad = (userStats, availableTime) => {
 
 The Leitner system works seamlessly with other CodeMaster features:
 
-- **Pattern Ladders**: Ladder progression influences box advancement
-- **Tag Mastery**: Box levels contribute to overall tag mastery scores  
+- **Cell System**: Reviews are ranked by recall and cell affinity within the data-structure × technique grid
+- **Node Mastery**: Node success rates are tracked separately from box levels  
 - **Adaptive Sessions**: Session difficulty adapts to box distribution
 - **Strategy Hints**: Review problems get contextual hints based on past mistakes
 

@@ -16,11 +16,11 @@
 import { getAllSessions } from "../../../shared/db/stores/sessions.js";
 import { getAllAttempts } from "../../../shared/db/stores/attempts.js";
 import logger from "../../../shared/utils/logging/logger.js";
+import { summarizeRecall } from "../../../shared/utils/fsrs/fsrsAdapter.js";
+import { buildReviewOutlook, averageReviewsPerSession } from "../../../shared/utils/fsrs/reviewOutlook.js";
+import { estimateSessionsPerWeek } from "../../../shared/services/problem/newProblemGate.js";
+import { getNewVsReviewProblemsPerSession } from "../../../shared/utils/ui/DataAdapter.js";
 import { generateSessionAnalytics } from "./dashboardSessionAnalyticsHelpers.js";
-import { buildDynamicTagRelationships } from "./dashboardMasteryHelpers.js";
-import { getAllTagRelationshipEntries } from "../../../shared/db/stores/tag_relationships.js";
-import { getLadderCoverage } from "../../../shared/db/stores/tag_mastery.js";
-import { dbHelper } from "../../../shared/db/index.js";
 import { calculateReflectionInsights } from "./dashboardProductivityHelpers.js";
 import { generateGoalsData } from "./dashboardGoalsHelpers.js";
 
@@ -197,6 +197,27 @@ const DEFAULT_STATS = {
  * // data.strategySuccessRate === 75 (number, not object)
  * // data.boxLevelData === { box1: 10, box2: 5, ... }
  */
+/**
+ * FSRS-derived fields for the Learning Progress page: library-wide predicted
+ * recall, and the review workload against the user's observed pace (reviews per
+ * session from recent sessions, practice days per week from attempts -- the
+ * same pace estimate the new-problem backlog gate uses).
+ */
+function buildRetentionFields(fullData) {
+  const problems = fullData.allProblems || [];
+  const attempts = fullData.allAttempts || [];
+  const attemptTimes = attempts.map((attempt) => new Date(attempt.attempt_date).getTime());
+
+  const reviewsPerSession = averageReviewsPerSession(getNewVsReviewProblemsPerSession(fullData.allSessions || []));
+  const sessionsPerWeek = attemptTimes.length ? estimateSessionsPerWeek(attemptTimes) : null;
+
+  return {
+    libraryRecall: summarizeRecall(problems),
+    reviewOutlook: buildReviewOutlook({ problems, reviewsPerSession, sessionsPerWeek }),
+    reviewPace: { reviewsPerSession, sessionsPerWeek }
+  };
+}
+
 export async function getLearningProgressData(options = {}, getDashboardStatistics) {
   try {
     const fullData = await getDashboardStatistics(options);
@@ -210,6 +231,7 @@ export async function getLearningProgressData(options = {}, getDashboardStatisti
       progressPercentage: fullData.progressPercentage,
       nextReviewTime: fullData.nextReviewTime,
       nextReviewCount: fullData.nextReviewCount,
+      ...buildRetentionFields(fullData),
       allAttempts: fullData.allAttempts,
       allProblems: fullData.allProblems,
       allSessions: fullData.allSessions,
@@ -397,76 +419,3 @@ export async function getProductivityInsightsData(options = {}, getDashboardStat
   }
 }
 
-/**
- * Get data specifically for the Tag Mastery page
- */
-export async function getTagMasteryData(options = {}, getDashboardStatistics) {
-  try {
-    const fullData = await getDashboardStatistics(options);
-
-    return fullData.mastery || {
-      currentTier: "Core Concept",
-      masteredTags: [],
-      allTagsInCurrentTier: [],
-      focusTags: [],
-      tagsinTier: [],
-      unmasteredTags: [],
-      masteryData: [],
-      learningState: {}
-    };
-  } catch (error) {
-    logger.error("Error getting tag mastery data:", error);
-    throw error;
-  }
-}
-
-/**
- * Get data specifically for the Learning Path page
- */
-export async function getLearningPathData(options = {}, getDashboardStatistics) {
-  try {
-    const fullData = await getDashboardStatistics(options);
-
-    const standardProblemsArray = fullData.standardProblemsMap
-      ? Object.values(fullData.standardProblemsMap)
-      : [];
-
-    const tagRelationships = buildDynamicTagRelationships(
-      fullData.allAttempts || [],
-      standardProblemsArray
-    );
-
-    const tagRelEntries = await getAllTagRelationshipEntries();
-    const db = await dbHelper.openDB();
-    const tagMeta = {};
-    for (const entry of tagRelEntries) {
-      const ladder = await getLadderCoverage(db, entry.id);
-      tagMeta[entry.id] = {
-        difficulty_distribution: entry.difficulty_distribution,
-        mastery_threshold: entry.mastery_threshold,
-        min_attempts_required: entry.min_attempts_required,
-        related_tags: entry.related_tags,
-        classification: entry.classification,
-        ladderCoverage: ladder
-      };
-    }
-
-    return {
-      ...(fullData.mastery || {
-        currentTier: "Core Concept",
-        masteredTags: [],
-        allTagsInCurrentTier: [],
-        focusTags: [],
-        tagsinTier: [],
-        unmasteredTags: [],
-        masteryData: [],
-        learningState: {}
-      }),
-      tagRelationships,
-      tagMeta
-    };
-  } catch (error) {
-    logger.error("Error getting learning path data:", error);
-    throw error;
-  }
-}

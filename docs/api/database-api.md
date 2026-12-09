@@ -200,46 +200,32 @@ await updateStandardProblem("two-sum", {
 });
 ```
 
-### 🔗 **problem_relationships.js** - Problem Similarity Graph
+### 🔗 **node_relationships.js** - Per-User Node Relationship Strength
 
-**Purpose**: Maintains relationships between similar problems
-
-```javascript
-// Update relationships based on session data
-await updateProblemRelationships({
-  sessionId: "session-123",
-  problems: ["two-sum", "three-sum", "four-sum"]
-});
-
-// Get related problems
-const related = await getProblemRelationships("two-sum");
-// Returns: [{ problemId: "three-sum", strength: 0.85 }, ...]
-
-// Calculate similarity score between problems
-const similarity = await calculateRelationshipStrength("two-sum", "three-sum");
-// Returns: 0.75 (75% similar)
-```
-
-### 🏗️ **tag_relationships.js** - Algorithm Tag Classification
-
-**Purpose**: Manages algorithm tag connections and classifications
+**Purpose**: Decaying pairwise strength between DS/technique nodes, reflecting how
+well this learner does on related concepts. Replaces the old
+`problem_relationships.js`, which guessed problem-to-problem similarity from tag
+co-occurrence — structural relatedness now comes from real verified solution
+chains instead (`constants/problemRelatedness.js`, pure/no DB), with this store
+holding only the per-user weight layered on top. See `db/stores/relatedProblemSelection.js`
+for the orchestration layer both feed into.
 
 ```javascript
-// Get tag relationship data
-const tagData = await getTagRelationships("Array");
-// Returns: { classification: "Core", related: ["Hash Table", "Two Pointers"] }
+// Reweight node pairs based on a session's real attempts
+await updateNodeRelationships(session);
 
-// Get tags by classification tier
-const coreTags = await getTagsByClassification("Core");
-// Returns: ["Array", "String", "Hash Table", "Two Pointers"]
+// Get every recorded relationship touching a node
+const related = await getNodeRelationshipsForNode("two pointers");
+// Returns: { "sliding window": 3.2, "array": 2.7, ... }
 
-const advancedTags = await getTagsByClassification("Advanced");
-// Returns: ["Dynamic Programming", "Graph", "Tree", "Backtracking"]
-
-// Calculate tag similarity
-const similarity = await calculateTagSimilarity("Array", "Hash Table");
-// Returns: 0.68 (often used together)
+// Similar-problems display, session triggered reviews, and skip/prerequisite
+// handling all go through relatedProblemSelection.js, e.g.:
+const similar = await getRelatedProblems(problemId, { limit: 10 });
 ```
+
+### 🏗️ ~~tag_relationships.js~~ — removed
+
+`tag_relationships` (renamed `tag_taxonomy` in migration v53) was deleted outright in migration v54; `getTagRelationships`/`getTagsByClassification` no longer exist. The tier classification they served (Core/Advanced) was removed along with it — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`. Tag similarity is no longer DB-backed: `calculateTagSimilarity` (co-occurrence-guessed) was replaced by `shared/constants/problemRelatedness.js`'s in-memory relatedness graph, built from each problem's verified DS×Technique solution chain rather than tag co-occurrence.
 
 ### ⚙️ **limit.js** - Time & Attempt Limits
 
@@ -287,10 +273,11 @@ await scheduleAutomaticBackup(); // Daily backups to Chrome storage
 ```
 Sessions ↔ Attempts: sessions.id = attempts.sessionId
 Problems ↔ Attempts: problems.leetCodeID = attempts.problemId
-Tags ↔ Mastery: tag_relationships.id = tag_mastery.tag
-Tags ↔ Ladders: tag_relationships.id = pattern_ladders.tag
+Cells ↔ Progress: pattern_stats.json's cell id = cell_progress.cell
 Sessions ↔ Analytics: sessions.id = session_analytics.sessionId
 ```
+
+(`tag_relationships`/`tag_taxonomy` and `pattern_ladders` are both deleted — `tag_mastery` now keys off DS/technique node ids directly, with no separate relationship store in between.)
 
 ### Index Strategy
 
@@ -425,15 +412,16 @@ All database utilities are located in `chrome-extension-app/src/shared/db/`:
 **Core Stores:**
 - `problems.js` - Problem data with Leitner system
 - `sessions.js` - Session management and analytics
-- `attempts.js` - Individual attempt tracking  
-- `tag_mastery.js` - Algorithm pattern mastery
-- `pattern_ladder.js` - Progressive difficulty ladders
+- `attempts.js` - Individual attempt tracking
+- `tag_mastery.js` - DS/technique node mastery (renamed in purpose, not in store name)
+- `cell_progress.js` - Per DS×technique cell difficulty progression (replaced `pattern_ladder.js`, which is gone)
 
 **Supporting Stores:**
 - `standard_problems.js` - Canonical LeetCode problem database
 - `session_analytics.js` - Detailed performance analysis
-- `problem_relationships.js` - Problem similarity graph
-- `tag_relationships.js` - Algorithm tag classifications
+- `node_relationships.js` - Per-user node relationship strength
+
+`tag_relationships.js`/`tag_taxonomy` was deleted (migration v54) — see the removed-store note above.
 
 **Infrastructure:**
 - `index.js` - Central database helper and schema management

@@ -19,7 +19,6 @@ jest.mock("../../../shared/utils/logging/logger", () => {
 });
 
 import {
-  getInitialFocusAreas,
   createDashboardProblemMappings,
   applyFiltering,
   calculateCoreStatistics,
@@ -31,46 +30,6 @@ import {
 } from "../dashboard/dashboardCoreHelpers";
 
 describe("dashboardCoreHelpers", () => {
-  describe("getInitialFocusAreas", () => {
-    it("returns provided focus areas when array is not empty", () => {
-      const focusAreas = ["array", "string", "tree"];
-      expect(getInitialFocusAreas(focusAreas)).toEqual(focusAreas);
-    });
-
-    it("returns default focus areas when provided array is empty", () => {
-      const result = getInitialFocusAreas([]);
-      expect(result).toEqual([
-        "array",
-        "hash table",
-        "string",
-        "dynamic programming",
-        "tree"
-      ]);
-    });
-
-    it("returns default focus areas when provided is null", () => {
-      const result = getInitialFocusAreas(null);
-      expect(result).toEqual([
-        "array",
-        "hash table",
-        "string",
-        "dynamic programming",
-        "tree"
-      ]);
-    });
-
-    it("returns default focus areas when provided is undefined", () => {
-      const result = getInitialFocusAreas(undefined);
-      expect(result).toEqual([
-        "array",
-        "hash table",
-        "string",
-        "dynamic programming",
-        "tree"
-      ]);
-    });
-  });
-
   describe("createDashboardProblemMappings", () => {
     const mockProblems = [
       { problem_id: "p1", leetcode_id: 1 },
@@ -263,6 +222,19 @@ describe("dashboardCoreHelpers", () => {
       expect(statistics.inProgress).toBe(2);
       expect(statistics.mastered).toBe(2);
       expect(statistics.totalSolved).toBe(4); // mastered + inProgress
+    });
+
+    it("counts the top box (8) as mastered, not as nothing", () => {
+      const problems = [
+        { problem_id: "p1", box_level: 6 },
+        { problem_id: "p2", box_level: 8 }
+      ];
+
+      const { statistics } = calculateCoreStatistics(problems, [], {});
+
+      expect(statistics.inProgress).toBe(1);
+      expect(statistics.mastered).toBe(1);
+      expect(statistics.totalSolved).toBe(2);
     });
 
     it("handles box_level field", () => {

@@ -1,5 +1,6 @@
 import logger from "../../utils/logging/logger.js";
 import { handleDatabaseUpgrade } from "../migrations/migrationOrchestrator.js";
+import { DB_VERSION } from "./dbVersion.js";
 
 /**
  * Creates and configures a database connection request
@@ -99,7 +100,10 @@ export function logCachedConnection() {
  */
 export function openDatabase() {
   let dbName = "CodeMaster";
-  const version = 47;
+  // Must match the live schema. This used to be a hard-coded 47, which is lower than
+  // the real version, so every call failed with a VersionError and callers (session
+  // classification, habit learning, recalibration) silently got no data.
+  const version = DB_VERSION;
 
   // 🔄 TEST DATABASE INTERCEPT: Check if test database is active
   if (globalThis._testDatabaseActive && globalThis._testDatabaseHelper) {

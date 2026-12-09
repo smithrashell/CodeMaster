@@ -45,18 +45,17 @@ endTestSession()               // Clean up when done
 const DATA_CATEGORIES = {
   STATIC: [
     'standard_problems',    // ~3000+ problems, never changes
-    'strategy_data',        // Algorithm strategy data
-    'tag_relationships'     // Static tag graph
+    'strategy_data'         // Node primer content
+    // tag_relationships was here too, but that store (renamed tag_taxonomy)
+    // was deleted -- see docs/issues/tier-progression-vs-cell-traversal-overlap.md
   ],
-  EXPENSIVE_DERIVED: [
-    'pattern_ladders',      // Expensive to rebuild
-    'problem_relationships' // Modified by tests but expensive
-  ],
+  EXPENSIVE_DERIVED: [], // No stores currently need baseline snapshotting
   TEST_SESSION: [
     'sessions',             // Cleared between tests
     'attempts',             // Cleared between tests
     'tag_mastery',          // Cleared between tests
-    'problems'              // Cleared between tests
+    'problems',             // Cleared between tests
+    'node_relationships'    // Cleared between tests, cheap to regrow
   ]
 };
 ```

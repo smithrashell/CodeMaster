@@ -58,8 +58,8 @@ function noInterviewInsights() {
       sessionLengthAdjustment: 0,
       difficultyAdjustment: 0,
       newProblemsAdjustment: 0,
-      focusTagsWeight: 1.0,
-      weakTags: [],
+      focusNodesWeight: 1.0,
+      weakNodes: [],
     },
   };
 }
@@ -197,9 +197,8 @@ describe('applyOnboardingSettings', () => {
     const settings = { sessionLength: 10, numberofNewProblemsPerSession: 3 };
     const sessionState = {};
     const allowedTags = ['array', 'dp'];
-    const focusDecision = { reasoning: 'test' };
 
-    const result = applyOnboardingSettings(settings, sessionState, allowedTags, focusDecision);
+    const result = applyOnboardingSettings(settings, sessionState, allowedTags);
 
     // getMaxSessionLength returns 6, so min(10, 6) = 6
     expect(result.sessionLength).toBeLessThanOrEqual(6);
@@ -209,14 +208,14 @@ describe('applyOnboardingSettings', () => {
 
   it('uses sessionLength when user preference is smaller than onboarding cap', () => {
     const settings = { sessionLength: 3, numberofNewProblemsPerSession: 0 };
-    const result = applyOnboardingSettings(settings, {}, ['array'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['array']);
 
     expect(result.sessionLength).toBe(3);
   });
 
   it('handles auto session length by defaulting', () => {
     const settings = { sessionLength: 'auto', numberofNewProblemsPerSession: 2 };
-    const result = applyOnboardingSettings(settings, {}, ['dp'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['dp']);
 
     // normalizeSessionLengthForCalculation('auto') => 4, min(4, 6) = 4
     expect(result.sessionLength).toBe(4);
@@ -225,7 +224,7 @@ describe('applyOnboardingSettings', () => {
 
   it('does not cap new problems when setting is "auto"', () => {
     const settings = { sessionLength: 5, numberofNewProblemsPerSession: 'auto' };
-    const result = applyOnboardingSettings(settings, {}, ['array'], { reasoning: '' });
+    const result = applyOnboardingSettings(settings, {}, ['array']);
 
     // sessionLength = min(5, 6) = 5, numberOfNewProblems = 5 (no user cap)
     expect(result.sessionLength).toBe(5);
@@ -319,14 +318,38 @@ describe('calculateNewProblems', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: -1,
-        focusTagsWeight: 1.0,
-        weakTags: [],
+        focusNodesWeight: 1.0,
+        weakNodes: [],
       },
     };
 
     const result = calculateNewProblems(0.9, 8, { numberofNewProblemsPerSession: 0 }, insights);
     // base = 4, adjusted = max(0, 4 + (-1)) = 3
     expect(result).toBe(3);
+  });
+
+  it('never drops below one new problem for a short mid-accuracy session', () => {
+    // floor(3 * 0.3) = 0 without the floor
+    const result = calculateNewProblems(0.7, 3, { numberofNewProblemsPerSession: 0 }, noInterviewInsights());
+    expect(result).toBe(1);
+  });
+
+  it('never drops below one new problem when the interview adjustment would zero it', () => {
+    const insights = {
+      hasInterviewData: true,
+      transferAccuracy: 0.3,
+      recommendations: {
+        sessionLengthAdjustment: 0,
+        difficultyAdjustment: 0,
+        newProblemsAdjustment: -5,
+        focusNodesWeight: 1.0,
+        weakNodes: [],
+      },
+    };
+
+    const result = calculateNewProblems(0.4, 8, { numberofNewProblemsPerSession: 0 }, insights);
+    // base = 1 (low accuracy), adjusted = max(0, 1 - 5) = 0, floored to 1
+    expect(result).toBe(1);
   });
 });
 
@@ -346,7 +369,7 @@ describe('applyInterviewInsightsToTags', () => {
     expect(result.tag_index).toBe(2);
   });
 
-  it('narrows to weak tags when focusWeight < 1.0', () => {
+  it('narrows to weak nodes when focusWeight < 1.0', () => {
     const insights = {
       hasInterviewData: true,
       transferAccuracy: 0.3,
@@ -354,8 +377,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 0.5,
-        weakTags: ['dp', 'graph'],
+        focusNodesWeight: 0.5,
+        weakNodes: ['dp', 'graph'],
       },
     };
 
@@ -366,7 +389,7 @@ describe('applyInterviewInsightsToTags', () => {
       0.5
     );
 
-    // weakTagsInFocus = ['dp', 'graph'], sliced to max(2, ceil(3*0.5)) = max(2,2) = 2
+    // weakNodesInFocus = ['dp', 'graph'], sliced to max(2, ceil(3*0.5)) = max(2,2) = 2
     expect(result.allowedTags).toEqual(['dp', 'graph']);
     expect(result.tag_index).toBe(1);
   });
@@ -379,8 +402,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 2.0,
-        weakTags: [],
+        focusNodesWeight: 2.0,
+        weakNodes: [],
       },
     };
 
@@ -405,8 +428,8 @@ describe('applyInterviewInsightsToTags', () => {
         sessionLengthAdjustment: 0,
         difficultyAdjustment: 0,
         newProblemsAdjustment: 0,
-        focusTagsWeight: 2.0,
-        weakTags: [],
+        focusNodesWeight: 2.0,
+        weakNodes: [],
       },
     };
 

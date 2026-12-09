@@ -11,9 +11,11 @@ export function useProgressData(appState) {
   const [learningStatus, setLearningStatus] = useState(appState?.learningStatus);
   const [progressTrend, setProgressTrend] = useState(appState?.progressTrend);
   const [progressPercentage, setProgressPercentage] = useState(appState?.progressPercentage);
-  const [currentTier, setCurrentTier] = useState(appState?.learningState?.currentTier);
   const [nextReviewTime, setNextReviewTime] = useState(appState?.nextReviewTime);
   const [nextReviewCount, setNextReviewCount] = useState(appState?.nextReviewCount);
+  const [libraryRecall, setLibraryRecall] = useState(appState?.libraryRecall);
+  const [reviewOutlook, setReviewOutlook] = useState(appState?.reviewOutlook);
+  const [reviewPace, setReviewPace] = useState(appState?.reviewPace);
 
   // Process loaded data
   useEffect(() => {
@@ -32,9 +34,11 @@ export function useProgressData(appState) {
     setLearningStatus(appState.learningStatus);
     setProgressTrend(appState.progressTrend);
     setProgressPercentage(appState.progressPercentage);
-    setCurrentTier(appState.learningState?.currentTier);
     setNextReviewTime(appState.nextReviewTime);
     setNextReviewCount(appState.nextReviewCount);
+    setLibraryRecall(appState.libraryRecall);
+    setReviewOutlook(appState.reviewOutlook);
+    setReviewPace(appState.reviewPace);
 
     // Calculate new vs review problems per session (individual sessions, not aggregated)
     if (appState.allSessions) {
@@ -63,8 +67,10 @@ export function useProgressData(appState) {
     learningStatus,
     progressTrend,
     progressPercentage,
-    currentTier,
     nextReviewTime,
-    nextReviewCount
+    nextReviewCount,
+    libraryRecall,
+    reviewOutlook,
+    reviewPace
   };
 }

@@ -4,7 +4,10 @@ import { dbHelper } from "../shared/db/index.js";
 import { TagService } from "../shared/services/attempts/tagServices.js";
 import { StorageService } from "../shared/services/storage/storageService.js";
 import { onboardUserIfNeeded } from "../shared/services/focus/onboardingService.js";
-import { updateProblemsWithAttemptStats } from "../shared/utils/leitner/leitnerSystem.js";
+import { updateProblemsWithAttemptStats, previewFsrsMigration, traceFsrsProblem } from "../shared/utils/leitner/leitnerSystem.js";
+import { backupIndexedDB } from "../shared/db/migrations/backupDB.js";
+import { previewNodeRelationships, rebuildNodeRelationships } from "../shared/db/stores/nodeRelationshipsRebuild.js";
+import { getAllNodeIds, getNodeConfig } from "../shared/constants/masteryNodes.js";
 
 // Timeout wrapper utility
 export const withTimeout = (promise, timeoutMs, operationName = 'Operation') => {
@@ -26,18 +29,8 @@ export const cleanupStalledSessions = () => {
 export const getStrategyMapData = async () => {
   try {
     const currentTierData = await TagService.getCurrentTier();
-    const _learningState = await TagService.getCurrentLearningState();
 
     const db = await dbHelper.openDB();
-
-    const tagRelationships = await new Promise((resolve, reject) => {
-      const tx = db.transaction("tag_relationships", "readonly");
-      const store = tx.objectStore("tag_relationships");
-      const req = store.getAll();
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-
     const tagMastery = await new Promise((resolve, reject) => {
       const tx = db.transaction("tag_mastery", "readonly");
       const store = tx.objectStore("tag_mastery");
@@ -46,33 +39,35 @@ export const getStrategyMapData = async () => {
       req.onerror = () => reject(req.error);
     });
 
+    // Grouped by classification (bundled node_mastery.json data, not a DB
+    // read) purely for display -- the DS×Technique cell model owns
+    // progression now, this is no longer a gating tier.
     const tierData = {};
-    const tiers = ["Core Concept", "Fundamental Technique", "Advanced Technique"];
+    const classifications = ["Core Concept", "Fundamental Technique", "Advanced Technique"];
 
-    tiers.forEach((tier) => {
-      const tierTags = tagRelationships
-        .filter((tag) => tag.classification === tier)
-        .map((tag) => {
-          const masteryInfo = tagMastery.find((m) => m.tag === tag.id) || {};
+    classifications.forEach((classification) => {
+      const nodeTags = getAllNodeIds()
+        .filter((id) => getNodeConfig(id)?.classification === classification)
+        .map((id) => {
+          const masteryInfo = tagMastery.find((m) => m.tag === id) || {};
           const successRate =
-            masteryInfo.totalAttempts > 0
-              ? masteryInfo.successfulAttempts / masteryInfo.totalAttempts
+            masteryInfo.total_attempts > 0
+              ? masteryInfo.successful_attempts / masteryInfo.total_attempts
               : 0;
 
           return {
-            tag: tag.id,
+            tag: id,
             mastery: successRate,
-            unlocked: successRate > 0 || tier === "Core Concept",
-            attempts: masteryInfo.totalAttempts || 0,
-            successful: masteryInfo.successfulAttempts || 0,
+            unlocked: successRate > 0 || classification === "Core Concept",
+            attempts: masteryInfo.total_attempts || 0,
+            successful: masteryInfo.successful_attempts || 0,
           };
         });
 
-      tierData[tier] = tierTags;
+      tierData[classification] = nodeTags;
     });
 
     return {
-      currentTier: currentTierData.classification || "Core Concept",
       focusTags: currentTierData.focusTags || [],
       tierData,
       masteryData: tagMastery,
@@ -197,26 +192,65 @@ export const createBackgroundScriptHealth = (activeRequests, requestQueue, isPro
   }
 });
 
-// Run one-time stability recalculation migration to fix corrupted FSRS values
-export const runStabilityRecalculation = async () => {
-  try {
-    const migrationStatus = await StorageService.get('stability_recalculation_v2');
-    if (migrationStatus?.completed) {
-      console.log("✅ Stability recalculation already completed, skipping");
-      return;
-    }
+const FSRS_MIGRATION_KEY = 'fsrs_migration_v1';
 
-    console.log("🔄 Starting stability recalculation migration v2 (fixed query + double-count)...");
-    await updateProblemsWithAttemptStats();
-
-    await StorageService.set('stability_recalculation_v2', {
-      completed: true,
-      timestamp: new Date().toISOString()
-    });
-    console.log("✅ Stability recalculation migration v2 completed successfully");
-  } catch (error) {
-    console.error("❌ Stability recalculation migration failed:", error);
+// One-time replay of every problem's attempt history through FSRS. Backs up the
+// problems store first. Not run at startup: run previewFsrsMigration() from the
+// service worker console, check the numbers, then run runFsrsMigration().
+export const runFsrsMigration = async () => {
+  const migrationStatus = await StorageService.get(FSRS_MIGRATION_KEY);
+  if (migrationStatus?.completed) {
+    console.log("✅ FSRS migration already completed, skipping");
+    return { skipped: true };
   }
+
+  console.log("🔄 Starting FSRS migration (backing up problems first)...");
+  await backupIndexedDB(['problems']);
+  await updateProblemsWithAttemptStats();
+  await StorageService.set(FSRS_MIGRATION_KEY, {
+    completed: true,
+    timestamp: new Date().toISOString()
+  });
+  console.log("✅ FSRS migration completed");
+  return { skipped: false };
+};
+
+// Runs on extension install/update. Users updating from the pre-FSRS build carry
+// the old scheduler's unitless stability, so replay their history once. A fresh
+// install has nothing to replay and is marked done so a later update can't
+// re-run it. Never throws: a failed migration must not break startup, and the
+// flag stays unset so the next update retries.
+export const migrateFsrsOnInstallOrUpdate = async (reason) => {
+  try {
+    if (reason === 'install') {
+      await StorageService.set(FSRS_MIGRATION_KEY, {
+        completed: true,
+        timestamp: new Date().toISOString(),
+        fresh_install: true
+      });
+      return { skipped: true };
+    }
+    if (reason === 'update') return await runFsrsMigration();
+    return { skipped: true };
+  } catch (error) {
+    console.error("❌ FSRS migration failed (will retry on next update):", error);
+    return { skipped: true, error: error.message };
+  }
+};
+
+// Console access from the service worker: previewFsrsMigration() and
+// traceFsrsProblem(leetcodeId) are read-only.
+export const registerFsrsMigrationTools = () => {
+  globalThis.previewFsrsMigration = previewFsrsMigration;
+  globalThis.traceFsrsProblem = traceFsrsProblem;
+  globalThis.runFsrsMigration = runFsrsMigration;
+};
+
+// Console access from the service worker: previewNodeRelationships() is
+// read-only; rebuildNodeRelationships() replaces the stored strengths.
+export const registerNodeRelationshipTools = () => {
+  globalThis.previewNodeRelationships = previewNodeRelationships;
+  globalThis.rebuildNodeRelationships = rebuildNodeRelationships;
 };
 
 // Setup development testing functions

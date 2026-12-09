@@ -98,6 +98,24 @@ describe('enrichReviewProblem', () => {
     expect(result.leetcode_id).toBe(7);
   });
 
+  it('should enrich with cell from standard problem', async () => {
+    const problem = { leetcode_id: 1 };
+    mockFetchProblemById.mockResolvedValue({
+      difficulty: 'Easy', tags: ['array'], slug: 'two-sum', title: 'Two Sum', cell: 'array::two pointers',
+    });
+    const result = await enrichReviewProblem(problem, mockFetchProblemById);
+    expect(result.cell).toBe('array::two pointers');
+  });
+
+  it('should preserve an existing cell on the review problem over the standard problem cell', async () => {
+    const problem = { leetcode_id: 1, cell: 'string::sliding window' };
+    mockFetchProblemById.mockResolvedValue({
+      difficulty: 'Easy', tags: ['array'], slug: 'two-sum', title: 'Two Sum', cell: 'array::two pointers',
+    });
+    const result = await enrichReviewProblem(problem, mockFetchProblemById);
+    expect(result.cell).toBe('string::sliding window');
+  });
+
   it('should partially enrich when some fields already exist', async () => {
     const problem = { leetcode_id: 1, difficulty: 'Medium' };
     mockFetchProblemById.mockResolvedValue({ difficulty: 'Easy', tags: ['tree'], slug: 'lca', title: 'LCA' });

@@ -87,12 +87,13 @@ export function createAttemptRecord(attemptData) {
     baseRecord.user_intent = attemptData.user_intent;
   }
 
-  // Add interview signals if present
+  // Add interview signals if present. Raw signals only — transferAccuracy,
+  // speedDelta and hintPressure are derived from these plus the attempt's
+  // success/time_spent at scoring time (interviewTransferMetrics.js), not
+  // frozen at capture. Records written before that change may still carry the
+  // three old keys; nothing reads them.
   if (attemptData.interviewSignals) {
     baseRecord.interviewSignals = {
-      transferAccuracy: attemptData.interviewSignals.transferAccuracy,
-      speedDelta: attemptData.interviewSignals.speedDelta,
-      hintPressure: attemptData.interviewSignals.hintPressure,
       timeToFirstPlanMs: attemptData.interviewSignals.timeToFirstPlanMs,
       timeToFirstKeystroke: attemptData.interviewSignals.timeToFirstKeystroke,
       hintsUsed: attemptData.interviewSignals.hintsUsed,
@@ -245,6 +246,12 @@ export function getDifficultyAllowanceForTag(data = null) {
 }
 
 export const MASTERY_WINDOW_SIZE = 20;
+
+// Per-cell difficulty-stepping window (docs/traversal-algorithm-spec.md §5) —
+// deliberately much smaller than MASTERY_WINDOW_SIZE: stepping decisions need
+// to react to a recent stretch at the *current difficulty specifically*,
+// not an all-time or whole-session view.
+export const CELL_DIFFICULTY_WINDOW_SIZE = 5;
 
 export function calculateWindowedSuccessRate(recentResults) {
   if (!Array.isArray(recentResults) || recentResults.length === 0) return null;

@@ -250,10 +250,10 @@ describe("sessionClassificationHelpers", () => {
       expect(classifySessionState(session)).toBe("interview_stale");
     });
 
-    it("classifies tracking origin sessions", () => {
+    it("classifies tracking sessions by session_type", () => {
       const session = {
         id: "test-session",
-        origin: "tracking",
+        session_type: "tracking",
         status: "in_progress",
         last_activity_time: new Date(now - 10 * 60 * 60 * 1000).toISOString()
       };

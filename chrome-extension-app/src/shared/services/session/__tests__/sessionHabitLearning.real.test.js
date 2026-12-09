@@ -5,6 +5,7 @@
 
 jest.mock('../../../db/stores/sessions.js', () => ({
   getLatestSession: jest.fn(),
+  getAllSessions: jest.fn(),
 }));
 
 jest.mock('../../../db/core/connectionUtils.js', () => ({
@@ -16,7 +17,7 @@ jest.mock('../../../utils/leitner/Utils.js', () => ({
 }));
 
 import { HabitLearningCircuitBreaker, HabitLearningHelpers } from '../sessionHabitLearning.js';
-import { getLatestSession } from '../../../db/stores/sessions.js';
+import { getLatestSession, getAllSessions } from '../../../db/stores/sessions.js';
 
 describe('HabitLearningCircuitBreaker', () => {
   beforeEach(() => {
@@ -215,6 +216,74 @@ describe('HabitLearningHelpers', () => {
       ];
       const result = HabitLearningHelpers._analyzeCadence(sessions);
       expect(result.pattern).toBe('insufficient_data');
+    });
+  });
+
+  // -------------------------------------------------------------------
+  // getPracticeHistoryStatus
+  // -------------------------------------------------------------------
+  describe('getPracticeHistoryStatus', () => {
+    it('is out of the learning phase for a months-long history with sparse recent cadence', async () => {
+      // Same span as the "_analyzeCadence returns insufficient_data when all
+      // gaps are >= 14 days" case above -- a real months-long user whose
+      // recent cadence getTypicalCadence() can't confidently pattern-match.
+      // getPracticeHistoryStatus must not report this as day-one.
+      getAllSessions.mockResolvedValue([
+        { status: 'completed', date: '2024-01-01' },
+        { status: 'completed', date: '2024-02-01' },
+        { status: 'completed', date: '2024-03-01' },
+        { status: 'completed', date: '2024-04-01' },
+        { status: 'completed', date: '2024-05-01' },
+      ]);
+      jest.useFakeTimers().setSystemTime(new Date('2024-05-02'));
+
+      const result = await HabitLearningHelpers.getPracticeHistoryStatus();
+
+      expect(result.totalSessions).toBe(5);
+      expect(result.dataSpanDays).toBeGreaterThan(120);
+      expect(result.learningPhase).toBe(false);
+      jest.useRealTimers();
+    });
+
+    it('ignores non-completed sessions and sessions with no date', async () => {
+      getAllSessions.mockResolvedValue([
+        { status: 'completed', date: '2024-01-01' },
+        { status: 'in_progress', date: '2024-01-15' },
+        { status: 'completed', date: null },
+      ]);
+
+      const result = await HabitLearningHelpers.getPracticeHistoryStatus();
+
+      expect(result.totalSessions).toBe(1);
+    });
+
+    it('is in the learning phase with no completed sessions', async () => {
+      getAllSessions.mockResolvedValue([]);
+
+      const result = await HabitLearningHelpers.getPracticeHistoryStatus();
+
+      expect(result).toEqual({ totalSessions: 0, dataSpanDays: 0, learningPhase: true });
+    });
+
+    it('is in the learning phase under 5 sessions even with an old first session', async () => {
+      getAllSessions.mockResolvedValue([
+        { status: 'completed', date: '2024-01-01' },
+        { status: 'completed', date: '2024-02-01' },
+      ]);
+      jest.useFakeTimers().setSystemTime(new Date('2024-05-02'));
+
+      const result = await HabitLearningHelpers.getPracticeHistoryStatus();
+
+      expect(result.learningPhase).toBe(true);
+      jest.useRealTimers();
+    });
+
+    it('falls back to the learning-phase default on error', async () => {
+      getAllSessions.mockRejectedValue(new Error('db down'));
+
+      const result = await HabitLearningHelpers.getPracticeHistoryStatus();
+
+      expect(result).toEqual({ totalSessions: 0, dataSpanDays: 0, learningPhase: true });
     });
   });
 

@@ -13,7 +13,7 @@ import { calculateSuccessRate, calculateFailedAttempts } from '../leitner/Utils.
 /**
  * Detects and returns applicable escape hatches for the current user state
  * @param {Object} sessionState - Current session state with escape hatch tracking
- * @param {Array} masteryData - User's tag mastery data
+ * @param {Array} masteryData - User's node mastery data
  * @param {Array} tierTags - Tags in current tier
  * @returns {Object} Escape hatch detection results and recommendations
  */
@@ -50,8 +50,8 @@ export function detectApplicableEscapeHatches(
     results.attemptBased.forEach((tag) => {
       results.recommendations.push({
         type: "attempt-based",
-        message: `🔓 "${tag.tag}" has ${tag.failedAttempts} failed attempts. We're lowering the mastery threshold from 80% to 60% for this tag.`,
-        impact: `Tag mastery threshold reduced for ${tag.tag}`,
+        message: `🔓 "${tag.tag}" has ${tag.failedAttempts} failed attempts. We're lowering the mastery threshold from 80% to 60% for this concept.`,
+        impact: `Mastery threshold reduced for ${tag.tag}`,
       });
     });
   }
@@ -94,7 +94,7 @@ function detectSessionBasedEscapeHatch(escapeHatches) {
 
 /**
  * Detects attempt-based escape hatches for struggling tags
- * @param {Array} masteryData - User's tag mastery data
+ * @param {Array} masteryData - User's node mastery data
  * @param {Array} tierTags - Tags in current tier
  * @returns {Array} Tags eligible for attempt-based escape hatch
  */
@@ -124,7 +124,7 @@ function detectAttemptBasedEscapeHatches(masteryData, tierTags) {
 
 /**
  * Detects time-based escape hatches for stagnant tags
- * @param {Array} masteryData - User's tag mastery data
+ * @param {Array} masteryData - User's node mastery data
  * @param {Array} tierTags - Tags in current tier
  * @param {Date} now - Current date
  * @returns {Array} Tags eligible for time-based escape hatch

@@ -31,9 +31,7 @@ jest.mock("../storage/storageService", () => ({
   },
 }));
 jest.mock("../../../content/services/problemReasoningService", () => ({
-  ProblemReasoningService: {
-    generateSelectionReason: jest.fn(),
-  },
+  generateSessionReasons: jest.fn(),
 }));
 jest.mock("uuid", () => ({ v4: () => "test-uuid-123" }));
 jest.mock("../../db/stores/excludedProblems", () => ({
@@ -44,11 +42,10 @@ import { ProblemService } from "../problem/problemService";
 import * as problemsDb from "../../db/stores/problems";
 import * as standardProblems from "../../db/stores/standard_problems";
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions";
-import { getTagMastery } from "../../db/stores/tag_mastery";
 import { AttemptsService } from "../attempts/attemptsService";
 import { ScheduleService } from "../schedule/scheduleService";
 import { StorageService } from "../storage/storageService";
-import { ProblemReasoningService } from "../../../content/services/problemReasoningService";
+import { generateSessionReasons } from "../../../content/services/problemReasoningService";
 
 // Test fixture factories
 const createMockProblem = (overrides = {}) => ({
@@ -88,12 +85,6 @@ const createSessionSettings = (overrides = {}) => ({
   currentDifficultyCap: "Medium",
   userFocusAreas: [],
   ...overrides
-});
-
-const createTagMasteryEntry = (tag, successRate, totalAttempts) => ({
-  tag,
-  successRate,
-  totalAttempts
 });
 
 const _createAttemptData = (overrides = {}) => ({
@@ -346,75 +337,33 @@ const runCreateSessionTests = () => {
   });
 };
 
-const runBuildUserPerformanceContextTests = () => {
-  describe("buildUserPerformanceContext", () => {
-    it("should build performance context from tag mastery data", () => {
-      const tagMasteryData = [
-        createTagMasteryEntry("array", 0.8, 10),
-        createTagMasteryEntry("hash-table", 0.6, 5),
-      ];
-
-      const result = ProblemService.buildUserPerformanceContext(tagMasteryData);
-
-      expect(result.weakTags).toContain("hash-table");
-      expect(result.newTags).not.toContain("array"); // array has 10 attempts, should not be "new"
-    });
-
-    it("should return empty context when no tag mastery data", () => {
-      const result = ProblemService.buildUserPerformanceContext([]);
-
-      expect(result.weakTags).toEqual([]);
-      expect(result.newTags).toEqual([]);
-      expect(result.tagAccuracy).toEqual({});
-      expect(result.tagAttempts).toEqual({});
-    });
-
-    it("should handle null tag mastery data", () => {
-      const result = ProblemService.buildUserPerformanceContext(null);
-
-      expect(result.weakTags).toEqual([]);
-      expect(result.newTags).toEqual([]);
-      expect(result.tagAccuracy).toEqual({});
-      expect(result.tagAttempts).toEqual({});
-    });
-  });
-};
-
 const runAddProblemReasoningToSessionTests = () => {
   describe("addProblemReasoningToSession", () => {
     beforeEach(() => {
-      ProblemReasoningService.generateSelectionReason.mockClear();
-      getTagMastery.mockClear();
+      generateSessionReasons.mockClear();
     });
 
-    it("should add reasoning to session problems", async () => {
+    it("should return the enriched problems from generateSessionReasons", async () => {
       const sessionProblems = createMockProblemsArray();
       const sessionContext = { sessionLength: 5, reviewCount: 2, newCount: 3 };
-      const mockReason = {
-        type: "new_problem",
-        shortText: "New problem",
-        fullText: "This is a new problem"
-      };
+      const enrichedProblems = sessionProblems.map((p) => ({
+        ...p,
+        selectionReason: { type: "new_problem", shortText: "New problem", fullText: "This is a new problem" },
+      }));
 
-      getTagMastery.mockResolvedValue([]);
-      ProblemReasoningService.generateSelectionReason.mockReturnValue(mockReason);
+      generateSessionReasons.mockResolvedValue(enrichedProblems);
 
       const result = await ProblemService.addProblemReasoningToSession(sessionProblems, sessionContext);
 
-      expect(getTagMastery).toHaveBeenCalled();
-      expect(ProblemReasoningService.generateSelectionReason).toHaveBeenCalledTimes(sessionProblems.length);
-      expect(result).toHaveLength(sessionProblems.length);
-      expect(result[0]).toHaveProperty('selectionReason', mockReason);
+      expect(generateSessionReasons).toHaveBeenCalledWith(sessionProblems);
+      expect(result).toEqual(enrichedProblems);
     });
 
     it("should return original problems when reasoning fails", async () => {
       const sessionProblems = createMockProblemsArray();
       const sessionContext = { sessionLength: 5, reviewCount: 2, newCount: 3 };
 
-      getTagMastery.mockResolvedValue([]);
-      ProblemReasoningService.generateSelectionReason.mockImplementation(() => {
-        throw new Error("Reasoning service failed");
-      });
+      generateSessionReasons.mockRejectedValue(new Error("Reasoning service failed"));
 
       const result = await ProblemService.addProblemReasoningToSession(sessionProblems, sessionContext);
 
@@ -430,7 +379,6 @@ const runAdaptiveSessionAlgorithmFailureTests = () => {
     beforeEach(() => {
       buildAdaptiveSessionSettings.mockClear();
       problemsDb.fetchAllProblems.mockClear();
-      getTagMastery.mockClear();
       StorageService.getSettings.mockClear();
     });
 
@@ -454,23 +402,6 @@ const runAdaptiveSessionAlgorithmFailureTests = () => {
       expect(Array.isArray(result)).toBe(true);
       // Should create session successfully
       expect(result.length).toBeGreaterThanOrEqual(0);
-    });
-
-    it("should handle tag mastery calculation overflow", () => {
-      const corruptedTagData = Array.from({ length: 10000 }, (_, i) => 
-        createTagMasteryEntry(`tag-${i}`, Math.random(), Number.MAX_SAFE_INTEGER)
-      );
-      
-      getTagMastery.mockResolvedValue(corruptedTagData);
-      
-      // This should handle massive dataset gracefully
-      const result = ProblemService.buildUserPerformanceContext(corruptedTagData);
-      
-      expect(result).toHaveProperty('tagAccuracy');
-      expect(result).toHaveProperty('tagAttempts');
-      
-      // Should not crash on large datasets
-      expect(Object.keys(result.tagAccuracy).length).toBeLessThanOrEqual(10000);
     });
 
     it("should handle circular dependency in problem difficulty calculation", async () => {
@@ -573,118 +504,13 @@ const runProblemSelectionAlgorithmFailureTests = () => {
   });
 };
 
-const runPerformanceAnalysisAlgorithmFailureTests = () => {
-  describe("Performance Analysis Algorithm Failures", () => {
-    it("should handle division by zero in success rate calculations", () => {
-      const zeroAttemptsData = [
-        createTagMasteryEntry("array", 0, 0), // Division by zero scenario
-        createTagMasteryEntry("dp", 1, 0), // Another zero attempts
-      ];
-      
-      const result = ProblemService.buildUserPerformanceContext(zeroAttemptsData);
-      
-      expect(result.tagAccuracy).toBeDefined();
-      expect(Object.values(result.tagAccuracy).every(rate => 
-        !isNaN(rate) && isFinite(rate)
-      )).toBe(true);
-    });
-
-    it("should handle floating point precision errors in calculations", () => {
-      const precisionProblematicData = [
-        createTagMasteryEntry("array", 0.1 + 0.2, 1), // 0.30000000000000004
-        createTagMasteryEntry("math", 1 / 3, 3), // 0.3333333333333333
-        createTagMasteryEntry("precision", 0.999999999999999, 1),
-      ];
-      
-      const result = ProblemService.buildUserPerformanceContext(precisionProblematicData);
-      
-      expect(result.tagAccuracy).toBeDefined();
-      // All values should be reasonable numbers
-      Object.values(result.tagAccuracy).forEach(rate => {
-        expect(rate).toBeGreaterThanOrEqual(0);
-        expect(rate).toBeLessThanOrEqual(1);
-        expect(rate).not.toBeNaN();
-      });
-    });
-
-    it("should handle negative performance metrics gracefully", () => {
-      const negativeMetricsData = [
-        createTagMasteryEntry("array", -0.5, -10), // Negative values
-        createTagMasteryEntry("dp", 1.5, 5), // Success rate > 1
-        createTagMasteryEntry("invalid", Number.NEGATIVE_INFINITY, 1),
-      ];
-      
-      const result = ProblemService.buildUserPerformanceContext(negativeMetricsData);
-      
-      expect(result.tagAccuracy).toBeDefined();
-      // Should normalize or handle invalid values
-      Object.values(result.tagAccuracy).forEach(rate => {
-        expect(rate).toBeGreaterThanOrEqual(0);
-        expect(rate).toBeLessThanOrEqual(1);
-        expect(Number.isFinite(rate)).toBe(true);
-      });
-    });
-  });
-};
-
-const runReasoningAlgorithmFailureTests = () => {
-  describe("Problem Reasoning Algorithm Failures", () => {
-    it("should handle reasoning service complete failure", async () => {
-      const sessionProblems = createMockProblemsArray();
-      const sessionContext = { sessionLength: 5 };
-
-      getTagMastery.mockRejectedValue(new Error("Tag mastery service down"));
-      ProblemReasoningService.generateSelectionReason.mockImplementation(() => {
-        throw new Error("Reasoning service crashed");
-      });
-
-      const result = await ProblemService.addProblemReasoningToSession(sessionProblems, sessionContext);
-
-      // Should fallback to original problems
-      expect(result).toEqual(sessionProblems);
-    });
-
-    it("should handle partial reasoning failures", async () => {
-      const sessionProblems = createMockProblemsArray();
-      const sessionContext = { sessionLength: 5 };
-
-      getTagMastery.mockResolvedValue([]);
-      // Mock returns valid reason for first problem, throws for second
-      let callCount = 0;
-      ProblemReasoningService.generateSelectionReason.mockImplementation(() => {
-        callCount++;
-        if (callCount === 1) {
-          return { type: "new_problem", shortText: "Valid reasoning" };
-        } else {
-          throw new Error("Reasoning failed for this problem");
-        }
-      });
-
-      const result = await ProblemService.addProblemReasoningToSession(sessionProblems, sessionContext);
-
-      expect(Array.isArray(result)).toBe(true);
-      // Should gracefully handle failures and return original problems
-      expect(result).toEqual(sessionProblems);
-    });
-
-    it("should handle reasoning generation with all problems failing", async () => {
-      const sessionProblems = createMockProblemsArray();
-      const sessionContext = { sessionLength: 100 }; // Large session
-
-      getTagMastery.mockResolvedValue([]);
-
-      // All reasoning attempts throw errors
-      ProblemReasoningService.generateSelectionReason.mockImplementation(() => {
-        throw new Error("Reasoning failed");
-      });
-
-      const result = await ProblemService.addProblemReasoningToSession(sessionProblems, sessionContext);
-
-      // Should fallback to original problems when all reasoning fails
-      expect(result).toEqual(sessionProblems);
-    });
-  });
-};
+// Reasoning-service failure resilience is covered by
+// runAddProblemReasoningToSessionTests (whole-batch fallback) and
+// problemReasoningService.test.js (per-problem fallback inside
+// enrichSelectionReason) -- no separate describe block needed here since
+// generateSessionReasons's internal per-problem try/catch means a single
+// problem's lookup failure no longer cascades into losing the whole batch's
+// reasoning the way the old per-problem strategy calls could.
 
 const runDatabaseIntegrityFailureTests = () => {
   describe("Database Integrity Algorithm Failures", () => {
@@ -760,14 +586,11 @@ describe("ProblemService", () => {
   runGetAllProblemsTests();
   runAddOrUpdateProblemTests();
   runCreateSessionTests();
-  runBuildUserPerformanceContextTests();
   runAddProblemReasoningToSessionTests();
 
   // Algorithm failure scenario testing
   runAdaptiveSessionAlgorithmFailureTests();
   runProblemSelectionAlgorithmFailureTests();
-  runPerformanceAnalysisAlgorithmFailureTests();
-  runReasoningAlgorithmFailureTests();
   runDatabaseIntegrityFailureTests();
   // runMemoryConstraintFailureTests(); // Removed - tested unrealistic scenarios
 

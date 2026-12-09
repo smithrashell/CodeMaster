@@ -23,14 +23,16 @@ import {
 import { getProblemFromStandardProblems } from "../../db/stores/standard_problems.js";
 import { AttemptsService } from "../attempts/attemptsService.js";
 import { v4 as uuidv4 } from "uuid";
+import { summarizeRecall } from "../../utils/fsrs/fsrsAdapter.js";
 import { fetchAllProblems, updateProblemsWithRatings as updateProblemsWithRatingsInDB } from "../../db/stores/problems.js";
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions.js";
-import { ProblemReasoningService } from "../../../content/services/problemReasoningService.js";
-import { getTagMastery } from "../../db/stores/tag_mastery.js";
+import { generateSessionReasons } from "../../../content/services/problemReasoningService.js";
+import { attachInterviewCellClassification } from "../session/interviewCellHelpers.js";
+import { buildChainReadinessCheck } from "../../db/stores/cellProblemSelection.js";
+import { getAllTagMastery } from "../../db/stores/tag_mastery.js";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import logger from "../../utils/logging/logger.js";
 import { normalizeProblems } from "./problemNormalizer.js";
-import SessionLimits from "../../utils/session/sessionLimits.js";
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -88,11 +90,12 @@ import {
   deduplicateById,
   filterRecentlyAttemptedProblems,
 } from "./problemServiceSession.js";
+import { evaluateNewProblemGate } from "./newProblemGate.js";
 import { getExcludedIds } from "../../db/stores/excludedProblems.js";
 import {
   createInterviewSession as createInterviewSessionHelper,
   applyProblemMix,
-  filterProblemsByTags,
+  filterProblemsByCells,
   ensureSufficientProblems,
   handleInterviewSessionFallback,
   shuffleArray,
@@ -172,6 +175,10 @@ export const ProblemService = {
     return fetchAllProblems();
   },
 
+  async getLibraryRecall() {
+    return summarizeRecall(await fetchAllProblems());
+  },
+
   async addOrUpdateProblem(contentScriptData) {
     logger.info("addOrUpdateProblem called", { contentScriptData });
 
@@ -237,31 +244,6 @@ export const ProblemService = {
     return await this.fetchAndAssembleSessionProblems(settings);
   },
 
-  async createSessionWithConfig(adaptiveConfig) {
-    logger.info("Creating session with adaptive config:", adaptiveConfig);
-    const sessionLength = adaptiveConfig.sessionLength || 8;
-    const settings = await buildAdaptiveSessionSettings();
-
-    const problems = await this.fetchAndAssembleSessionProblems({
-      sessionLength,
-      numberOfNewProblems: sessionLength,
-      currentAllowedTags: adaptiveConfig.focusAreas || settings.currentAllowedTags,
-      currentDifficultyCap: settings.currentDifficultyCap,
-      userFocusAreas: adaptiveConfig.focusAreas || settings.userFocusAreas,
-      isOnboarding: false,
-      maxHardProblems: settings.maxHardProblems
-    });
-
-    return {
-      problems,
-      metadata: {
-        generatedWithConfig: true,
-        sourceConfig: adaptiveConfig,
-        createdAt: new Date().toISOString()
-      }
-    };
-  },
-
   createInterviewSession(mode) {
     return createInterviewSessionHelper(
       mode,
@@ -306,9 +288,17 @@ export const ProblemService = {
       sessionProblems, sessionLength, isOnboarding, maxHardProblems
     );
 
+    // Backlog gate: when the due reviews would take longer than a few weeks to
+    // clear at the user's pace, this session is review-only (no new problems).
+    const { pause: pauseNewProblems } = isOnboarding
+      ? { pause: false }
+      : await evaluateNewProblemGate(sessionLength);
+    const effectiveNewProblems = pauseNewProblems ? 0 : numberOfNewProblems;
+
     // PRIORITY 2: Learning reviews (box 1-5)
     await addReviewProblemsToSession(
-      sessionProblems, sessionLength, isOnboarding, allProblems, maxHardProblems, currentDifficultyCap
+      sessionProblems, sessionLength, isOnboarding, allProblems,
+      { maxHardProblems, currentDifficultyCap, numberOfNewProblems: effectiveNewProblems, pauseNewProblems }
     );
 
     // Filter recently-attempted and permanently excluded reviews BEFORE new problem
@@ -328,7 +318,7 @@ export const ProblemService = {
     await addNewProblemsToSession({
       sessionLength, sessionProblems: assembledProblems, excludeIds, userFocusAreas,
       currentAllowedTags, currentDifficultyCap: newProblemDifficultyCap || currentDifficultyCap,
-      isOnboarding, numberOfNewProblems, maxHardProblems, isAutoNewProblems
+      isOnboarding, numberOfNewProblems: effectiveNewProblems, maxHardProblems, isAutoNewProblems
     });
 
     // PRIORITY 4: Passive mastered reviews (box 6-8, only if session not full)
@@ -397,11 +387,20 @@ export const ProblemService = {
         throw new Error("No problems available in database");
       }
 
-      const availableProblems = filterProblemsByTags(allProblems, selectionCriteria);
+      const classifiedProblems = attachInterviewCellClassification(allProblems);
+      logger.info(`Problems with a resolved cell classification: ${classifiedProblems.length}`);
+
+      const availableProblems = filterProblemsByCells(classifiedProblems, selectionCriteria);
 
       let selectedProblems = [];
       if (selectionCriteria && selectionCriteria.problemMix) {
-        selectedProblems = applyProblemMix(availableProblems, selectionCriteria, sessionLength, shuffleArray);
+        // Same chain-readiness rule the ordinary cell-based selection path
+        // applies (cellProblemSelection.js): a problem whose optimal solution
+        // leans on a node the learner has never touched is deprioritized,
+        // which matters more under interview conditions where there are no
+        // hints to fall back on.
+        const isChainReady = buildChainReadinessCheck(await getAllTagMastery());
+        selectedProblems = applyProblemMix(availableProblems, selectionCriteria, sessionLength, isChainReady);
       } else {
         logger.info("Using simple random selection");
         selectedProblems = shuffleArray(availableProblems).slice(0, sessionLength);
@@ -426,57 +425,18 @@ export const ProblemService = {
 
   shuffleArray,
 
-  async addProblemReasoningToSession(problems, sessionContext) {
+  async addProblemReasoningToSession(problems, _sessionContext) {
     try {
       logger.info(`Adding reasoning to ${problems.length} problems in session`);
 
-      const tagMasteryData = await getTagMastery();
-      const userPerformance = this.buildUserPerformanceContext(tagMasteryData);
+      const problemsWithReasons = await generateSessionReasons(problems);
 
-      const problemsWithReasons = problems.map(problem => {
-        const reason = ProblemReasoningService.generateSelectionReason(problem, sessionContext, userPerformance);
-        return { ...problem, selectionReason: reason };
-      });
-
-      logger.info(`Added reasoning to ${problemsWithReasons.filter((p) => p.selectionReason).length} problems`);
+      logger.info(`Added reasoning to ${problemsWithReasons.filter((p) => p.selectionReason?.fullText).length} problems`);
       return problemsWithReasons;
     } catch (error) {
       logger.error("Error adding problem reasoning to session:", error);
       return problems;
     }
-  },
-
-  buildUserPerformanceContext(tagMasteryData) {
-    if (!tagMasteryData || tagMasteryData.length === 0) {
-      return { weakTags: [], newTags: [], tagAccuracy: {}, tagAttempts: {} };
-    }
-
-    const minAttempts = SessionLimits.getMinAttemptsForExperienced();
-
-    const weakTags = tagMasteryData
-      .filter((tm) => tm.successRate < 0.7 && tm.totalAttempts >= minAttempts)
-      .map((tm) => tm.tag.toLowerCase());
-
-    const newTags = tagMasteryData
-      .filter((tm) => tm.totalAttempts < minAttempts)
-      .map((tm) => tm.tag.toLowerCase());
-
-    const tagAccuracy = {};
-    const tagAttempts = {};
-
-    tagMasteryData.forEach((tm) => {
-      const tagKey = tm.tag.toLowerCase();
-      let successRate = tm.successRate || 0;
-      if (!Number.isFinite(successRate) || successRate < 0) {
-        successRate = 0;
-      } else if (successRate > 1) {
-        successRate = 1;
-      }
-      tagAccuracy[tagKey] = successRate;
-      tagAttempts[tagKey] = Math.max(0, tm.totalAttempts || 0);
-    });
-
-    return { weakTags, newTags, tagAccuracy, tagAttempts };
   },
 
   async updateProblemsWithRatings() {

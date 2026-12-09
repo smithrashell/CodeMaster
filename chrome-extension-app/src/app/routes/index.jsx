@@ -14,6 +14,7 @@ import { LearningPath } from "../pages/strategy/learning-path.jsx";
 import { General } from "../pages/settings/general.jsx";
 import { Appearance } from "../pages/settings/appearance.jsx";
 import { Accessibility } from "../pages/settings/accessibility.jsx";
+import { DataBackup } from "../pages/settings/data-backup.jsx";
 import { HelpPage } from "../pages/help/index.jsx";
 import { DashboardPage } from "../pages/layout/DashboardLayout";
 import ErrorBoundary from "../../shared/components/error/ErrorBoundary";
@@ -54,8 +55,8 @@ const createSessionRoutes = () => (
 
 const createStrategyRoutes = () => (
   <Route path="/strategy" element={<DashboardPage />}>
-    <Route index element={<Navigate to="tag-mastery" replace />} />
-    <Route path="tag-mastery" element={createProtectedRoute("Tag Mastery", TagMastery)} />
+    <Route index element={<Navigate to="node-mastery" replace />} />
+    <Route path="node-mastery" element={createProtectedRoute("Node Mastery", TagMastery)} />
     <Route path="learning-path" element={createProtectedRoute("Learning Path", LearningPath)} />
   </Route>
 );
@@ -66,6 +67,7 @@ const createSettingsRoutes = () => (
     <Route path="general" element={createProtectedRoute("General Settings", General)} />
     <Route path="appearance" element={createProtectedRoute("Appearance Settings", Appearance)} />
     <Route path="accessibility" element={createProtectedRoute("Accessibility Settings", Accessibility)} />
+    <Route path="data-backup" element={createProtectedRoute("Data Backup", DataBackup)} />
   </Route>
 );
 

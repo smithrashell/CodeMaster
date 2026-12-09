@@ -1,8 +1,7 @@
-import { initializePatternLaddersForOnboarding } from "../problem/problemladderService.js";
-import { buildTagRelationships } from "../../db/stores/tag_relationships.js";
-import { insertStandardProblems } from "../../db/stores/standard_problems.js";
+import { insertStandardProblems, needsStandardProblemsRefresh } from "../../db/stores/standard_problems.js";
+import { seedUnclassifiedExclusions } from "../../db/stores/excludedProblems.js";
+import { calculateTagMastery } from "../../db/stores/tag_mastery.js";
 import { insertStrategyData } from "../../db/stores/strategy_data.js";
-import { buildProblemRelationships } from "./relationshipService.js";
 import { StorageService } from "../storage/storageService.js";
 import {
   getAllFromStore,
@@ -33,24 +32,58 @@ export async function onboardUserIfNeeded() {
 
   try {
     // Check data stores sequentially to avoid IndexedDB connection conflicts
-    const problemRelationships = await getAllFromStore("problem_relationships");
     const standardProblems = await getAllFromStore("standard_problems");
     const userProblems = await getAllFromStore("problems");
     const tagMastery = await getAllFromStore("tag_mastery");
-    const tagRelationships = await getAllFromStore("tag_relationships");
     const strategyData = await getAllFromStore("strategy_data");
+    const cellProgress = await getAllFromStore("cell_progress");
 
     const isMissingStandardData =
       standardProblems.length === 0 ||
-      tagRelationships.length === 0 ||
-      problemRelationships.length === 0 ||
       strategyData.length === 0;
     const isMissingUserData =
       userProblems.length === 0 || tagMastery.length === 0;
+    // Existing installs seeded before the DS×Technique classification lack
+    // primary_ds on standard_problems, OR (see needsStandardProblemsRefresh)
+    // carry a cell that no longer matches the bundled ground truth after a
+    // reclassification. Kept narrow (reseed + exclusions only) — widening
+    // isMissingStandardData would re-run the expensive reseed for every
+    // migrating user.
+    const needsClassificationRefresh = needsStandardProblemsRefresh(standardProblems);
+    // Existing tag_mastery records from before the node-mastery migration lack
+    // node_type entirely. Vacuously false on an empty store, so fresh installs
+    // (which build mastery organically per-attempt) never trigger this.
+    const needsMasteryBackfill = tagMastery.some((r) => r.node_type === undefined);
+    // cell_progress is a separate, LATER migration point than node mastery.
+    // A user who already passed needsMasteryBackfill (node_type already set)
+    // will never trip that check again, so it can't be relied on to also
+    // catch "cell_progress didn't exist yet when node mastery was migrated."
+    // tagMastery.length > 0 keeps this vacuously false for genuinely fresh
+    // installs (nothing to backfill, cell_progress will populate organically).
+    const needsCellProgressBackfill = cellProgress.length === 0 && tagMastery.length > 0;
 
-    if (!isMissingStandardData && !isMissingUserData) {
+    if (
+      !isMissingStandardData &&
+      !isMissingUserData &&
+      !needsClassificationRefresh &&
+      !needsMasteryBackfill &&
+      !needsCellProgressBackfill
+    ) {
       logger.info("✅ Onboarding skipped — all data present.");
       return { success: true, message: "All data present" };
+    }
+
+    if (needsClassificationRefresh && !isMissingStandardData) {
+      logger.info("🔄 Refreshing standard problems with DS×Technique classification...");
+      await seedStandardProblems();
+    }
+
+    if (needsMasteryBackfill || needsCellProgressBackfill) {
+      // calculateTagMastery() rebuilds both node mastery AND cell_progress
+      // (cell_progress.js's calculateCellProgress runs internally) from the
+      // same attempt history in one pass.
+      logger.info("🔄 Backfilling node mastery and cell progress from attempt history...");
+      await calculateTagMastery();
     }
 
     if (isMissingStandardData) {
@@ -88,17 +121,15 @@ export async function onboardUserIfNeeded() {
 
 async function seedStandardData() {
   logger.info(
-    "📦 Seeding standard problems, strategy data, and tag relationships..."
+    "📦 Seeding standard problems and strategy data..."
   );
-  
+
   // Seed each data type independently - don't fail if one fails
   const results = {
     standardProblems: false,
-    strategyData: false,
-    tagRelationships: false,
-    problemRelationships: false
+    strategyData: false
   };
-  
+
   try {
     await seedStandardProblems();
     results.standardProblems = true;
@@ -106,7 +137,7 @@ async function seedStandardData() {
   } catch (error) {
     logger.error("❌ Failed to seed standard problems:", error);
   }
-  
+
   try {
     await seedStrategyData();
     results.strategyData = true;
@@ -114,27 +145,11 @@ async function seedStandardData() {
   } catch (error) {
     logger.error("❌ Failed to seed strategy data:", error);
   }
-  
-  try {
-    await seedTagRelationships();
-    results.tagRelationships = true;
-    logger.info("✅ Tag relationships seeded successfully");
-  } catch (error) {
-    logger.error("❌ Failed to seed tag relationships:", error);
-  }
-  
-  try {
-    await seedProblemRelationships();
-    results.problemRelationships = true;
-    logger.info("✅ Problem relationships seeded successfully");
-  } catch (error) {
-    logger.error("❌ Failed to seed problem relationships:", error);
-  }
-  
+
   // Log summary of what was seeded successfully
   const successCount = Object.values(results).filter(Boolean).length;
-  logger.info(`📦 Seeding summary: ${successCount}/4 data types seeded successfully`);
-  
+  logger.info(`📦 Seeding summary: ${successCount}/2 data types seeded successfully`);
+
   // Always try to seed standard problems if it failed - this is critical
   if (!results.standardProblems) {
     logger.warn("🚨 CRITICAL: Standard problems not seeded - retrying once...");
@@ -150,11 +165,9 @@ async function seedStandardData() {
 async function seedUserData() {
   logger.info("🆕 Initializing user data...");
 
-  // Initialize user settings with defaults
+  // Initialize user settings with defaults. Tag/node mastery records are
+  // created organically on first attempt -- nothing to seed here.
   await initializeUserSettings();
-
-  // Initialize pattern ladders - tag mastery records created organically on first attempt
-  await initializePatternLaddersForOnboarding();
 }
 
 /**
@@ -178,7 +191,15 @@ async function initializeUserSettings() {
       sessionLength: 5,
       numberofNewProblemsPerSession: 2,
       limit: "off",
-      reminder: { value: false, label: "6" },
+      // Shape must match what sessionHabitLearning.checkConsistencyAlerts
+      // reads -- it gates on `enabled` then each named reminder type.
+      reminder: {
+        enabled: false,
+        streakAlerts: false,
+        cadenceNudges: false,
+        weeklyGoals: false,
+        reEngagement: false
+      },
       theme: "light",
       focusAreas: [], // Empty by default - system will recommend based on learning state
       timerDisplay: "mm:ss",
@@ -232,21 +253,12 @@ async function initializeUserSettings() {
 async function seedStandardProblems() {
   logger.info("📦 Inserting standard problems...");
   await insertStandardProblems();
+  await seedUnclassifiedExclusions();
 }
 
 async function seedStrategyData() {
   logger.info("📊 Inserting strategy data...");
   await insertStrategyData();
-}
-
-async function seedTagRelationships() {
-  logger.info("🔗 Building tag relationships...");
-  await buildTagRelationships();
-}
-
-async function seedProblemRelationships() {
-  logger.info("🔁 Building problem relationships...");
-  await buildProblemRelationships();
 }
 
 // UX Onboarding Functions

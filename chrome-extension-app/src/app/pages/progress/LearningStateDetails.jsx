@@ -23,7 +23,6 @@ function getProgressTrendGradient(trend) {
 }
 
 export function LearningStateDetails({
-  currentTier,
   learningStatus,
   timerBehavior,
   progressTrend,
@@ -34,13 +33,7 @@ export function LearningStateDetails({
       <Grid.Col span={12}>
         <Card withBorder p="lg">
           <Title order={4} mb="md">Learning State Details</Title>
-          <SimpleGrid cols={4} spacing="md">
-            <div>
-              <Text size="xs" mb={4}>Current Tier</Text>
-              <Badge variant="light" color="blue" size="sm">
-                {currentTier || "Unknown"}
-              </Badge>
-            </div>
+          <SimpleGrid cols={3} spacing="md">
             <div>
               <Text size="xs" mb={4}>Learning Status</Text>
               <Badge 

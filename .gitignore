@@ -29,6 +29,9 @@ strategy_*.json
 strategy_*.js
 !chrome-extension-app/src/shared/db/stores/strategy_data.js
 generate_*.js
+# Committed on purpose: this is the authoring surface for the node primer
+# content in strategy_data.json, not a generated artifact.
+!scripts/generate_strategy_data.js
 tstaus
 lint-*.txt
 batch-*.txt
@@ -38,6 +41,11 @@ capability-*.json
 
 # API documentation (if it contains sensitive info)
 # API_USAGE_GUIDE.md
+
+# Classification-pipeline scratch/output space. The files that actually ship
+# are the promoted copies under chrome-extension-app/src/shared/constants/ --
+# that's the only place the app imports from; nothing reads /data/.
+/data/
 
 # Backend and development files - keep out of version control
 Backend/

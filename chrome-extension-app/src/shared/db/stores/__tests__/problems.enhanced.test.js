@@ -2,7 +2,6 @@
  * Enhanced tests for problems.js
  *
  * Focus:
- * - updateStabilityFSRS: pure function, no DB needed
  * - checkDatabaseForProblem: input validation (throws before reaching DB)
  */
 
@@ -40,19 +39,8 @@ jest.mock('../../../services/session/sessionService.js', () => ({
 }));
 
 jest.mock('../problemSelectionHelpers.js', () => ({
-  normalizeTags: jest.fn((t) => t),
-  getDifficultyScore: jest.fn(() => 1),
-  getSingleLadder: jest.fn(),
   filterProblemsByDifficultyCap: jest.fn((p) => p),
-  loadProblemSelectionContext: jest.fn().mockResolvedValue({}),
-  logProblemSelectionStart: jest.fn(),
-  calculateTagDifficultyAllowances: jest.fn(() => ({})),
-  logSelectedProblems: jest.fn(),
-  selectProblemsForTag: jest.fn().mockResolvedValue([]),
-  addExpansionProblems: jest.fn(),
-  selectPrimaryAndExpansionProblems: jest.fn().mockResolvedValue({ selectedProblems: [], usedProblemIds: new Set() }),
-  expandWithRemainingFocusTags: jest.fn().mockResolvedValue(undefined),
-  fillRemainingWithRandomProblems: jest.fn(),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
 }));
 
 jest.mock('../problemsRetryHelpers.js', () => ({
@@ -65,7 +53,7 @@ jest.mock('../problemsRetryHelpers.js', () => ({
   getProblemWithOfficialDifficultyWithRetry: jest.fn(),
 }));
 
-import { updateStabilityFSRS, checkDatabaseForProblem } from '../problems.js';
+import { checkDatabaseForProblem } from '../problems.js';
 import { dbHelper } from '../../index.js';
 
 // ---------------------------------------------------------------------------
@@ -95,124 +83,6 @@ function createMockDBWithIndex(indexResult) {
   };
   return { mockDB, mockStore, mockIndex };
 }
-
-// ---------------------------------------------------------------------------
-// updateStabilityFSRS — pure function
-// ---------------------------------------------------------------------------
-
-describe('updateStabilityFSRS', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  describe('correct answer (wasCorrect = true)', () => {
-    it('applies stability * 1.2 + 0.5 when correct and no lastAttemptDate', () => {
-      const result = updateStabilityFSRS(1.0, true);
-      expect(result).toBe(parseFloat((1.0 * 1.2 + 0.5).toFixed(2)));
-    });
-
-    it('applies correct formula for stability 2.0', () => {
-      const result = updateStabilityFSRS(2.0, true);
-      expect(result).toBe(parseFloat((2.0 * 1.2 + 0.5).toFixed(2)));
-    });
-
-    it('applies correct formula for stability 0.5', () => {
-      const result = updateStabilityFSRS(0.5, true);
-      expect(result).toBe(parseFloat((0.5 * 1.2 + 0.5).toFixed(2)));
-    });
-  });
-
-  describe('wrong answer (wasCorrect = false)', () => {
-    it('applies stability * 0.7 when wrong and no lastAttemptDate', () => {
-      const result = updateStabilityFSRS(1.0, false);
-      expect(result).toBe(parseFloat((1.0 * 0.7).toFixed(2)));
-    });
-
-    it('applies correct formula for stability 3.0', () => {
-      const result = updateStabilityFSRS(3.0, false);
-      expect(result).toBe(parseFloat((3.0 * 0.7).toFixed(2)));
-    });
-  });
-
-  describe('rounding to 2 decimal places', () => {
-    it('rounds result to 2 decimal places for correct answer', () => {
-      const result = updateStabilityFSRS(1.0, true);
-      const str = result.toString();
-      const decimalPart = str.includes('.') ? str.split('.')[1] : '';
-      expect(decimalPart.length).toBeLessThanOrEqual(2);
-    });
-
-    it('rounds result to 2 decimal places for wrong answer', () => {
-      const result = updateStabilityFSRS(1.0, false);
-      const str = result.toString();
-      const decimalPart = str.includes('.') ? str.split('.')[1] : '';
-      expect(decimalPart.length).toBeLessThanOrEqual(2);
-    });
-  });
-
-  describe('with lastAttemptDate within 30 days', () => {
-    it('does NOT apply forgetting factor when lastAttemptDate is today', () => {
-      const today = new Date().toISOString();
-      const result = updateStabilityFSRS(1.0, true, today);
-      // <= 30 days: no forgetting factor applied
-      expect(result).toBe(parseFloat((1.0 * 1.2 + 0.5).toFixed(2)));
-    });
-
-    it('does NOT apply forgetting factor when lastAttemptDate is 30 days ago', () => {
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const result = updateStabilityFSRS(1.0, true, thirtyDaysAgo);
-      expect(result).toBe(parseFloat((1.0 * 1.2 + 0.5).toFixed(2)));
-    });
-  });
-
-  describe('with lastAttemptDate > 30 days ago', () => {
-    it('applies forgetting factor exp(-days/90) when > 30 days', () => {
-      const daysAgo = 60;
-      const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
-      const rawStability = 1.0 * 1.2 + 0.5; // correct = true
-      const forgettingFactor = Math.exp(-daysAgo / 90);
-      const expected = parseFloat((rawStability * forgettingFactor).toFixed(2));
-
-      const result = updateStabilityFSRS(1.0, true, pastDate);
-      expect(result).toBe(expected);
-    });
-
-    it('applies forgetting factor for wrong answer at 90 days ago', () => {
-      const daysAgo = 90;
-      const pastDate = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString();
-      const rawStability = 1.0 * 0.7; // wrong answer
-      const forgettingFactor = Math.exp(-daysAgo / 90); // exp(-1) ≈ 0.368
-      const expected = parseFloat((rawStability * forgettingFactor).toFixed(2));
-
-      const result = updateStabilityFSRS(1.0, false, pastDate);
-      expect(result).toBe(expected);
-    });
-
-    it('reduces stability more for 180 days than 60 days', () => {
-      const date60 = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-      const date180 = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
-
-      const result60 = updateStabilityFSRS(2.0, true, date60);
-      const result180 = updateStabilityFSRS(2.0, true, date180);
-
-      expect(result180).toBeLessThan(result60);
-    });
-  });
-
-  describe('invalid lastAttemptDate', () => {
-    it('returns without extra decay for invalid date string', () => {
-      const result = updateStabilityFSRS(1.0, true, 'not-a-date');
-      // Invalid date causes NaN in date arithmetic, so daysSinceLastAttempt is NaN
-      // NaN > 30 is false, so no forgetting factor is applied
-      expect(result).toBe(parseFloat((1.0 * 1.2 + 0.5).toFixed(2)));
-    });
-
-    it('handles null lastAttemptDate (defaults to null)', () => {
-      const result = updateStabilityFSRS(1.0, true, null);
-      expect(result).toBe(parseFloat((1.0 * 1.2 + 0.5).toFixed(2)));
-    });
-  });
-});
 
 // ---------------------------------------------------------------------------
 // checkDatabaseForProblem — input validation

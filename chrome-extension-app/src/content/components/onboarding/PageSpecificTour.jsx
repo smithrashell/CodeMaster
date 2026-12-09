@@ -26,6 +26,7 @@ import {
   useTourNavigation,
   useEarlyTourCompletion,
   useTargetElementMonitoring,
+  useSkipMissingTarget,
   shouldShowStep,
 } from "./PageSpecificTourHooks.js";
 
@@ -65,6 +66,7 @@ export function PageSpecificTour({
   useForceHoverEffect(isVisible, currentStepData, currentStep, forceHoverState);
   useAutoTriggerEffects(isVisible, currentStepData, menuOpenState);
   useEarlyTourCompletion(isVisible, tourConfig, _tourId, onComplete);
+  useSkipMissingTarget(isVisible, currentStepData, handleNext);
 
   if (!isVisible || !currentStepData || !shouldShowStep(currentStepData, menuOpenState)) {
     return null;

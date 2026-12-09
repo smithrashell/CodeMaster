@@ -32,18 +32,15 @@ export async function smartTeardown(helper, options = {}) {
   const DATA_CATEGORIES = {
     STATIC: [
       'standard_problems',    // Never changes, expensive to seed (~3000+ problems)
-      'strategy_data',        // Static algorithm data
-      'tag_relationships'     // Static tag graph data
+      'strategy_data'         // Static algorithm data
     ],
-    EXPENSIVE_DERIVED: [
-      'pattern_ladders',      // Derived from static data but expensive to rebuild
-      'problem_relationships' // Modified by tests but very expensive to rebuild
-    ],
+    EXPENSIVE_DERIVED: [],
     TEST_SESSION: [
       'sessions',             // Test session data - clear between tests
       'attempts',             // Test attempt data - clear between tests
       'tag_mastery',          // Test progress data - clear between tests
-      'problems'              // Test custom problems - clear between tests
+      'problems',             // Test custom problems - clear between tests
+      'node_relationships'    // Per-user node strength data - clear between tests, cheap to regrow
     ],
     CONFIG: [
       'settings',             // User settings - preserve or reset to defaults
@@ -103,8 +100,12 @@ export async function createBaseline(helper) {
     throw new Error('🚨 SAFETY: Baseline snapshots only available in test mode');
   }
 
+  // No stores are currently categorized as expensive-derived -- problem_relationships
+  // (the only one) was replaced by node_relationships, which is cheap/empty by
+  // default and doesn't need baseline snapshotting. Left generic for any future
+  // expensive-to-rebuild store.
   const DATA_CATEGORIES = {
-    EXPENSIVE_DERIVED: ['pattern_ladders', 'problem_relationships']
+    EXPENSIVE_DERIVED: []
   };
 
   if (helper.enableLogging) {
@@ -281,8 +282,8 @@ export async function smartTestIsolation(helper, options = {}) {
     } else if (fullReset) {
       // Slow: clear everything (will need re-seeding)
       const DATA_CATEGORIES_ALL = {
-        STATIC: ['standard_problems', 'strategy_data', 'tag_relationships'],
-        EXPENSIVE_DERIVED: ['pattern_ladders', 'problem_relationships']
+        STATIC: ['standard_problems', 'strategy_data'],
+        EXPENSIVE_DERIVED: []
       };
 
       for (const storeName of [...DATA_CATEGORIES_ALL.STATIC, ...DATA_CATEGORIES_ALL.EXPENSIVE_DERIVED]) {
@@ -337,30 +338,13 @@ export async function resetToCleanState(helper) {
       last_updated: new Date().toISOString()
     });
 
-    // Rebuild problem relationships using production algorithm
-    try {
-      if (helper.enableLogging) {
-        console.log('🔁 TEST DB: Rebuilding problem relationships...');
-      }
-      const { buildProblemRelationships } = require('../../services/focus/relationshipService.js');
-      await buildProblemRelationships();
-      if (helper.enableLogging) {
-        console.log('✅ TEST DB: Problem relationships rebuilt successfully');
-      }
-    } catch (error) {
-      if (helper.enableLogging) {
-        console.warn('⚠️ TEST DB: Problem relationships rebuild failed:', error.message);
-      }
-    }
-
     if (helper.enableLogging) {
-      console.log('✅ TEST DB: Reset to clean state with baseline data and fresh relationships');
+      console.log('✅ TEST DB: Reset to clean state with baseline data');
     }
 
     return {
       ...teardownResults,
-      baselineDataAdded: true,
-      relationshipsRebuilt: true
+      baselineDataAdded: true
     };
 
   } catch (error) {

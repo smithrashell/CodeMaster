@@ -1,17 +1,26 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Container, Grid, Card, Title, Text, Group, Button, SegmentedControl } from "@mantine/core";
-import { IconRefresh } from "@tabler/icons-react";
-import { usePageData } from "../../hooks/usePageData";
-import MasteryDashboard from "../../components/analytics/MasteryDashboard.jsx";
+import React, { useState } from "react";
+import { Container, Grid, Card, Title, Text, Group, Button, Tabs, TextInput, Stack, Chip } from "@mantine/core";
+import { IconRefresh, IconSearch } from "@tabler/icons-react";
+import { getDsNodeIds, getTechniqueNodeIds, getCompoundProblems } from "../../../shared/constants/masteryNodes.js";
+import {
+  useCellTraversalState,
+  useCellTraversalLifecycle,
+  loadCellTraversalState,
+  formatNodeName,
+} from "../../components/cells/cellTraversalHelpers.js";
+import { NodeMasteryRow } from "../../components/cells/NodeMasteryRow.jsx";
+import { CompoundProblemsList } from "../../components/cells/CompoundProblemsList.jsx";
+import {
+  computeNodeMasteryKpis,
+  sortNodeIdsUnmasteredFirst,
+  computeNodeFilterCounts,
+  filterNodeIdsByBucket,
+} from "../../components/cells/nodeMasteryStats.js";
 
-// Shared Components from DashboardLayout.jsx
-function Section({ title, right, children, style }) {
+function Section({ title, children, style }) {
   return (
     <Card withBorder radius="md" p="md" style={{ background: "var(--surface)", boxShadow: "var(--shadow)", ...style }}>
-      <Group justify="space-between" mb="xs">
-        <Text fw={700} c="var(--text)">{title}</Text>
-        {right}
-      </Group>
+      <Text fw={700} c="var(--text)" mb="xs">{title}</Text>
       {children}
     </Card>
   );
@@ -32,108 +41,123 @@ function Kpis({ items }) {
   );
 }
 
+const FILTER_CHIPS = [
+  { value: "all", label: "All" },
+  { value: "closeToMastery", label: "Close to mastery" },
+  { value: "inProgress", label: "In progress" },
+  { value: "notStarted", label: "Not started" },
+  { value: "mastered", label: "Mastered" },
+];
+
+/** Same counts computeNodeFilterCounts produces, so a chip's number can never drift from what selecting it actually shows. */
+function NodeFilterChips({ nodeIds, nodeGates, value, onChange }) {
+  const counts = computeNodeFilterCounts(nodeIds, nodeGates);
+  return (
+    <Group gap="xs" mb="sm">
+      {FILTER_CHIPS.map((f) => (
+        <Chip key={f.value} checked={value === f.value} onChange={() => onChange(f.value)} size="xs" variant="light">
+          {f.label} <Text component="span" size="xs" c="dimmed">{counts[f.value]}</Text>
+        </Chip>
+      ))}
+    </Group>
+  );
+}
+
+function NodeList({ nodeIds, nodeType, nodeGates, search, filter, expanded, onToggle }) {
+  const searched = nodeIds.filter((id) => formatNodeName(id).toLowerCase().includes(search.toLowerCase()));
+  const bucketed = filterNodeIdsByBucket(searched, nodeGates, filter);
+  const sorted = sortNodeIdsUnmasteredFirst(bucketed, nodeGates);
+
+  if (sorted.length === 0) {
+    return <Text size="sm" c="dimmed" ta="center" py="xl">No nodes match this search/filter.</Text>;
+  }
+
+  return (
+    <Stack gap="xs">
+      {sorted.map((id) => (
+        <NodeMasteryRow
+          key={id}
+          nodeId={id}
+          nodeType={nodeType}
+          nodeGate={nodeGates?.[id]}
+          isExpanded={expanded.has(id)}
+          onToggle={() => onToggle(id)}
+        />
+      ))}
+    </Stack>
+  );
+}
+
 export function TagMastery() {
-  const { data: appState, loading, error, refresh } = usePageData('tag-mastery');
-  const backfillRan = useRef(false);
+  const cellState = useCellTraversalState();
+  useCellTraversalLifecycle(cellState);
+  const { traversalState, loading, error } = cellState;
 
-  const [backfilling, setBackfilling] = useState(false);
-  const [viewMode, setViewMode] = useState('recent');
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [expanded, setExpanded] = useState(() => new Set());
+  const [recalculating, setRecalculating] = useState(false);
 
-  const runBackfill = () => {
-    setBackfilling(true);
-    console.log('🔄 Triggering recalculateTagMastery...');
-    chrome.runtime.sendMessage({ type: 'recalculateTagMastery' }, (response) => {
-      console.log('🔄 recalculateTagMastery response:', response);
-      setBackfilling(false);
-      refresh();
+  const toggleExpanded = (nodeId) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
     });
   };
 
-  useEffect(() => {
-    if (backfillRan.current || !appState?.masteryData) return;
-    const needsBackfill = appState.masteryData.some(
-      t => !Array.isArray(t.attempted_problem_ids) ||
-           (Array.isArray(t.recent_results) && t.recent_results.length > 0 && t.total_attempts === 0)
+  const runRecalculate = () => {
+    setRecalculating(true);
+    chrome.runtime.sendMessage({ type: 'recalculateTagMastery' }, () => {
+      setRecalculating(false);
+      loadCellTraversalState(cellState);
+    });
+  };
+
+  if (loading) return <Container size="xl" p="md"><Text>Loading node mastery data...</Text></Container>;
+  if (error) {
+    return (
+      <Container size="xl" p="md">
+        <Text c="red">Error loading node mastery data: {error}</Text>
+        <Button leftSection={<IconRefresh size={16} />} onClick={() => loadCellTraversalState(cellState)} mt="md">
+          Retry
+        </Button>
+      </Container>
     );
-    if (!needsBackfill) return;
-    backfillRan.current = true;
-    runBackfill();
-  }, [appState, refresh]);
+  }
 
-  // Use real mastery data from services
-  const masteryData = appState || {};
-
-  if (loading) return <Container size="xl" p="md"><Text>Loading tag mastery data...</Text></Container>;
-  if (error) return (
-    <Container size="xl" p="md">
-      <Text c="red">Error loading tag mastery data: {error.message}</Text>
-      <Button leftSection={<IconRefresh size={16} />} onClick={refresh} mt="md">
-        Retry
-      </Button>
-    </Container>
-  );
-  
-  // Check if we have actual data to display
-  const hasData = masteryData.masteryData && masteryData.masteryData.length > 0;
-
-  // Calculate mastery status KPIs only if we have data (support both snake_case and PascalCase)
-  const pathData = hasData ? masteryData.masteryData.map(tag => {
-    const totalAttempts = tag.total_attempts ?? tag.totalAttempts ?? 0;
-    const successfulAttempts = tag.successful_attempts ?? tag.successfulAttempts ?? 0;
-    const rr = tag.recent_results;
-    const hasWindow = Array.isArray(rr) && rr.length > 0;
-
-    const windowedSuccessful = hasWindow ? rr.filter(Boolean).length : 0;
-    const windowedTotal = hasWindow ? rr.length : 0;
-    const windowedProgress = hasWindow ? Math.round((windowedSuccessful / windowedTotal) * 100) : 0;
-    const cumulativeProgress = totalAttempts > 0 ? Math.round((successfulAttempts / totalAttempts) * 100) : 0;
-
-    const isRecent = viewMode === 'recent';
-    return {
-      ...tag,
-      total_attempts: isRecent && hasWindow ? windowedTotal : totalAttempts,
-      successful_attempts: isRecent && hasWindow ? windowedSuccessful : successfulAttempts,
-      progress: isRecent && hasWindow ? windowedProgress : cumulativeProgress,
-    };
-  }) : [];
-
-  // Use the actual 'mastered' field from database which considers min_attempts_required
-  const masteredCount = pathData.filter(t => t.mastered === true).length;
-  const inProgressCount = pathData.filter(t => !t.mastered && t.progress > 0).length;
-  const notStartedCount = pathData.filter(t => t.progress === 0).length;
-
-  // Overall mastery is based on actually mastered tags, not just progress percentage
-  const overallMastery = pathData.length > 0 ? Math.round((masteredCount / pathData.length) * 100) : 0;
+  const nodeGates = traversalState?.nodeGates || {};
+  const kpis = computeNodeMasteryKpis(nodeGates);
+  const dsIds = getDsNodeIds();
+  const techniqueIds = getTechniqueNodeIds();
 
   const kpiData = [
-    { label: "Mastered", value: masteredCount },
-    { label: "In Progress", value: inProgressCount },
-    { label: "Not Started", value: notStartedCount },
-    { label: "Overall Mastery", value: `${overallMastery}%` }
+    { label: "Mastered", value: kpis.masteredCount },
+    { label: "In Progress", value: kpis.inProgressCount },
+    { label: "Not Started", value: kpis.notStartedCount },
+    { label: "Overall Mastery", value: `${kpis.overallMastery}%` }
   ];
 
   return (
     <Container size="xl" py="md">
       <Group justify="space-between" mb="md">
         <Title order={2} style={{ color: "var(--cm-text)" }}>
-          Tag Mastery Analytics
+          Node Mastery
         </Title>
         <Group gap="xs">
-          <SegmentedControl
+          <TextInput
+            placeholder="Search nodes..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            leftSection={<IconSearch size={16} />}
             size="sm"
-            color="gray"
-            value={viewMode}
-            onChange={setViewMode}
-            data={[
-              { label: 'Recent (Last 20)', value: 'recent' },
-              { label: 'All Time', value: 'alltime' },
-            ]}
           />
           <Button
             variant="light"
             color="orange"
-            onClick={runBackfill}
-            loading={backfilling}
+            onClick={runRecalculate}
+            loading={recalculating}
             size="sm"
           >
             Recalculate Mastery
@@ -141,38 +165,55 @@ export function TagMastery() {
           <Button
             leftSection={<IconRefresh size={16} />}
             variant="light"
-            onClick={refresh}
+            onClick={() => loadCellTraversalState(cellState)}
             size="sm"
           >
             Refresh
           </Button>
         </Group>
       </Group>
-      
-      {hasData ? (
-        <>
-          {/* Mastery Status KPI Grid */}
-          <Section title="Mastery Status" style={{ marginBottom: '2.5rem' }}>
-            <Kpis items={kpiData} />
-          </Section>
 
-          {/* Use the comprehensive MasteryDashboard component */}
-          <MasteryDashboard data={masteryData} viewMode={viewMode} />
-        </>
-      ) : (
-        <Card withBorder p="xl" style={{ textAlign: 'center' }}>
-          <Text size="lg" fw={600} mb="md" c="var(--cm-text)">No Tag Mastery Data Yet</Text>
-          <Text size="sm" mb="lg">
-            Complete some coding sessions to see your tag mastery progress and analytics.
-          </Text>
-          <Button 
-            variant="light" 
-            onClick={() => window.open("https://leetcode.com/problems/", "_blank")}
-          >
-            Start Your First Session
-          </Button>
-        </Card>
-      )}
+      <Section title="Mastery Status" style={{ marginBottom: '2.5rem' }}>
+        <Kpis items={kpiData} />
+      </Section>
+
+      <Tabs defaultValue="ds">
+        <Tabs.List>
+          <Tabs.Tab value="ds">Data Structures ({dsIds.length})</Tabs.Tab>
+          <Tabs.Tab value="technique">Techniques ({techniqueIds.length})</Tabs.Tab>
+          <Tabs.Tab value="compound">Compound ({getCompoundProblems().length})</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="ds" pt="md">
+          <NodeFilterChips nodeIds={dsIds} nodeGates={nodeGates} value={filter} onChange={setFilter} />
+          <NodeList
+            nodeIds={dsIds}
+            nodeType="ds"
+            nodeGates={nodeGates}
+            search={search}
+            filter={filter}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="technique" pt="md">
+          <NodeFilterChips nodeIds={techniqueIds} nodeGates={nodeGates} value={filter} onChange={setFilter} />
+          <NodeList
+            nodeIds={techniqueIds}
+            nodeType="technique"
+            nodeGates={nodeGates}
+            search={search}
+            filter={filter}
+            expanded={expanded}
+            onToggle={toggleExpanded}
+          />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="compound" pt="md">
+          <CompoundProblemsList />
+        </Tabs.Panel>
+      </Tabs>
     </Container>
   );
 }

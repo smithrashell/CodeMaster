@@ -1,8 +1,12 @@
 /**
- * InterviewService comprehensive tests.
+ * InterviewService tests.
  *
- * All external dependencies (StorageService, DB stores, dashboardService)
- * are mocked so we can exercise every static method in isolation.
+ * External dependencies (StorageService, DB stores, dashboardService) are
+ * mocked; the DS×Technique data (pattern_stats / node_mastery) is real, since
+ * readiness and criteria are now defined in terms of real cells.
+ *
+ * Transfer-metric maths lives in interviewTransferMetrics.js and is covered by
+ * its own suite — only the delegation is checked here.
  */
 
 // ---------------------------------------------------------------------------
@@ -34,6 +38,14 @@ jest.mock('../../../db/stores/sessions.js', () => ({
   getSessionPerformance: jest.fn().mockResolvedValue({ accuracy: 0 }),
 }));
 
+// Only getAllCellProgress is stubbed — interviewCellHelpers imports
+// availableDifficulties from this same module for its difficulty targeting,
+// and that has to stay real.
+jest.mock('../../../db/stores/cell_progress.js', () => ({
+  ...jest.requireActual('../../../db/stores/cell_progress.js'),
+  getAllCellProgress: jest.fn().mockResolvedValue([]),
+}));
+
 jest.mock('../../../../app/services/dashboard/dashboardService.js', () => ({
   getInterviewAnalyticsData: jest.fn().mockResolvedValue({
     metrics: null,
@@ -47,15 +59,23 @@ jest.mock('../../../../app/services/dashboard/dashboardService.js', () => ({
 import { InterviewService } from '../interviewService.js';
 import { StorageService } from '../../storage/storageService.js';
 import { getTagMastery } from '../../../db/stores/tag_mastery.js';
+import { getAllCellProgress } from '../../../db/stores/cell_progress.js';
 import { getSessionPerformance } from '../../../db/stores/sessions.js';
 import { getInterviewAnalyticsData } from '../../../../app/services/dashboard/dashboardService.js';
 
-// ---------------------------------------------------------------------------
-// 3. Tests
-// ---------------------------------------------------------------------------
+/** A tag_mastery node record in the real (snake_case) store shape. */
+const node = (tag, { mastered = false, attempts = 10, successes = 8, problems = null } = {}) => ({
+  tag,
+  mastered,
+  total_attempts: attempts,
+  successful_attempts: successes,
+  attempted_problem_ids: problems ?? Array.from({ length: attempts }, (_, i) => `${tag}-${i}`),
+});
+
 describe('InterviewService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    getAllCellProgress.mockResolvedValue([]);
   });
 
   // =========================================================================
@@ -69,9 +89,8 @@ describe('InterviewService', () => {
     });
 
     it('standard mode should have null session length and full support', () => {
-      const config = InterviewService.INTERVIEW_CONFIGS['standard'];
+      const config = InterviewService.INTERVIEW_CONFIGS.standard;
       expect(config.sessionLength).toBeNull();
-      expect(config.hints.max).toBeNull();
       expect(config.uiMode).toBe('full-support');
     });
 
@@ -86,53 +105,46 @@ describe('InterviewService', () => {
       const config = InterviewService.INTERVIEW_CONFIGS['full-interview'];
       expect(config.timing.hardCutoff).toBe(true);
       expect(config.hints.max).toBe(0);
-      expect(config.primers.available).toBe(false);
+      expect(config.uiMode).toBe('minimal-clean');
     });
   });
 
-  // =========================================================================
-  // getInterviewConfig
-  // =========================================================================
   describe('getInterviewConfig', () => {
     it('should return config for valid mode', () => {
-      const config = InterviewService.getInterviewConfig('interview-like');
-      expect(config.uiMode).toBe('pressure-indicators');
+      expect(InterviewService.getInterviewConfig('full-interview').hints.max).toBe(0);
     });
 
     it('should return standard config for unknown mode', () => {
-      const config = InterviewService.getInterviewConfig('nonexistent');
-      expect(config.uiMode).toBe('full-support');
+      expect(InterviewService.getInterviewConfig('nonsense')).toBe(
+        InterviewService.INTERVIEW_CONFIGS.standard
+      );
     });
   });
 
   // =========================================================================
-  // assessInterviewReadiness
+  // assessInterviewReadiness — gated on CELLS, not on a count of tag records
   // =========================================================================
   describe('assessInterviewReadiness', () => {
-    it('should unlock interview-like mode with good performance and mastered tags', async () => {
+    /** cell_progress records — the only real evidence a cell has been worked in. */
+    const practiced = (...cells) => cells.map((cell) => ({ cell, total_attempts: 6 }));
+    const threeCells = practiced('array::two pointers', 'array::sliding window', 'array::sorting');
+
+    it('unlocks interview-like once accuracy and practiced cells both clear', async () => {
       getSessionPerformance.mockResolvedValue({ accuracy: 0.8 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'arrays', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: true, tag: 'strings', totalAttempts: 15, successfulAttempts: 10 },
-        { mastered: true, tag: 'dp', totalAttempts: 25, successfulAttempts: 20 },
-        { mastered: false, tag: 'graphs', totalAttempts: 5, successfulAttempts: 2 },
-      ]);
+      getTagMastery.mockResolvedValue([node('array', { mastered: true, attempts: 30 })]);
+      getAllCellProgress.mockResolvedValue(threeCells);
 
       const result = await InterviewService.assessInterviewReadiness();
 
       expect(result.interviewLikeUnlocked).toBe(true);
       expect(result.metrics.accuracy).toBe(0.8);
-      expect(result.metrics.masteredTagsCount).toBe(3);
-      expect(result.metrics.totalTags).toBe(4);
+      expect(result.metrics.practicedCellCount).toBe(3);
     });
 
-    it('should not unlock interview-like mode with low accuracy', async () => {
+    it('keeps interview-like locked when recent accuracy is under 70%', async () => {
       getSessionPerformance.mockResolvedValue({ accuracy: 0.5 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'arrays', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: true, tag: 'strings', totalAttempts: 15, successfulAttempts: 10 },
-        { mastered: true, tag: 'dp', totalAttempts: 10, successfulAttempts: 8 },
-      ]);
+      getTagMastery.mockResolvedValue([node('array', { mastered: true, attempts: 30 })]);
+      getAllCellProgress.mockResolvedValue(threeCells);
 
       const result = await InterviewService.assessInterviewReadiness();
 
@@ -140,37 +152,134 @@ describe('InterviewService', () => {
       expect(result.reasoning).toContain('70%+');
     });
 
-    it('should not unlock interview-like mode with too few mastered tags', async () => {
+    it('does NOT unlock off one mastered node, which marks 27 cells near-mastery', async () => {
       getSessionPerformance.mockResolvedValue({ accuracy: 0.85 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'arrays', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: false, tag: 'strings', totalAttempts: 15, successfulAttempts: 10 },
-      ]);
+      // Mastering "array" alone puts 27 cells in the near-mastery bucket, none
+      // of them attempted. Readiness counts cell_progress instead, so this
+      // stays locked.
+      getTagMastery.mockResolvedValue([node('array', { mastered: true, attempts: 30 })]);
+      getAllCellProgress.mockResolvedValue(practiced('array::two pointers'));
 
       const result = await InterviewService.assessInterviewReadiness();
 
       expect(result.interviewLikeUnlocked).toBe(false);
-      expect(result.reasoning).toContain('mastered tags');
+      expect(result.metrics.practicedCellCount).toBe(1);
+      expect(result.reasoning).toContain('cells');
     });
 
-    it('should unlock full-interview when all conditions met', async () => {
-      getSessionPerformance.mockResolvedValue({ accuracy: 0.9 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'arrays', totalAttempts: 30, successfulAttempts: 25 },
-        { mastered: true, tag: 'strings', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: true, tag: 'dp', totalAttempts: 25, successfulAttempts: 20 },
-        { mastered: true, tag: 'graphs', totalAttempts: 15, successfulAttempts: 12 },
+    it('ignores cell_progress records with no attempts', async () => {
+      getSessionPerformance.mockResolvedValue({ accuracy: 0.85 });
+      getTagMastery.mockResolvedValue([node('array', { mastered: true, attempts: 30 })]);
+      getAllCellProgress.mockResolvedValue([
+        ...practiced('array::two pointers'),
+        { cell: 'array::sorting', total_attempts: 0 },
+        { cell: 'array::greedy', total_attempts: 0 },
       ]);
 
       const result = await InterviewService.assessInterviewReadiness();
 
-      // With high accuracy and transfer readiness, full interview should be unlocked
+      expect(result.metrics.practicedCellCount).toBe(1);
+      expect(result.interviewLikeUnlocked).toBe(false);
+    });
+
+    it('unlocks full-interview when accuracy, mastered cells and transfer all clear', async () => {
+      getSessionPerformance.mockResolvedValue({ accuracy: 0.9 });
+      getTagMastery.mockResolvedValue([
+        node('array', { mastered: true, attempts: 40 }),
+        node('two pointers', { mastered: true, attempts: 30 }),
+        node('sliding window', { mastered: true, attempts: 30 }),
+      ]);
+      getAllCellProgress.mockResolvedValue(threeCells);
+
+      const result = await InterviewService.assessInterviewReadiness();
+
       expect(result.interviewLikeUnlocked).toBe(true);
-      // Full interview depends on transferReadinessScore >= 0.7 && accuracy >= 0.8
-      // calculateCurrentTransferReadiness with 4 mastered of 4 tags and 90 attempts
-      // masteryRatio = 1.0, experienceScore = min(90/50, 1) = 1.0
-      // score = 1.0 * 0.7 + 1.0 * 0.3 = 1.0
+      expect(result.metrics.masteredCellCount).toBeGreaterThanOrEqual(2);
       expect(result.fullInterviewUnlocked).toBe(true);
+    });
+
+    it('holds full-interview back on accuracy alone, naming the real number', async () => {
+      getSessionPerformance.mockResolvedValue({ accuracy: 0.75 });
+      getTagMastery.mockResolvedValue([
+        node('array', { mastered: true, attempts: 40 }),
+        node('two pointers', { mastered: true, attempts: 30 }),
+        node('sliding window', { mastered: true, attempts: 30 }),
+      ]);
+      getAllCellProgress.mockResolvedValue(threeCells);
+
+      const result = await InterviewService.assessInterviewReadiness();
+
+      expect(result.interviewLikeUnlocked).toBe(true);
+      expect(result.fullInterviewUnlocked).toBe(false);
+      expect(result.reasoning).toContain('75.0%');
+    });
+
+    // The Readiness Threshold setting was written by both settings pages and
+    // read by nothing — full-interview was gated on a hardcoded 0.8/0.7.
+    describe('interviewReadinessThreshold', () => {
+      const readyNodes = [
+        node('array', { mastered: true, attempts: 40 }),
+        node('two pointers', { mastered: true, attempts: 30 }),
+        node('sliding window', { mastered: true, attempts: 30 }),
+      ];
+
+      const assessWith = async ({ accuracy, threshold }) => {
+        StorageService.getSettings.mockResolvedValue(
+          threshold === undefined ? {} : { interviewReadinessThreshold: threshold }
+        );
+        getSessionPerformance.mockResolvedValue({ accuracy });
+        getTagMastery.mockResolvedValue(readyNodes);
+        getAllCellProgress.mockResolvedValue(threeCells);
+        return InterviewService.assessInterviewReadiness();
+      };
+
+      it('keeps full-interview locked when the configured bar is above current accuracy', async () => {
+        const result = await assessWith({ accuracy: 0.9, threshold: 0.95 });
+
+        expect(result.fullInterviewUnlocked).toBe(false);
+        expect(result.reasoning).toContain('95%+');
+        expect(result.reasoning).toContain('90.0%');
+      });
+
+      it('unlocks full-interview at an accuracy the default bar would have refused', async () => {
+        expect((await assessWith({ accuracy: 0.75 })).fullInterviewUnlocked).toBe(false);
+        expect((await assessWith({ accuracy: 0.75, threshold: 0.7 })).fullInterviewUnlocked).toBe(true);
+      });
+
+      it('clamps a bar below interview-like\'s own, so full can never be the easier unlock', async () => {
+        const result = await assessWith({ accuracy: 0.9, threshold: 0.4 });
+
+        expect(result.metrics.readinessThreshold).toBe(0.7);
+      });
+
+      it('defaults to 0.8 when settings carry no threshold', async () => {
+        const result = await assessWith({ accuracy: 0.9 });
+
+        expect(result.metrics.readinessThreshold).toBe(0.8);
+      });
+
+      it('reports the requirement counts the UI pairs its numbers against', async () => {
+        const result = await assessWith({ accuracy: 0.9, threshold: 0.85 });
+
+        expect(result.metrics.readinessThreshold).toBe(0.85);
+        expect(result.metrics.masteredCellsRequired).toBe(2);
+        expect(result.metrics.practicedCellsRequired).toBe(3);
+      });
+    });
+
+    it('holds full-interview back when only one cell is fully mastered', async () => {
+      getSessionPerformance.mockResolvedValue({ accuracy: 0.95 });
+      getTagMastery.mockResolvedValue([
+        node('array', { mastered: true, attempts: 40 }),
+        node('two pointers', { mastered: true, attempts: 30 }),
+      ]);
+      getAllCellProgress.mockResolvedValue(threeCells);
+
+      const result = await InterviewService.assessInterviewReadiness();
+
+      expect(result.metrics.masteredCellCount).toBe(1);
+      expect(result.fullInterviewUnlocked).toBe(false);
+      expect(result.reasoning).toContain('mastered cells');
     });
 
     it('should return fallback on error', async () => {
@@ -189,8 +298,8 @@ describe('InterviewService', () => {
 
       const result = await InterviewService.assessInterviewReadiness();
 
-      expect(result.metrics.masteredTagsCount).toBe(0);
-      expect(result.metrics.totalTags).toBe(0);
+      expect(result.metrics.practicedCellCount).toBe(0);
+      expect(result.metrics.masteredCellCount).toBe(0);
     });
 
     it('should handle missing accuracy in performance data', async () => {
@@ -201,70 +310,101 @@ describe('InterviewService', () => {
 
       expect(result.metrics.accuracy).toBe(0);
     });
-
-    it('should provide correct reasoning when interview-like unlocked but full not', async () => {
-      getSessionPerformance.mockResolvedValue({ accuracy: 0.75 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'a', totalAttempts: 5, successfulAttempts: 4 },
-        { mastered: true, tag: 'b', totalAttempts: 5, successfulAttempts: 4 },
-        { mastered: true, tag: 'c', totalAttempts: 5, successfulAttempts: 4 },
-      ]);
-
-      const result = await InterviewService.assessInterviewReadiness();
-
-      expect(result.interviewLikeUnlocked).toBe(true);
-      // transferReadinessScore = (1.0*0.7) + (min(15/50,1)*0.3) = 0.7 + 0.09 = 0.79
-      // But accuracy (0.75) < 0.8 so fullInterviewUnlocked = false
-      expect(result.fullInterviewUnlocked).toBe(false);
-    });
   });
 
   // =========================================================================
   // calculateCurrentTransferReadiness
   // =========================================================================
   describe('calculateCurrentTransferReadiness', () => {
-    it('should return 0 with no attempts', () => {
-      const result = InterviewService.calculateCurrentTransferReadiness([
-        { mastered: true, totalAttempts: 0 },
-      ]);
-      expect(result).toBe(0);
+    it('should return 0 when no problems have been attempted', () => {
+      expect(
+        InterviewService.calculateCurrentTransferReadiness([
+          { tag: 'array', mastered: true, total_attempts: 0, attempted_problem_ids: [] },
+        ])
+      ).toBe(0);
     });
 
     it('should return 0 with empty array', () => {
-      const result = InterviewService.calculateCurrentTransferReadiness([]);
-      expect(result).toBe(0);
+      expect(InterviewService.calculateCurrentTransferReadiness([])).toBe(0);
     });
 
     it('should return 0 with undefined input', () => {
-      const result = InterviewService.calculateCurrentTransferReadiness();
-      expect(result).toBe(0);
+      expect(InterviewService.calculateCurrentTransferReadiness()).toBe(0);
     });
 
-    it('should calculate score based on mastery ratio and experience', () => {
-      const tagMastery = [
-        { mastered: true, totalAttempts: 25 },
-        { mastered: true, totalAttempts: 25 },
-        { mastered: false, totalAttempts: 10 },
+    it('reads snake_case attempted_problem_ids, not the camelCase fields the store never wrote', () => {
+      // The old implementation summed `tm.totalAttempts`, which tag_mastery has
+      // never written — it returned 0 here, and so could never unlock full
+      // interview mode.
+      const records = [
+        node('array', { mastered: true, attempts: 30 }),
+        node('two pointers', { mastered: true, attempts: 30 }),
       ];
 
-      const result = InterviewService.calculateCurrentTransferReadiness(tagMastery);
-
-      // masteryRatio = 2/3 = 0.667
-      // experienceScore = min(60/50, 1) = 1.0
-      // score = 0.667 * 0.7 + 1.0 * 0.3 = 0.467 + 0.3 = 0.767
-      expect(result).toBeCloseTo(0.767, 2);
+      expect(InterviewService.calculateCurrentTransferReadiness(records)).toBeGreaterThan(0);
     });
 
-    it('should cap experience score at 1.0', () => {
-      const tagMastery = [
-        { mastered: true, totalAttempts: 100 },
+    it('scores mastered nodes over ENGAGED nodes, not over every registered node', () => {
+      const allMastered = [
+        node('array', { mastered: true, attempts: 60 }),
+        node('two pointers', { mastered: true, attempts: 60 }),
+      ];
+      const partiallyMastered = [
+        node('array', { mastered: true, attempts: 60 }),
+        node('two pointers', { mastered: false, attempts: 60 }),
       ];
 
-      const result = InterviewService.calculateCurrentTransferReadiness(tagMastery);
+      expect(InterviewService.calculateCurrentTransferReadiness(allMastered)).toBeGreaterThan(
+        InterviewService.calculateCurrentTransferReadiness(partiallyMastered)
+      );
+    });
 
-      // masteryRatio = 1.0, experienceScore = min(100/50, 1) = 1.0
-      // score = 1.0 * 0.7 + 1.0 * 0.3 = 1.0
-      expect(result).toBeCloseTo(1.0);
+    it('ignores zero-attempt node records, which the recompute writes for every unpractised node', () => {
+      const engagedOnly = [node('array', { mastered: true, attempts: 60 })];
+      const withZeroFilled = [
+        ...engagedOnly,
+        { tag: 'monotonic queue', mastered: false, total_attempts: 0, attempted_problem_ids: [] },
+        { tag: 'bitmask', mastered: false, total_attempts: 0, attempted_problem_ids: [] },
+      ];
+
+      expect(InterviewService.calculateCurrentTransferReadiness(withZeroFilled)).toBe(
+        InterviewService.calculateCurrentTransferReadiness(engagedOnly)
+      );
+    });
+
+    it('rises monotonically as more nodes are mastered', () => {
+      const scores = [0, 1, 2].map((masteredCount) =>
+        InterviewService.calculateCurrentTransferReadiness([
+          node('array', { mastered: masteredCount > 0, attempts: 60 }),
+          node('two pointers', { mastered: masteredCount > 1, attempts: 60 }),
+        ])
+      );
+
+      expect(scores[1]).toBeGreaterThan(scores[0]);
+      expect(scores[2]).toBeGreaterThan(scores[1]);
+    });
+
+    it('caps the experience term at the 50-distinct-problem target', () => {
+      const fifty = node('array', { mastered: true, attempts: 50 });
+      const twoHundred = node('array', { mastered: true, attempts: 200 });
+
+      expect(InterviewService.calculateCurrentTransferReadiness([fifty])).toBeCloseTo(
+        InterviewService.calculateCurrentTransferReadiness([twoHundred])
+      );
+    });
+
+    it('counts DISTINCT problems, so chain fan-out cannot inflate experience', () => {
+      // One problem, credited to two nodes — this is exactly what summing
+      // total_attempts across node records would have double counted.
+      const sharedProblem = [
+        { tag: 'array', mastered: true, total_attempts: 1, attempted_problem_ids: [1] },
+        { tag: 'two pointers', mastered: true, total_attempts: 1, attempted_problem_ids: [1] },
+      ];
+
+      const score = InterviewService.calculateCurrentTransferReadiness(sharedProblem);
+      // Both nodes engaged and mastered -> ratio 1.0 * 0.7, plus experience of
+      // exactly ONE distinct problem, not the two a total_attempts sum would see.
+      expect(score).toBeCloseTo(0.7 + (1 / 50) * 0.3, 5);
     });
   });
 
@@ -274,15 +414,12 @@ describe('InterviewService', () => {
   describe('createInterviewSession', () => {
     it('should create standard session using adaptive length', async () => {
       StorageService.getSettings.mockResolvedValue({ sessionLength: 7 });
-      getTagMastery.mockResolvedValue([
-        { mastered: true, tag: 'arrays', totalAttempts: 10, successfulAttempts: 8 },
-      ]);
+      getTagMastery.mockResolvedValue([node('array', { mastered: true })]);
 
       const result = await InterviewService.createInterviewSession('standard');
 
       expect(result.sessionType).toBe('standard');
       expect(result.sessionLength).toBe(7);
-      expect(result.config).toBeDefined();
       expect(result.selectionCriteria).toBeDefined();
       expect(result.interviewMetrics).toBeDefined();
       expect(result.createdAt).toBeDefined();
@@ -310,6 +447,19 @@ describe('InterviewService', () => {
       expect(result.sessionLength).toBeLessThanOrEqual(4);
     });
 
+    it('reads cell_progress so criteria can target each cell at its own tier', async () => {
+      StorageService.getSettings.mockResolvedValue({});
+      getTagMastery.mockResolvedValue([node('array', { mastered: true })]);
+      getAllCellProgress.mockResolvedValue([
+        { cell: 'array::two pointers', current_difficulty: 'hard' },
+      ]);
+
+      const result = await InterviewService.createInterviewSession('interview-like');
+
+      expect(getAllCellProgress).toHaveBeenCalled();
+      expect(result.selectionCriteria.difficultyTargets.get('array::two pointers')).toBe('hard');
+    });
+
     it('should throw on timeout error from getTagMastery', async () => {
       StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
       getTagMastery.mockRejectedValue(new Error('InterviewService.createInterviewSession timed out after 8000ms'));
@@ -329,26 +479,13 @@ describe('InterviewService', () => {
       expect(result.selectionCriteria.difficulty).toBe('adaptive');
     });
 
-    it('should wrap timeout errors with specific message', async () => {
-      StorageService.getSettings.mockResolvedValue({ sessionLength: 5 });
-      getTagMastery.mockImplementation(() =>
-        new Promise((_, reject) => {
-          reject(new Error('InterviewService.createInterviewSession timed out after 8000ms'));
-        })
-      );
-
-      await expect(
-        InterviewService.createInterviewSession('standard')
-      ).rejects.toThrow('Interview session creation timed out');
-    });
-
     it('should use default sessionLength when settings lack it', async () => {
       StorageService.getSettings.mockResolvedValue({});
       getTagMastery.mockResolvedValue([]);
 
       const result = await InterviewService.createInterviewSession('standard');
 
-      expect(result.sessionLength).toBe(5); // Default from || 5
+      expect(result.sessionLength).toBe(5);
     });
   });
 
@@ -356,414 +493,109 @@ describe('InterviewService', () => {
   // buildInterviewProblemCriteria
   // =========================================================================
   describe('buildInterviewProblemCriteria', () => {
-    it('should return adaptive criteria for standard mode', () => {
-      const tagMastery = [
-        { mastered: true, tag: 'arrays', totalAttempts: 10, successfulAttempts: 8 },
-        { mastered: false, tag: 'dp', totalAttempts: 5, successfulAttempts: 3 },
-        { mastered: false, tag: 'graphs', totalAttempts: 1, successfulAttempts: 0 },
-      ];
-      const config = InterviewService.getInterviewConfig('standard');
+    const masteredPair = [
+      node('array', { mastered: true, attempts: 20 }),
+      node('backtracking', { mastered: true, attempts: 15 }),
+      node('greedy', { mastered: false, attempts: 5, successes: 3 }),
+    ];
 
-      const result = InterviewService.buildInterviewProblemCriteria('standard', config, tagMastery);
+    it('should return adaptive criteria for standard mode', () => {
+      const config = InterviewService.getInterviewConfig('standard');
+      const result = InterviewService.buildInterviewProblemCriteria('standard', config, masteredPair);
 
       expect(result.difficulty).toBe('adaptive');
       expect(result.reviewRatio).toBe(0.4);
-      expect(result.allowedTags).toContain('arrays');
-      expect(result.allowedTags).toContain('dp');
-      // graphs has only 1 attempt, 0 successful - not near mastery
-      expect(result.allowedTags).not.toContain('graphs');
+      expect(result.allowedCells).toContain('array::backtracking');
+      expect(result.allowedCells).toContain('array::greedy');
+      expect(result.allowedCells).not.toContain('binary tree::depth-first search');
     });
 
     it('should return balanced criteria for interview-like mode', () => {
-      const tagMastery = [
-        { mastered: true, tag: 'arrays', totalAttempts: 20, successfulAttempts: 15 },
-        { mastered: false, tag: 'dp', totalAttempts: 5, successfulAttempts: 3 },
-      ];
       const config = InterviewService.getInterviewConfig('interview-like');
-
-      const result = InterviewService.buildInterviewProblemCriteria('interview-like', config, tagMastery);
+      const result = InterviewService.buildInterviewProblemCriteria('interview-like', config, masteredPair);
 
       expect(result.difficulty).toBe('balanced');
       expect(result.reviewRatio).toBe(0);
       expect(result.problemMix).toBeDefined();
-      expect(result.masteredTags).toContain('arrays');
-      expect(result.nearMasteryTags).toContain('dp');
+      expect(result.masteredCells).toContain('array::backtracking');
+      expect(result.nearMasteryCells).toContain('array::greedy');
+    });
+
+    it('sources the stretch bucket from adjacency, not from leftovers', () => {
+      const config = InterviewService.getInterviewConfig('interview-like');
+      const result = InterviewService.buildInterviewProblemCriteria('interview-like', config, masteredPair);
+
+      expect(result.stretchCells.length).toBeGreaterThan(0);
+      // A stretch cell is a real neighbour of a known cell, and is never
+      // double-counted in the buckets it stretches away from.
+      const known = new Set([...result.masteredCells, ...result.nearMasteryCells]);
+      result.stretchCells.forEach((cell) => expect(known.has(cell)).toBe(false));
+      expect(result.allowedCells).toEqual(
+        expect.arrayContaining([...result.stretchCells])
+      );
+    });
+
+    it('targets each allowed cell at its cell_progress difficulty', () => {
+      const config = InterviewService.getInterviewConfig('interview-like');
+      const result = InterviewService.buildInterviewProblemCriteria(
+        'interview-like', config, masteredPair,
+        [{ cell: 'array::backtracking', current_difficulty: 'hard' }]
+      );
+
+      expect(result.difficultyTargets.get('array::backtracking')).toBe('hard');
+      // A cell with no progress record falls back to its lowest populated tier.
+      expect(result.difficultyTargets.get('array::greedy')).toBe('easy');
     });
 
     it('should handle empty tagMastery', () => {
       const config = InterviewService.getInterviewConfig('interview-like');
-
       const result = InterviewService.buildInterviewProblemCriteria('interview-like', config, []);
 
-      expect(result.masteredTags).toEqual([]);
-      expect(result.nearMasteryTags).toEqual([]);
-      expect(result.allowedTags).toEqual([]);
+      expect(result.masteredCells).toEqual([]);
+      expect(result.nearMasteryCells).toEqual([]);
+      expect(result.stretchCells).toEqual([]);
+      expect(result.allowedCells).toEqual([]);
     });
 
     it('should handle undefined tagMastery', () => {
       const config = InterviewService.getInterviewConfig('standard');
-
       const result = InterviewService.buildInterviewProblemCriteria('standard', config);
 
-      expect(result.allowedTags).toEqual([]);
+      expect(result.allowedCells).toEqual([]);
     });
   });
 
   // =========================================================================
-  // initializeInterviewMetrics
+  // Metrics delegation
   // =========================================================================
   describe('initializeInterviewMetrics', () => {
-    it('should return empty metrics structure', () => {
+    it('returns the persistable empty shape', () => {
       const metrics = InterviewService.initializeInterviewMetrics();
 
       expect(metrics.transferReadinessScore).toBeNull();
-      expect(metrics.interventionNeedScore).toBeNull();
-      expect(metrics.tagPerformance).toBeInstanceOf(Map);
-      expect(metrics.overallMetrics.transferAccuracy).toBeNull();
-      expect(metrics.overallMetrics.speedDelta).toBeNull();
-      expect(metrics.overallMetrics.hintPressure).toBeNull();
-      expect(metrics.overallMetrics.approachLatency).toBeNull();
-      expect(metrics.feedbackGenerated.strengths).toEqual([]);
-      expect(metrics.feedbackGenerated.improvements).toEqual([]);
-      expect(metrics.feedbackGenerated.nextActions).toEqual([]);
+      expect(metrics.nodePerformance).toEqual([]);
+      expect(metrics.cellPerformance).toEqual([]);
+      expect(metrics.feedbackGenerated).toEqual({ strengths: [], improvements: [], nextActions: [] });
+    });
+
+    it('uses plain arrays, so the shape survives an IndexedDB round trip as JSON', () => {
+      const metrics = InterviewService.initializeInterviewMetrics();
+      expect(JSON.parse(JSON.stringify(metrics))).toEqual(metrics);
     });
   });
 
-  // =========================================================================
-  // calculateTransferMetrics
-  // =========================================================================
   describe('calculateTransferMetrics', () => {
-    it('should return initialized metrics for empty attempts', () => {
-      const result = InterviewService.calculateTransferMetrics([]);
-      expect(result.transferReadinessScore).toBeNull();
-      expect(result.tagPerformance).toBeInstanceOf(Map);
+    it('returns the empty shape for no attempts', () => {
+      expect(InterviewService.calculateTransferMetrics([]).transferReadinessScore).toBeNull();
     });
 
-    it('should return initialized metrics for null attempts', () => {
-      const result = InterviewService.calculateTransferMetrics(null);
-      expect(result.transferReadinessScore).toBeNull();
-    });
-
-    it('should calculate complete transfer metrics', () => {
-      const attempts = [
-        {
-          interviewSignals: { transferAccuracy: true, speedDelta: -0.1, hintPressure: 0.1, timeToFirstPlanMs: 60000 },
-          timeSpent: 300000,
-          tags: ['arrays'],
-          success: true,
-          hintsUsed: 0,
-        },
-        {
-          interviewSignals: { transferAccuracy: true, speedDelta: 0.2, hintPressure: 0.3, timeToFirstPlanMs: 120000 },
-          timeSpent: 450000,
-          tags: ['arrays', 'dp'],
-          success: true,
-          hintsUsed: 1,
-        },
-        {
-          interviewSignals: { transferAccuracy: false, speedDelta: 0.5, hintPressure: 0.8, timeToFirstPlanMs: 240000 },
-          timeSpent: 600000,
-          tags: ['dp'],
-          success: false,
-          hintsUsed: 2,
-        },
-      ];
-
-      const result = InterviewService.calculateTransferMetrics(attempts, {});
+    it('scores real attempts', () => {
+      const result = InterviewService.calculateTransferMetrics([
+        { leetcode_id: 1, success: true, time_spent: 300, interviewSignals: { hintsUsed: 0 } },
+      ]);
 
       expect(result.transferReadinessScore).toBeGreaterThan(0);
-      expect(result.transferReadinessScore).toBeLessThanOrEqual(1);
-      expect(result.interventionNeedScore).toBeDefined();
-      // TRS + INS should equal 1
-      expect(result.transferReadinessScore + result.interventionNeedScore).toBeCloseTo(1);
-      expect(result.tagPerformance).toBeInstanceOf(Map);
-      expect(result.overallMetrics.transferAccuracy).toBeCloseTo(2 / 3);
-      expect(result.feedbackGenerated).toBeDefined();
-    });
-
-    it('should return initialized metrics on error', () => {
-      // Pass malformed data that might cause issues
-      const result = InterviewService.calculateTransferMetrics(
-        [{ interviewSignals: null }],
-        {}
-      );
-
-      // The function filters by interviewSignals properties, so this should work
-      expect(result).toBeDefined();
-    });
-  });
-
-  // =========================================================================
-  // calculateTransferAccuracy
-  // =========================================================================
-  describe('calculateTransferAccuracy', () => {
-    it('should calculate accuracy from transfer attempts', () => {
-      const attempts = [
-        { interviewSignals: { transferAccuracy: true } },
-        { interviewSignals: { transferAccuracy: true } },
-        { interviewSignals: { transferAccuracy: false } },
-      ];
-
-      const result = InterviewService.calculateTransferAccuracy(attempts);
-      expect(result).toBeCloseTo(2 / 3);
-    });
-
-    it('should return 0 with no valid transfer attempts', () => {
-      const attempts = [
-        { interviewSignals: { speedDelta: 0.1 } }, // No transferAccuracy boolean
-        { interviewSignals: {} },
-      ];
-
-      const result = InterviewService.calculateTransferAccuracy(attempts);
-      expect(result).toBe(0);
-    });
-
-    it('should return 0 with empty attempts', () => {
-      expect(InterviewService.calculateTransferAccuracy([])).toBe(0);
-    });
-  });
-
-  // =========================================================================
-  // calculateSpeedDelta
-  // =========================================================================
-  describe('calculateSpeedDelta', () => {
-    it('should calculate average speed delta', () => {
-      const attempts = [
-        { timeSpent: 100, interviewSignals: { speedDelta: 0.2 } },
-        { timeSpent: 200, interviewSignals: { speedDelta: 0.4 } },
-      ];
-
-      const result = InterviewService.calculateSpeedDelta(attempts, {});
-      expect(result).toBeCloseTo(0.3);
-    });
-
-    it('should return 0 with no valid attempts', () => {
-      const attempts = [
-        { interviewSignals: {} },
-        { timeSpent: null, interviewSignals: { speedDelta: 0.1 } }, // missing timeSpent
-      ];
-
-      const result = InterviewService.calculateSpeedDelta(attempts, {});
-      expect(result).toBe(0);
-    });
-
-    it('should return 0 with empty attempts', () => {
-      expect(InterviewService.calculateSpeedDelta([], {})).toBe(0);
-    });
-  });
-
-  // =========================================================================
-  // calculateHintPressure
-  // =========================================================================
-  describe('calculateHintPressure', () => {
-    it('should calculate average hint pressure', () => {
-      const attempts = [
-        { interviewSignals: { hintPressure: 0.5 } },
-        { interviewSignals: { hintPressure: 1.5 } },
-      ];
-
-      const result = InterviewService.calculateHintPressure(attempts);
-      expect(result).toBeCloseTo(1.0);
-    });
-
-    it('should return 0 with no valid attempts', () => {
-      expect(InterviewService.calculateHintPressure([{ interviewSignals: {} }])).toBe(0);
-    });
-
-    it('should return 0 with empty attempts', () => {
-      expect(InterviewService.calculateHintPressure([])).toBe(0);
-    });
-  });
-
-  // =========================================================================
-  // calculateApproachLatency
-  // =========================================================================
-  describe('calculateApproachLatency', () => {
-    it('should calculate average approach latency', () => {
-      const attempts = [
-        { interviewSignals: { timeToFirstPlanMs: 60000 } },
-        { interviewSignals: { timeToFirstPlanMs: 120000 } },
-      ];
-
-      const result = InterviewService.calculateApproachLatency(attempts);
-      expect(result).toBe(90000);
-    });
-
-    it('should return 0 with no valid attempts', () => {
-      expect(InterviewService.calculateApproachLatency([{ interviewSignals: {} }])).toBe(0);
-    });
-
-    it('should return 0 with empty attempts', () => {
-      expect(InterviewService.calculateApproachLatency([])).toBe(0);
-    });
-  });
-
-  // =========================================================================
-  // calculateTransferReadinessScore
-  // =========================================================================
-  describe('calculateTransferReadinessScore', () => {
-    it('should calculate composite TRS from metrics', () => {
-      const metrics = {
-        transferAccuracy: 0.8,
-        speedDelta: 0.1,
-        hintPressure: 0.2,
-        approachLatency: 60000, // 1 minute
-      };
-
-      const result = InterviewService.calculateTransferReadinessScore(metrics);
-
-      // TA=35%, Speed=25%, Hints=20%, Approach=20%
-      // normalizedSpeed = max(0, 1-max(0, 0.1)) = 0.9
-      // normalizedHints = max(0, 1-(0.2/2)) = 0.9
-      // normalizedLatency = max(0, 1-(60000/(5*60000))) = 1 - 0.2 = 0.8
-      // TRS = 0.8*0.35 + 0.9*0.25 + 0.9*0.20 + 0.8*0.20
-      //     = 0.28 + 0.225 + 0.18 + 0.16 = 0.845
-      expect(result).toBeCloseTo(0.845, 2);
-    });
-
-    it('should return high score for perfect metrics', () => {
-      const metrics = {
-        transferAccuracy: 1.0,
-        speedDelta: -0.5, // Faster
-        hintPressure: 0,
-        approachLatency: 0,
-      };
-
-      const result = InterviewService.calculateTransferReadinessScore(metrics);
-      expect(result).toBeCloseTo(1.0);
-    });
-
-    it('should handle poor metrics gracefully', () => {
-      const metrics = {
-        transferAccuracy: 0,
-        speedDelta: 2.0,
-        hintPressure: 5.0,
-        approachLatency: 10 * 60000, // 10 minutes
-      };
-
-      const result = InterviewService.calculateTransferReadinessScore(metrics);
-      expect(result).toBeGreaterThanOrEqual(0);
-    });
-  });
-
-  // =========================================================================
-  // analyzeTagInterviewPerformance
-  // =========================================================================
-  describe('analyzeTagInterviewPerformance', () => {
-    it('should aggregate performance by tag', () => {
-      const attempts = [
-        { tags: ['arrays'], success: true, timeSpent: 300, hintsUsed: 0, interviewSignals: { transferAccuracy: true } },
-        { tags: ['arrays', 'dp'], success: false, timeSpent: 500, hintsUsed: 1, interviewSignals: { transferAccuracy: false } },
-        { tags: ['dp'], success: true, timeSpent: 200, hintsUsed: 0 },
-      ];
-
-      const result = InterviewService.analyzeTagInterviewPerformance(attempts);
-
-      expect(result.get('arrays').attempts).toBe(2);
-      expect(result.get('arrays').successes).toBe(1);
-      expect(result.get('arrays').totalTime).toBe(800);
-      expect(result.get('arrays').hintUses).toBe(1);
-      expect(result.get('arrays').transferAccuracies).toEqual([true, false]);
-
-      expect(result.get('dp').attempts).toBe(2);
-      expect(result.get('dp').successes).toBe(1);
-      expect(result.get('dp').totalTime).toBe(700);
-    });
-
-    it('should handle attempts with no tags', () => {
-      const attempts = [
-        { tags: [], success: true, timeSpent: 100, hintsUsed: 0 },
-      ];
-
-      const result = InterviewService.analyzeTagInterviewPerformance(attempts);
-      expect(result.size).toBe(0);
-    });
-  });
-
-  // =========================================================================
-  // generateInterviewFeedback
-  // =========================================================================
-  describe('generateInterviewFeedback', () => {
-    it('should generate strengths for excellent metrics', () => {
-      const metrics = {
-        transferAccuracy: 0.9,
-        speedDelta: -0.1,
-        hintPressure: 0.1,
-        approachLatency: 60000,
-      };
-
-      const feedback = InterviewService.generateInterviewFeedback(metrics, 0.9);
-
-      expect(feedback.strengths).toContain('Excellent first-attempt accuracy under pressure');
-      expect(feedback.strengths).toContain('Maintained or improved speed in interview conditions');
-      expect(feedback.strengths).toContain('Low dependency on hints during problem solving');
-      expect(feedback.strengths).toContain('Quick problem approach identification');
-      expect(feedback.nextActions).toContain('Ready for Full Interview mode or real interviews');
-    });
-
-    it('should generate improvements for poor metrics', () => {
-      const metrics = {
-        transferAccuracy: 0.4,
-        speedDelta: 0.5,
-        hintPressure: 0.8,
-        approachLatency: 4 * 60000,
-      };
-
-      const feedback = InterviewService.generateInterviewFeedback(metrics, 0.3);
-
-      expect(feedback.improvements).toContain('Practice pattern transfer without hints');
-      expect(feedback.improvements).toContain('Work on speed optimization for mastered patterns');
-      expect(feedback.improvements).toContain('Build independence from hint system');
-      expect(feedback.improvements).toContain('Practice quick problem categorization skills');
-      expect(feedback.nextActions).toContain('Focus on mastering fundamental patterns before interview practice');
-    });
-
-    it('should suggest continuing interview-like mode for mid-range scores', () => {
-      const feedback = InterviewService.generateInterviewFeedback(
-        { transferAccuracy: 0.7, speedDelta: 0.1, hintPressure: 0.3, approachLatency: 150000 },
-        0.6
-      );
-
-      expect(feedback.nextActions).toContain('Continue Interview-Like mode to build confidence');
-    });
-
-    it('should handle edge case metrics', () => {
-      const feedback = InterviewService.generateInterviewFeedback(
-        { transferAccuracy: 0.6, speedDelta: 0.3, hintPressure: 0.2, approachLatency: 2 * 60000 },
-        0.5
-      );
-
-      // Should not have strengths for borderline values
-      expect(feedback.strengths).not.toContain('Excellent first-attempt accuracy under pressure');
-    });
-  });
-
-  // =========================================================================
-  // updateAdaptiveLearning
-  // =========================================================================
-  describe('updateAdaptiveLearning', () => {
-    it('should log interview insights without throwing', () => {
-      const interviewResults = {
-        interventionNeedScore: 0.6,
-        tagPerformance: new Map([['arrays', { attempts: 5 }]]),
-        transferReadinessScore: 0.4,
-      };
-
-      // Should not throw
-      expect(() => {
-        InterviewService.updateAdaptiveLearning(interviewResults);
-      }).not.toThrow();
-    });
-
-    it('should handle errors gracefully', () => {
-      // Pass something that will cause errors in Map.entries()
-      expect(() => {
-        InterviewService.updateAdaptiveLearning({
-          interventionNeedScore: null,
-          tagPerformance: new Map(),
-          transferReadinessScore: null,
-        });
-      }).not.toThrow();
+      expect(result.overallMetrics.transferAccuracy).toBe(1);
     });
   });
 
@@ -772,36 +604,31 @@ describe('InterviewService', () => {
   // =========================================================================
   describe('getInterviewInsightsForAdaptiveLearning', () => {
     it('should return no data when interview mode is disabled', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewMode: { enabled: false },
-      });
+      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: false } });
 
       const result = await InterviewService.getInterviewInsightsForAdaptiveLearning();
 
       expect(result.hasInterviewData).toBe(false);
       expect(result.recommendations.sessionLengthAdjustment).toBe(0);
+      expect(result.recommendations.focusNodesWeight).toBe(1.0);
     });
 
     it('should return no data when interview mode is not set', async () => {
       StorageService.getSettings.mockResolvedValue({});
 
-      const result = await InterviewService.getInterviewInsightsForAdaptiveLearning();
-
-      expect(result.hasInterviewData).toBe(false);
+      expect((await InterviewService.getInterviewInsightsForAdaptiveLearning()).hasInterviewData).toBe(false);
     });
 
-    it('should return insights when interview data exists', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewMode: { enabled: true },
-      });
+    it('returns weak NODE ids, the vocabulary focus areas are selected in', async () => {
+      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: true } });
       getInterviewAnalyticsData.mockResolvedValue({
         metrics: {
           transferAccuracy: 0.7,
           avgSpeedDelta: 0.2,
           avgHintPressure: 0.5,
-          tagPerformance: [
-            { tagName: 'arrays', transferAccuracy: 0.8 },
-            { tagName: 'dp', transferAccuracy: 0.4 },
+          nodePerformance: [
+            { node: 'array', attempts: 5, transferAccuracy: 0.8 },
+            { node: 'dynamic programming', attempts: 4, transferAccuracy: 0.4 },
           ],
         },
         analytics: [{ id: 1 }, { id: 2 }],
@@ -813,22 +640,15 @@ describe('InterviewService', () => {
       expect(result.recentSessionCount).toBe(2);
       expect(result.transferAccuracy).toBe(0.7);
       expect(result.speedDelta).toBe(0.2);
-      expect(result.recommendations).toBeDefined();
-      expect(result.recommendations.weakTags).toContain('dp');
+      expect(result.recommendations.weakNodes).toContain('dynamic programming');
+      expect(result.recommendations.weakNodes).not.toContain('array');
     });
 
     it('should return no data when no analytics sessions exist', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewMode: { enabled: true },
-      });
-      getInterviewAnalyticsData.mockResolvedValue({
-        metrics: null,
-        analytics: [],
-      });
+      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: true } });
+      getInterviewAnalyticsData.mockResolvedValue({ metrics: null, analytics: [] });
 
-      const result = await InterviewService.getInterviewInsightsForAdaptiveLearning();
-
-      expect(result.hasInterviewData).toBe(false);
+      expect((await InterviewService.getInterviewInsightsForAdaptiveLearning()).hasInterviewData).toBe(false);
     });
 
     it('should handle errors gracefully', async () => {
@@ -891,86 +711,27 @@ describe('InterviewService', () => {
     });
   });
 
-  describe('calculateFocusTagsWeight', () => {
+  describe('calculateFocusNodesWeight', () => {
     it('should return 1.0 for empty array', () => {
-      expect(InterviewService.calculateFocusTagsWeight([])).toBe(1.0);
+      expect(InterviewService.calculateFocusNodesWeight([])).toBe(1.0);
     });
 
-    it('should return 0.7 for poor tag transfer', () => {
-      const tags = [
-        { transferAccuracy: 0.4 },
-        { transferAccuracy: 0.3 },
-      ];
-      expect(InterviewService.calculateFocusTagsWeight(tags)).toBe(0.7);
+    it('narrows focus when node transfer is poor', () => {
+      expect(InterviewService.calculateFocusNodesWeight([
+        { transferAccuracy: 0.4 }, { transferAccuracy: 0.3 },
+      ])).toBe(0.7);
     });
 
-    it('should return 1.3 for excellent tag transfer', () => {
-      const tags = [
-        { transferAccuracy: 0.9 },
-        { transferAccuracy: 0.85 },
-      ];
-      expect(InterviewService.calculateFocusTagsWeight(tags)).toBe(1.3);
+    it('broadens focus when node transfer is strong', () => {
+      expect(InterviewService.calculateFocusNodesWeight([
+        { transferAccuracy: 0.9 }, { transferAccuracy: 0.85 },
+      ])).toBe(1.3);
     });
 
     it('should return 1.0 for average transfer', () => {
-      const tags = [
-        { transferAccuracy: 0.7 },
-        { transferAccuracy: 0.7 },
-      ];
-      expect(InterviewService.calculateFocusTagsWeight(tags)).toBe(1.0);
-    });
-  });
-
-  describe('identifyWeakInterviewTags', () => {
-    it('should identify tags with poor transfer accuracy', () => {
-      const tags = [
-        { tagName: 'arrays', transferAccuracy: 0.8 },
-        { tagName: 'dp', transferAccuracy: 0.4 },
-        { tagName: 'graphs', transferAccuracy: 0.3 },
-        { tagName: 'trees', transferAccuracy: 0.9 },
-      ];
-
-      const result = InterviewService.identifyWeakInterviewTags(tags);
-
-      expect(result).toContain('dp');
-      expect(result).toContain('graphs');
-      expect(result).not.toContain('arrays');
-      expect(result).not.toContain('trees');
-    });
-
-    it('should return at most 3 weak tags', () => {
-      const tags = [
-        { tagName: 'a', transferAccuracy: 0.1 },
-        { tagName: 'b', transferAccuracy: 0.2 },
-        { tagName: 'c', transferAccuracy: 0.3 },
-        { tagName: 'd', transferAccuracy: 0.4 },
-        { tagName: 'e', transferAccuracy: 0.5 },
-      ];
-
-      const result = InterviewService.identifyWeakInterviewTags(tags);
-
-      expect(result.length).toBeLessThanOrEqual(3);
-    });
-
-    it('should return empty array when all tags are strong', () => {
-      const tags = [
-        { tagName: 'arrays', transferAccuracy: 0.9 },
-        { tagName: 'dp', transferAccuracy: 0.8 },
-      ];
-
-      const result = InterviewService.identifyWeakInterviewTags(tags);
-      expect(result).toEqual([]);
-    });
-
-    it('should handle tags without transferAccuracy', () => {
-      const tags = [
-        { tagName: 'arrays' },
-        { tagName: 'dp', transferAccuracy: 0.8 },
-      ];
-
-      const result = InterviewService.identifyWeakInterviewTags(tags);
-      // arrays has transferAccuracy of 0 (falsy), which is < 0.6
-      expect(result).toContain('arrays');
+      expect(InterviewService.calculateFocusNodesWeight([
+        { transferAccuracy: 0.7 }, { transferAccuracy: 0.7 },
+      ])).toBe(1.0);
     });
   });
 });

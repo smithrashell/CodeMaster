@@ -3,12 +3,89 @@
  * Extracted from sessionService.js - interview session management
  */
 
-import { getLatestSession, getSessionPerformance } from "../../db/stores/sessions.js";
+import { getLatestSessionByType } from "../../db/stores/sessions.js";
+import { getAttemptsBySessionId } from "../../db/stores/attempts.js";
 import { getTagMastery } from "../../db/stores/tag_mastery.js";
+import { getNodeBaselines } from "./interviewBaselines.js";
+import { calculateTransferMetrics } from "./interviewTransferMetrics.js";
+import { getCellMasteryBuckets, MIN_MASTERED_CELLS_FOR_FULL } from "./interviewCellHelpers.js";
 import logger from "../../utils/logging/logger.js";
 
+/** Days between auto-suggested interviews on the "weekly" cadence. */
+const WEEKLY_INTERVIEW_INTERVAL_DAYS = 7;
+
+/** Session types that count as "an interview already happened". */
+const INTERVIEW_SESSION_TYPES = ["interview-like", "full-interview"];
+
 /**
- * Check if interview session should be created based on frequency
+ * The most recent session that actually ran under an interview mode.
+ * @returns {Promise<Object|null>}
+ */
+export async function getLatestInterviewSession() {
+  // Lookup errors propagate to shouldCreateInterviewSession's handler, which
+  // declines to auto-create. Swallowing them here would read a failed query as
+  // "no interview has ever run" and schedule one on every load.
+  const candidates = await Promise.all(
+    INTERVIEW_SESSION_TYPES.map((type) => getLatestSessionByType(type))
+  );
+
+  return (
+    candidates
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))[0] || null
+  );
+}
+
+/** Days since a session ran; Infinity when it never has. */
+function daysSince(session) {
+  if (!session?.date) return Infinity;
+  const elapsed = Date.now() - new Date(session.date).getTime();
+  return Number.isFinite(elapsed) ? elapsed / (1000 * 60 * 60 * 24) : Infinity;
+}
+
+/**
+ * Whether the learner has mastered a new DS×Technique cell since their last
+ * interview — the real "level up" signal, in the vocabulary the rest of the
+ * system now uses. Node mastery records carry no mastered_at timestamp, so
+ * this compares today's mastered-cell count against the count stamped on the
+ * last interview session (`mastered_cell_count`, written at creation by
+ * SessionService.createNewSession).
+ *
+ * Two fallbacks, both deliberate:
+ * - No interview yet: fire once there are enough mastered cells for one to be
+ *   worth running. Level-up's whole point is the FIRST interview after real
+ *   progress, and gating that on a prior interview would deadlock it.
+ * - A last interview from before the stamp existed: same treatment. That
+ *   session suggests one interview, which stamps a baseline, and every check
+ *   after it is strictly growth. Self-healing, and at worst one extra
+ *   suggestion per user.
+ * @param {Object|null} lastInterview
+ * @returns {Promise<boolean>}
+ */
+export async function hasMasteredNewCellSince(lastInterview) {
+  const { masteredCells } = getCellMasteryBuckets((await getTagMastery()) || []);
+  const masteredCellCount = masteredCells.length;
+
+  if (masteredCellCount < MIN_MASTERED_CELLS_FOR_FULL) return false;
+
+  const baseline = lastInterview?.mastered_cell_count;
+  if (typeof baseline !== "number") return true;
+
+  return masteredCellCount > baseline;
+}
+
+/**
+ * Whether an interview session is due under the configured frequency.
+ *
+ * Called from handleGetOrCreateSession, which owns the decision because it is
+ * the only place with both the settings and the database. The content script
+ * used to make this call itself by attaching `session_type: interviewMode` to
+ * every session request whenever frequency wasn't "manual" — which forced
+ * EVERY session into interview mode and meant this function's answer was never
+ * consulted on the path that mattered.
+ * @param {string} frequency - "manual" | "weekly" | "level-up"
+ * @param {string} [_mode]
+ * @returns {Promise<boolean>}
  */
 export async function shouldCreateInterviewSession(frequency, _mode) {
   if (!frequency || frequency === "manual") {
@@ -16,20 +93,14 @@ export async function shouldCreateInterviewSession(frequency, _mode) {
   }
 
   try {
-    const latestSession = await getLatestSession();
+    const lastInterview = await getLatestInterviewSession();
 
     if (frequency === "weekly") {
-      if (!latestSession || !latestSession.session_type) {
-        return true;
-      }
-
-      const lastInterviewDate = new Date(latestSession.date);
-      const daysSinceLastInterview = (Date.now() - lastInterviewDate.getTime()) / (1000 * 60 * 60 * 24);
-      return daysSinceLastInterview >= 7;
+      return daysSince(lastInterview) >= WEEKLY_INTERVIEW_INTERVAL_DAYS;
     }
 
     if (frequency === "level-up") {
-      return false;
+      return await hasMasteredNewCellSince(lastInterview);
     }
 
     return false;
@@ -40,103 +111,64 @@ export async function shouldCreateInterviewSession(frequency, _mode) {
 }
 
 /**
- * Interview performance summary (extends standard performance analysis)
- * @param {Object} session - The interview session
- * @param {Function} summarizeSessionPerformanceFn - Reference to standard summary function
+ * Whether a session ran under an interview mode.
+ * @param {Object} session
+ * @returns {boolean}
  */
-export async function summarizeInterviewPerformance(session, summarizeSessionPerformanceFn) {
-  try {
-    const standardSummary = await summarizeSessionPerformanceFn(session);
+export function isInterviewSession(session) {
+  return !!session?.session_type && session.session_type !== "standard";
+}
 
-    if (!session.interviewMetrics) {
-      logger.warn("No interview metrics available for session summary");
+/**
+ * Augments a completed interview session's standard summary with its transfer
+ * analysis, returning a new summary. Non-interview sessions pass through
+ * untouched.
+ *
+ * Computed here, at completion, from the session's real attempts — not read
+ * off a precomputed field — which makes the analysis reproducible: re-running
+ * it over the same session yields the same numbers, under whatever the
+ * current metric definitions are.
+ *
+ * @param {Object} session - The completed interview session
+ * @param {Object} standardSummary - Output of SessionService.summarizeSessionPerformance
+ * @returns {Promise<Object>} standardSummary, plus `interview_analysis` when applicable
+ */
+export async function summarizeInterviewPerformance(session, standardSummary) {
+  if (!isInterviewSession(session)) return standardSummary;
+
+  try {
+    const attempts = await getAttemptsBySessionId(session.id);
+    if (!attempts || attempts.length === 0) {
+      logger.warn(`No attempts found for interview session ${session.id}, skipping transfer analysis`);
       return standardSummary;
     }
 
-    const interviewSummary = {
-      ...standardSummary,
-      interviewAnalysis: {
-        mode: session.session_type,
-        transferReadinessScore: session.interviewMetrics.transferReadinessScore,
-        interventionNeedScore: session.interviewMetrics.interventionNeedScore,
-        overallMetrics: session.interviewMetrics.overallMetrics,
-        feedback: session.interviewMetrics.feedbackGenerated,
-        tagPerformance: Array.from(session.interviewMetrics.tagPerformance.entries())
-      }
-    };
-
-    storeInterviewAnalytics(interviewSummary);
+    const nodeBaselines = await getNodeBaselines();
+    const metrics = calculateTransferMetrics(attempts, nodeBaselines);
 
     logger.info("📊 Interview session analysis complete:", {
       sessionId: session.id,
       mode: session.session_type,
-      transferReadiness: session.interviewMetrics.transferReadinessScore,
-      feedbackItems: session.interviewMetrics.feedbackGenerated
+      transferReadiness: metrics.transferReadinessScore,
+      transferAccuracy: metrics.overallMetrics.transferAccuracy,
+      speedDelta: metrics.overallMetrics.speedDelta,
+      weakestNode: metrics.nodePerformance[0]?.node
     });
 
-    return interviewSummary;
-
+    return {
+      ...standardSummary,
+      interview_analysis: {
+        mode: session.session_type,
+        transferReadinessScore: metrics.transferReadinessScore,
+        interventionNeedScore: metrics.interventionNeedScore,
+        overallMetrics: metrics.overallMetrics,
+        feedback: metrics.feedbackGenerated,
+        nodePerformance: metrics.nodePerformance,
+        cellPerformance: metrics.cellPerformance
+      }
+    };
   } catch (error) {
     logger.error("Error summarizing interview performance:", error);
-    return summarizeSessionPerformanceFn(session);
-  }
-}
-
-/**
- * Store interview analytics for dashboard
- */
-export function storeInterviewAnalytics(interviewSummary) {
-  try {
-    if (typeof chrome !== "undefined" && chrome.storage) {
-      chrome.storage.local.get(["interviewAnalytics"], (result) => {
-        const analytics = result.interviewAnalytics || [];
-
-        const interviewEvent = {
-          timestamp: interviewSummary.completedAt,
-          type: "interview_session_completed",
-          sessionId: interviewSummary.sessionId,
-          mode: interviewSummary.interviewAnalysis.mode,
-          transferMetrics: interviewSummary.interviewAnalysis.overallMetrics,
-          readinessScore: interviewSummary.interviewAnalysis.transferReadinessScore,
-          feedback: interviewSummary.interviewAnalysis.feedback
-        };
-
-        analytics.push(interviewEvent);
-
-        const recentAnalytics = analytics.slice(-30);
-        chrome.storage.local.set({ interviewAnalytics: recentAnalytics });
-      });
-    }
-  } catch (error) {
-    logger.error("Error storing interview analytics:", error);
-  }
-}
-
-/**
- * Get tag performance baselines for transfer metrics
- */
-export async function getTagPerformanceBaselines() {
-  try {
-    const _recentPerformance = await getSessionPerformance({
-      recentSessionsLimit: 10
-    });
-
-    const tagMastery = await getTagMastery();
-    const baselines = {};
-
-    tagMastery.forEach(tm => {
-      if (tm.totalAttempts > 0) {
-        baselines[tm.tag] = {
-          avgTime: tm.avgTime || 1200000,
-          successRate: tm.successfulAttempts / tm.totalAttempts,
-          attempts: tm.totalAttempts
-        };
-      }
-    });
-
-    return baselines;
-  } catch (error) {
-    logger.error("Error getting tag performance baselines:", error);
-    return {};
+    return standardSummary;
   }
 }

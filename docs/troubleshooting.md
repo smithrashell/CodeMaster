@@ -201,7 +201,7 @@ npm list package-name
 2. **Check database version conflicts**
    ```javascript
    // If schema changed, increment version in db/index.js
-   const DB_VERSION = 37; // Increment from 36
+   const DB_VERSION = 57; // Increment from whatever src/shared/db/index.js currently has (56 as of this edit -- it moves often)
    ```
 
 3. **Storage quota exceeded**
@@ -263,7 +263,7 @@ npm list package-name
 2. **Reset database (development only)**
    ```javascript
    // CAREFUL - This deletes all data
-   await indexedDB.deleteDatabase('review');
+   await indexedDB.deleteDatabase('CodeMaster');
    // Reload extension to recreate
    ```
 

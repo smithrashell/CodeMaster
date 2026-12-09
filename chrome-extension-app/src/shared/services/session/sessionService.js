@@ -23,7 +23,6 @@ import {
 import { ProblemService } from "../problem/problemService.js";
 
 import { StorageService } from "../storage/storageService.js";
-import { FocusCoordinationService } from "../focus/focusCoordinationService.js";
 import { v4 as uuidv4 } from "uuid";
 import performanceMonitor from "../../utils/performance/PerformanceMonitor.js";
 import { IndexedDBRetryService } from "../storage/indexedDBRetryService.js";
@@ -34,7 +33,7 @@ import logger from "../../utils/logging/logger.js";
 // ============================================================================
 
 /**
- * @typedef {'standard'|'interview-like'|'full-interview'} SessionType
+ * @typedef {'standard'|'interview-like'|'full-interview'|'tracking'} SessionType
  * - 'standard': Regular guided session with full hints available
  * - 'interview-like': Limited hints, mild time pressure
  * - 'full-interview': No hints, strict timing, realistic conditions
@@ -72,7 +71,7 @@ import logger from "../../utils/logging/logger.js";
  * @property {string} id - UUID for the session.
  * @property {string} date - ISO timestamp of session creation.
  * @property {'in_progress'|'completed'} status - Current session status.
- * @property {'generator'|'tracking'} origin - How session was created.
+ * @property {'generator'} [origin] - Set on sessions the generator built. Tracking sessions are identified by session_type, not origin.
  * @property {string} last_activity_time - ISO timestamp of last activity.
  * @property {Array<SessionProblem>} problems - Problems in the session.
  * @property {Array<SessionAttempt>} attempts - Recorded attempts.
@@ -114,7 +113,7 @@ import {
   createEmptySessionSummary,
   createAdHocSessionSummary,
   getMasteryDeltas,
-  updateRelationshipsAndGetPostMastery,
+  getPostSessionMastery,
   getPerformanceMetrics,
   storeSessionSummary
 } from "./sessionSummaryHelpers.js";
@@ -125,8 +124,14 @@ import {
   logSessionAnalytics,
   updateSessionStateWithPerformance
 } from "./sessionAnalyticsHelpers.js";
-// Note: Classification, Tracking, Interview, and HabitLearning helpers should be imported
-// directly by callers - see sessionClassificationHelpers.js, sessionTrackingHelpers.js,
+import { summarizeInterviewPerformance } from "./sessionInterviewHelpers.js";
+import {
+  classifySessionState,
+  getRecommendedAction,
+  getAllSessionsFromDB
+} from "./sessionClassificationHelpers.js";
+// Note: Classification, Interview, and HabitLearning helpers should be imported
+// directly by callers - see sessionClassificationHelpers.js,
 // sessionInterviewHelpers.js, and sessionHabitLearning.js
 
 // Session Creation Lock - Prevents race conditions
@@ -263,7 +268,7 @@ export const SessionService = {
     try {
       // Get mastery state before and after
       const { preSessionMasteryMap } = await getMasteryDeltas();
-      const { postSessionTagMastery, postSessionMasteryMap } = await updateRelationshipsAndGetPostMastery(session);
+      const { postSessionTagMastery, postSessionMasteryMap } = await getPostSessionMastery();
 
       // Get performance metrics
       const performanceMetrics = await getPerformanceMetrics(session, postSessionTagMastery);
@@ -285,7 +290,7 @@ export const SessionService = {
       }
 
       // Create comprehensive summary
-      const sessionSummary = {
+      const baseSummary = {
         session_id: session.id,
         completed_at: new Date().toISOString(),
         performance: performanceMetrics,
@@ -299,6 +304,12 @@ export const SessionService = {
         new_problem_accuracy: session.newProblemAccuracy ?? null,
         review_accuracy: session.reviewAccuracy ?? null,
       };
+
+      // Interview sessions carry a transfer analysis alongside the standard
+      // summary — scored from this session's own attempts against the
+      // learner's non-interview node baselines (sessionInterviewHelpers.js).
+      // Passes through unchanged for standard sessions.
+      const sessionSummary = await summarizeInterviewPerformance(session, baseSummary);
 
       // Update session state with performance data
       try {
@@ -354,18 +365,8 @@ export const SessionService = {
         sessionState.last_progress_date = new Date().toISOString();
       }
 
-      // Call FocusCoordinationService to update focus tags based on performance
-      try {
-        const focusDecision = await FocusCoordinationService.getFocusDecision(sessionState);
-        const updatedSessionState = FocusCoordinationService.updateSessionState(sessionState, focusDecision);
-
-        await StorageService.setSessionState("session_state", updatedSessionState);
-        logger.info(`✅ Session state updated: num_sessions_completed = ${updatedSessionState.num_sessions_completed}, focus_tags = ${updatedSessionState.current_focus_tags?.join(', ')}, performance_level = ${updatedSessionState.performance_level}, progress = ${hasProgress}`);
-      } catch (focusError) {
-        logger.error("❌ Failed to update focus tags, using basic session state:", focusError);
-        await StorageService.setSessionState("session_state", sessionState);
-        logger.info(`✅ Session state updated (without focus update): num_sessions_completed = ${sessionState.num_sessions_completed}`);
-      }
+      await StorageService.setSessionState("session_state", sessionState);
+      logger.info(`✅ Session state updated: num_sessions_completed = ${sessionState.num_sessions_completed}, progress = ${hasProgress}`);
     } catch (error) {
       logger.error("❌ Failed to update session state:", error);
     }
@@ -668,7 +669,10 @@ export const SessionService = {
         ...(sessionType !== 'standard' && sessionData.interviewConfig && {
           interviewConfig: sessionData.interviewConfig,
           interviewMetrics: sessionData.interviewMetrics,
-          createdAt: sessionData.createdAt
+          createdAt: sessionData.createdAt,
+          // Mastered-cell count at the moment this interview ran — the baseline
+          // the "level up" cadence measures new cell mastery against.
+          mastered_cell_count: sessionData.masteredCellCount
         })
       };
 
@@ -728,6 +732,69 @@ export const SessionService = {
     return await this._doGetOrCreateSession(sessionType);
   },
 
+  /**
+   * Retires an in-progress session the classifier says should not be resumed,
+   * so the caller creates a fresh one instead.
+   *
+   * Only classifications whose recommended action is 'expire' are retired —
+   * today `interview_abandoned` (an interview left untouched for 6+ hours) and
+   * `abandoned_at_start` / `draft_expired`. Anything the classifier wants to
+   * ask the user about (`interview_stale`, `stalled_with_progress`) is left
+   * alone and still surfaces the regeneration banner, so a session with real
+   * progress in it is never silently discarded.
+   *
+   * This closes a hole where getOrCreateSessionAtomic matched purely on
+   * (session_type, 'in_progress') with no age check: an interview started
+   * months ago and never attempted stayed in_progress forever, was returned on
+   * every interview request, and classified as abandoned each time — so the
+   * user got the same dead session plus a staleness banner, over and over.
+   * getRecommendedAction already said 'expire'; nothing consulted it here.
+   *
+   * @param {Object} session
+   * @returns {Promise<boolean>} true when the session was expired
+   */
+  async expireIfAbandoned(session) {
+    const classification = classifySessionState(session);
+    if (getRecommendedAction(classification) !== 'expire') return false;
+
+    logger.info(
+      `🗑️ Expiring ${classification} session ${session.id} instead of resuming it`
+    );
+
+    try {
+      // Delete immediately, same as refreshSession's forceNew path — per
+      // Issue #193, expired sessions are never retained for a later sweep.
+      // Automatic cleanup (storageCleanup.js, cleanupStalledSessions) was
+      // deliberately stubbed out when that issue landed, so marking this
+      // 'expired' instead of deleting it would leave an orphaned row behind
+      // forever with nothing left to collect it.
+      await deleteSessionFromDB(session.id);
+      return true;
+    } catch (error) {
+      logger.error(`Failed to expire session ${session.id}, resuming it instead:`, error);
+      return false;
+    }
+  },
+
+  /**
+   * Expires every abandoned in_progress session of this type, not just the one
+   * the atomic lookup happens to return. Orphans (e.g. a zero-attempt session
+   * from weeks ago) otherwise sit in_progress forever behind a newer row.
+   */
+  async expireAbandonedSessions(sessionType) {
+    try {
+      const all = await getAllSessionsFromDB();
+      const candidates = all.filter(
+        (s) => s.status === 'in_progress' && (s.session_type || 'standard') === sessionType
+      );
+      for (const s of candidates) {
+        await this.expireIfAbandoned(s);
+      }
+    } catch (error) {
+      logger.warn(`Abandoned-session sweep failed for ${sessionType}:`, error);
+    }
+  },
+
   async _doGetOrCreateSession(sessionType = 'standard') {
     logger.info(`🔍 _doGetOrCreateSession ENTRY: sessionType=${sessionType}`);
 
@@ -755,8 +822,18 @@ export const SessionService = {
       // Try atomic resume/create to prevent race conditions
       logger.info(`🔍 Attempting atomic resume or create for ${sessionType}...`);
 
+      await this.expireAbandonedSessions(sessionType);
+
       // First try to find existing in_progress sessions using atomic operation
       let session = await getOrCreateSessionAtomic(sessionType, 'in_progress', null);
+
+      // An in_progress record is not automatically resumable — see
+      // expireIfAbandoned. Without this an abandoned session is handed back
+      // forever, because nothing else ever moves it out of in_progress.
+      if (session && await this.expireIfAbandoned(session)) {
+        session = null;
+      }
+
       if (session) {
         logger.info("✅ Found existing in_progress session:", session.id);
         resolveCreation(session);

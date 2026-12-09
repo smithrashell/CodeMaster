@@ -1,3 +1,4 @@
+import { DB_VERSION } from "./core/dbVersion.js";
 import migrationSafety from "./migrations/migrationSafety.js";
 import indexedDBRetry from "../services/storage/indexedDBRetryService.js";
 // Import extracted modules for modular database operations
@@ -32,7 +33,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 48, // 🆙 Added excluded_problems store for permanent not-relevant exclusions
+  version: DB_VERSION,
   db: null,
   pendingConnection: null, // Track pending database connection promises
 
@@ -50,7 +51,7 @@ const dbHelper = {
     console.log('🔧 Attempting to recover with default database configuration...');
     try {
       this.dbName = "CodeMaster";
-      this.version = 48;
+      this.version = DB_VERSION;
       this.db = null;
       this.pendingConnection = null;
 
@@ -201,10 +202,11 @@ const dbHelper = {
   validateDatabaseIntegrity(db) {
     const requiredStores = [
       'attempts', 'problems', 'sessions', 'settings', 'tag_mastery',
-      'standard_problems', 'strategy_data', 'tag_relationships',
-      'problem_relationships', 'pattern_ladders', 'session_analytics',
-      'hint_interactions', 'user_actions', 'error_reports', 
-      'limits', 'session_state', 'backup_storage', 'excluded_problems'
+      'standard_problems', 'strategy_data',
+      'node_relationships', 'session_analytics',
+      'hint_interactions', 'user_actions', 'error_reports',
+      'limits', 'session_state', 'backup_storage', 'excluded_problems',
+      'cell_progress'
     ];
 
     const existingStores = Array.from(db.objectStoreNames);

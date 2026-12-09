@@ -94,8 +94,8 @@ module.exports = (env, argv) => {
             noErrorOnMissing: true,
           },
           {
-            from: "src/shared/constants/LeetCode_Tags_Combined.json",
-            to: "LeetCode_Tags_Combined.json",
+            from: "src/shared/constants/standard_problems_classified.json",
+            to: "standard_problems_classified.json",
             noErrorOnMissing: true,
           },
           {
@@ -163,32 +163,7 @@ module.exports = (env, argv) => {
       ] : [],
       sideEffects: false,
       usedExports: true,
-      splitChunks: {
-        chunks(chunk) {
-          // Don't split background or content chunks - they need single files for Chrome extension
-          return chunk.name !== 'background' && chunk.name !== 'content';
-        },
-        minSize: 10000,
-        maxSize: 250000,
-        cacheGroups: {
-          vendor: {
-            test: /[\\/]node_modules[\\/]/,
-            name: 'vendors',
-            chunks(chunk) {
-              return chunk.name !== 'background' && chunk.name !== 'content';
-            },
-            maxSize: 400000,
-          },
-          common: {
-            name: 'common',
-            minChunks: 2,
-            chunks(chunk) {
-              return chunk.name !== 'background' && chunk.name !== 'content';
-            },
-            maxSize: 200000,
-          },
-        },
-      },
+      splitChunks: false,
       concatenateModules: false, // Disable to save memory
     },
     stats: {

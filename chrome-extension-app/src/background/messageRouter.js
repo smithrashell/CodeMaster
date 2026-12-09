@@ -10,6 +10,7 @@ import { dashboardHandlers } from "./handlers/dashboardHandlers.js";
 import { strategyHandlers } from "./handlers/strategyHandlers.js";
 import { storageHandlers } from "./handlers/storageHandlers.js";
 import { hintHandlers } from "./handlers/hintHandlers.js";
+import { cellTraversalHandlers } from "./handlers/cellTraversalHandlers.js";
 
 /**
  * Main message routing function
@@ -34,6 +35,7 @@ export function routeMessage(request, sendResponse, finishRequest, dependencies 
     ...strategyHandlers,
     ...storageHandlers,
     ...hintHandlers,
+    ...cellTraversalHandlers,
   };
 
   const handler = handlerRegistry[request.type];
@@ -55,7 +57,7 @@ export function routeMessage(request, sendResponse, finishRequest, dependencies 
             interviewLikeUnlocked: true,
             fullInterviewUnlocked: true,
             reasoning: "Fallback mode - all modes available",
-            metrics: { accuracy: 0, masteredTagsCount: 0, totalTags: 0, transferReadinessScore: 0 }
+            metrics: { accuracy: 0, masteredCellCount: 0, practicedCellCount: 0, transferReadinessScore: 0 }
           });
         })
         .finally(finishRequest);

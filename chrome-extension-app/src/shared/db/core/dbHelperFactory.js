@@ -7,12 +7,13 @@
 import * as dbMethods from "./dbHelperMethods.js";
 import * as dbAdvanced from "./dbHelperAdvanced.js";
 import * as scenarioHelpers from "../stores/scenarioHelpers.js";
+import { DB_VERSION } from "./dbVersion.js";
 
 /**
  * Create a database helper with specified configuration
  * @param {Object} config Configuration options
  * @param {string} config.dbName Base database name (default: "CodeMaster")
- * @param {number} config.version Database version (default: 47)
+ * @param {number} config.version Database version (default: current schema version, DB_VERSION)
  * @param {boolean} config.isTestMode Whether this is a test database
  * @param {string} config.testSession Test session identifier for isolation
  * @param {boolean} config.enableLogging Enable debug logging (default: true)
@@ -21,7 +22,7 @@ import * as scenarioHelpers from "../stores/scenarioHelpers.js";
 export function createDbHelper(config = {}) {
   const {
     dbName = "CodeMaster",
-    version = 47,
+    version = DB_VERSION,
     isTestMode = false,
     testSession = null,
     enableLogging = true,

@@ -28,14 +28,14 @@ The services layer provides business logic abstraction between UI components and
 
 ### 🏷️ **TagService** (`tagServices.js`)
 
-**Purpose**: Tag mastery and learning state management
+**Purpose**: DS/technique node mastery and focus-area state management (name predates the node-mastery migration — still keyed by `tag` internally, but values are DS×Technique node ids, not flat LeetCode tags)
 
 **Key Methods:**
-- `getCurrentLearningState()` - Analyzes current mastery across all tags
-- `getIntelligentFocusTags()` - Identifies tags needing focused practice
-- `updateTagMastery()` - Recalculates mastery scores after attempts
+- `getCurrentLearningState()` / `getCurrentTier()` - Returns mastered/focus node ids, ranked by mastery-closeness (`tagServicesHelpers.js`'s `calculateMasteryCloseness`) — the tier classification system these were originally named for was removed; see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`
+- `getIntelligentFocusTags()` - Identifies nodes needing focused practice
+- Mastery recalculation lives in `tag_mastery.js`'s `calculateTagMastery()`, not on `TagService` — `updateTagMastery()` no longer exists
 
-**Integration**: Database (tag_mastery, pattern_ladders), ScheduleService (FSRS calculations)
+**Integration**: Database (tag_mastery, cell_progress), ScheduleService (FSRS calculations). `pattern_ladders` was removed — see `docs/issues/dead-tag-ladder-selection-code.md`.
 
 ### 📈 **AttemptsService** (`attemptsService.js`)
 
@@ -65,13 +65,8 @@ The services layer provides business logic abstraction between UI components and
 - `getTagStrategy()` - Provides contextual hints for algorithm patterns
 - `generatePrimers()` - Creates educational content for algorithm concepts
 
-### 🧠 **ProblemReasoningService** (`problemReasoningService.js`)
-- `generateReasoning()` - Creates "Why This Problem?" explanations
-- `analyzeSelectionContext()` - Provides context for problem recommendations
-
-### 🔗 **ProblemRelationshipService** (`problemRelationshipService.js`)
-- `updateRelationships()` - Maintains problem relationship graph
-- `findSimilarProblems()` - Identifies related problems for recommendations
+### 🧠 **problemReasoningService.js** (`content/services/`)
+- `generateSessionReasons(problems)` - Cell-aware "Why This Problem?" explanations, enriched onto the real selectionReason.type already set by session assembly
 
 ### 🗂️ **StorageService** (`storageService.js`)
 - `getSettings()` - Retrieves user preferences
@@ -239,6 +234,6 @@ All services are located in `chrome-extension-app/src/shared/services/`:
 - `strategyService.js` - Algorithm hints and educational content
 - `dashboardService.js` - Analytics data aggregation
 - `problemReasoningService.js` - Problem selection explanations
-- `problemRelationshipService.js` - Problem similarity analysis
+- `db/stores/relatedProblemSelection.js` - Problem similarity, triggered reviews, skip/prerequisite handling (formerly `problemRelationshipService.js`)
 
 For detailed implementation examples and integration patterns, see the service source files and their corresponding test suites.

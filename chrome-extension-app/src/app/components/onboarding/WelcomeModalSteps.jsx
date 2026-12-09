@@ -51,7 +51,7 @@ export function WelcomeStep() {
                 Adaptive sessions that learn from your mistakes
               </List.Item>
               <List.Item>
-                Pattern ladder progression to build strong foundations
+                Data structure &amp; technique progression to build strong foundations
               </List.Item>
               <List.Item>Pattern recognition training for interviews</List.Item>
               <List.Item>Real-time strategy hints and explanations</List.Item>
@@ -67,13 +67,13 @@ export function FeaturesStep() {
   const features = [
     {
       icon: IconGauge,
-      title: "Dashboard",
+      title: "Overview",
       description: "Track your progress, view statistics, and monitor learning goals",
       color: "blue",
     },
     {
       icon: IconDeviceDesktopAnalytics,
-      title: "Analytics",
+      title: "Progress",
       description: "Deep insights into your problem-solving patterns and improvement areas",
       color: "green",
     },
@@ -85,8 +85,8 @@ export function FeaturesStep() {
     },
     {
       icon: IconCards,
-      title: "Review",
-      description: "Pattern recognition training through problem categorization and analysis",
+      title: "Strategy",
+      description: "Node mastery and your learning path across data structures and techniques",
       color: "purple",
     },
   ];
@@ -136,8 +136,9 @@ export function DashboardStep() {
             <Stack spacing={2} style={{ flex: 1 }}>
               <Text fw={500} size="sm">Focus Areas & Session Creation</Text>
               <Text size="xs" color="dimmed">
-                Your focus areas automatically determine which problems appear in your next session.
-                Struggling with arrays? You&apos;ll get more array problems.
+                Focus areas are the data structure &times; technique pairs CodeMaster is working on next.
+                The algorithm ranks them and draws your next session&apos;s problems from them.
+                You can pick a different one in Settings; it takes effect once your current area is ready to move on.
               </Text>
             </Stack>
           </Group>

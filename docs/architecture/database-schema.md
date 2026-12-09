@@ -2,9 +2,9 @@
 
 ## Database Info
 
-- **Database Name**: "review"
-- **Current Version**: 36 (as of 2025-09-04)
-- **Total Stores**: 17 specialized object stores
+- **Database Name**: "CodeMaster"
+- **Current Version**: check `version` in `src/shared/db/index.js` before quoting a number here — it was 36 as of 2025-09-04 and is 56 now; this doc has fallen behind that field more than once
+- **Total Stores**: count `createObjectStore` calls in `src/shared/db/core/storeCreation.js` rather than trusting a number here — `pattern_ladders` and `tag_relationships`/`tag_taxonomy` (both counted toward the "17" below) have since been deleted, and stores like `cell_progress`, `node_relationships`, and `excluded_problems` have been added
 - **Access Pattern**: Service layer only (components never access directly)
 - **New Features**: Retry-enabled operations, Circuit Breaker patterns, Session conflict resolution
 
@@ -74,22 +74,24 @@
 
 ---
 
-### 4. `problem_relationships` Store
+### 4. `node_relationships` Store
 
-**Purpose**: Store relationships between problems for recommendation engine  
-**Key**: Auto-generated  
-**Indexes**: `by_problemId1`, `by_problemId2`
+**Purpose**: Per-user, decaying pairwise strength between DS/technique nodes — the
+personalization layer for the recommendation engine. Structural relatedness
+(which problems/nodes are related) is no longer stored in IndexedDB at all — it's
+a pure, bundled ground-truth graph derived from each problem's verified solution
+chain (`constants/problemRelatedness.js`), not a learned/seeded store.
+**Key**: Auto-generated
+**Indexes**: `by_node_id1`, `by_node_id2`
 
 **Object Structure**:
 
 ```javascript
 {
-  problemId1: "problem-123",
-  problemId2: "problem-456",
-  relationshipStrength: 0.75,
-  sharedTags: ["array", "hash-table"],
-  difficulty: "similar",
-  lastUpdated: "2024-01-15"
+  node_id1: "array",
+  node_id2: "two pointers",
+  strength: 2.75,
+  updated_at: "2024-01-15T10:30:00Z"
 }
 ```
 
@@ -221,70 +223,32 @@
 
 ---
 
-### 9. `tag_relationships` Store
+### 9. ~~`tag_relationships` Store~~ — removed
 
-**Purpose**: Store tag classifications and relationships for learning progression  
-**Key**: `id` (tag name)  
-**Indexes**: `by_classification`
-
-**Object Structure**:
-
-```javascript
-{
-  id: "array",
-  classification: "Core Concept",     // Tiers: Core Concept, Fundamental Technique, Advanced Technique
-  tier: 1,                            // Numeric tier for progression
-  relatedTags: {
-    "hash-table": 15,                 // Relationship strength scores
-    "two-pointers": 8,
-    "sorting": 12
-  },
-  description: "Fundamental data structure for storing collections",
-  prerequisites: [],                   // Required tags before this one
-  dependents: ["hash-table", "stack", "queue"]
-}
-```
+Renamed `tag_taxonomy` in migration v53, then deleted outright in migration v54. The Core Concept/Fundamental Technique/Advanced Technique tier classification it stored is gone — `TagService.getCurrentTier()` (name kept, logic replaced) now ranks focus areas by mastery-closeness over the bundled node pool instead. See `docs/issues/tier-progression-vs-cell-traversal-overlap.md`.
 
 ---
 
 ### 10. `tag_mastery` Store
 
-**Purpose**: Track user mastery progress for each algorithm pattern  
-**Key**: `tag`  
+**Purpose**: Track mastery progress per DS/technique **node** — despite the store/field name, values are node ids (`array`, `dynamic programming`, ...) from `masteryNodes.js`, not flat LeetCode tags
+**Key**: `tag`
 **Indexes**: `by_tag`
 
-**Object Structure**:
+**Object Structure** (verify against `shared/db/stores/tag_mastery.js` before relying on exact field names — this store has changed shape several times):
 
 ```javascript
 {
-  tag: "array",
-  strength: 0.75,                     // Current mastery strength (0-1)
-  decayScore: 0.85,                   // Decay factor for spaced repetition
-  mastered: false,                    // Whether tag is considered mastered
-
-  // Pattern Ladder Progress
-  coreLadder: [
-    { problemId: "two-sum", completed: true, attempts: 3 },
-    { problemId: "best-time-buy-sell", completed: true, attempts: 2 }
-  ],
-
-  // Performance Metrics
-  totalAttempts: 25,                  // Total problems attempted with this tag
-  successfulAttempts: 20,             // Successful attempts
-  averageTime: 720,                   // Average time per problem (seconds)
-  lastAttempt: "2024-01-15",          // Last attempt date
-
-  // FSRS Integration
-  stability: 3.2,                     // FSRS stability for this tag
-  difficulty: 0.4,                    // FSRS difficulty for this tag
-  retrievability: 0.88,               // Current retrievability
-
-  // Progression Tracking
-  boxLevel: 2,                        // Current Leitner box level
-  nextReview: "2024-01-20",           // Next review date
-  promotionReadiness: 0.85            // Readiness for next level (0-1)
+  tag: "array",                       // node id
+  total_attempts: 25,
+  successful_attempts: 20,
+  attempted_problem_ids: ["two-sum", "..."],  // used to count DISTINCT problems, not just attempts
+  recent_results: [true, false, true, ...],   // fixed-size ring buffer, windowed success rate + hysteresis
+  mastered: false                     // windowed success rate AND minimum-attempts gate, both must hold
 }
 ```
+
+There is no `coreLadder`, `strength`/`decayScore`, or FSRS fields on this record — those belonged to the deleted pattern-ladder/tag-relationship design. FSRS scheduling state lives on the `problems` store (per-problem Leitner box), not per-tag.
 
 ---
 
@@ -302,8 +266,10 @@
   adaptiveMode: true,                 // Enable adaptive sessions
   sessionLength: 8,                   // Default session length
   maxDifficulty: "Medium",            // Easy, Medium, Hard
-  reminderEnabled: true,
-  reminderTime: "09:00",
+  // Real shape is reminder: { enabled, streakAlerts, cadenceNudges, weeklyGoals, reEngagement }
+  // (per-type booleans, not a single reminderEnabled/reminderTime pair) --
+  // see AdaptiveSettingsHelpers.jsx's getDefaultSettings().
+  reminder: { enabled: false, streakAlerts: false, cadenceNudges: false, weeklyGoals: false, reEngagement: false },
   showHints: true,
   showReasoningPrimer: true,
   autoStartTimer: false,
@@ -314,48 +280,9 @@
 
 ---
 
-### 12. `pattern_ladders` Store
+### 12. ~~`pattern_ladders` Store~~ — removed
 
-**Purpose**: Store learning progression ladders for each algorithm pattern  
-**Key**: `tag`  
-**Indexes**: `by_tag`
-
-**Object Structure**:
-
-```javascript
-{
-  tag: "dynamic-programming",
-  currentLevel: 2,                    // Current progression level
-  completionRate: 0.6,                // Overall completion rate
-
-  ladder: [
-    {
-      level: 1,
-      problemId: "climbing-stairs",
-      difficulty: "Easy",
-      mastered: true,
-      attempts: 3,
-      bestTime: 300,
-      lastAttempt: "2024-01-10"
-    },
-    {
-      level: 2,
-      problemId: "house-robber",
-      difficulty: "Medium",
-      mastered: false,
-      attempts: 1,
-      bestTime: 1200,
-      lastAttempt: "2024-01-12"
-    }
-  ],
-
-  // Progression Metadata
-  prerequisiteTags: ["array", "recursion"],
-  nextUnlockTags: ["memoization"],
-  estimatedTimeToMastery: "2-3 weeks",
-  difficultyProgression: ["Easy", "Medium", "Medium", "Hard"]
-}
-```
+Deleted outright in migration v51 ("pattern_ladders is fully dead — nothing reads it"); nothing in the codebase creates, reads, or writes this store anymore. Difficulty progression is now tracked per DS×technique cell in `cell_progress` (keyed by `cell`, not `tag`) — see `docs/traversal-algorithm-spec.md` and `docs/issues/dead-tag-ladder-selection-code.md`.
 
 ---
 
@@ -621,15 +548,16 @@
 
 - `Sessions ↔ Attempts`: `sessions.id = attempts.sessionId`
 - `Problems ↔ Attempts`: `problems.leetCodeID = attempts.problemId`
-- `Tags ↔ Mastery`: `tag_relationships.id = tag_mastery.tag`
-- `Tags ↔ Ladders`: `tag_relationships.id = pattern_ladders.tag`
+- `Cells ↔ Progress`: `pattern_stats.json`'s cell id `= cell_progress.cell`
 - `Sessions ↔ Analytics`: `sessions.id = session_analytics.sessionId`
+
+(`tag_relationships`/`tag_taxonomy` and `pattern_ladders` are both deleted — see the removed-store notes above.)
 
 ### Data Flow Dependencies
 
-- **Session Creation**: `tag_mastery` → `pattern_ladders` → `problems` → `sessions`
+- **Session Creation**: `tag_mastery` → `cell_progress` → `problems` → `sessions`
 - **Attempt Recording**: `attempts` → `sessions` → `tag_mastery` → `session_analytics`
-- **Mastery Calculation**: `attempts` → `tag_mastery` → `pattern_ladders`
+- **Mastery Calculation**: `attempts` → `tag_mastery` → `cell_progress`
 - **Review Scheduling**: `tag_mastery` → `problems` (FSRS algorithm)
 
 ---
@@ -639,9 +567,11 @@
 ### Version History
 
 - **v22-25**: Initial schema with basic stores and strategy system
-- **v26-30**: Enhanced session analytics and FSRS integration  
+- **v26-30**: Enhanced session analytics and FSRS integration
 - **v31-35**: Added retry mechanisms, Circuit Breaker patterns, and advanced hint tracking
-- **v36**: Current version with session conflict resolution and comprehensive error reporting
+- **v36**: Session conflict resolution and comprehensive error reporting
+- **v37-55** (not itemized here — see `migrationOrchestrator.js` for the real per-version log): the DS×Technique node/cell migration — `cell_progress`/`node_relationships` added, `pattern_ladders` deleted (v51), `tag_relationships` renamed to `tag_taxonomy` then deleted (v53/v54)
+- **v56**: current — see `docs/traversal-algorithm-spec.md` for the surrounding feature work
 
 ### Migration Support
 

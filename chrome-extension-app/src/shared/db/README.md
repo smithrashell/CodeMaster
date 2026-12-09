@@ -107,11 +107,10 @@ dbHelper.ensureIndex(store, indexName, keyPath);
 
 **Purpose**: Algorithm pattern mastery tracking
 
-- `calculateTagMastery()` - Recalculates mastery scores across all tags
-- `getTagMastery(tag?)` - Retrieves mastery data for specific tag or all tags
-- `updateTagMasteryScore(tag, delta)` - Adjusts mastery score
-- `getMasteredTags()` - Gets list of mastered algorithm patterns
-- `getWeakTags()` - Identifies struggling patterns needing focus
+- `calculateTagMastery()` - Recalculates mastery for all DS/technique nodes (windowed success rate + hysteresis, not a flat tag score)
+- `getTagMastery(tag?)` - Retrieves mastery data for a specific node id or all nodes
+- `getAllTagMastery()` - Retrieves every node mastery record
+- (`updateTagMasteryScore()`, `getMasteredTags()`, `getWeakTags()` no longer exist — mastery is derived from `total_attempts`/`successful_attempts`/`recent_results` on each node record, not adjusted via a separate score-delta call)
 
 ### 🪜 **pattern_ladder.js**
 
@@ -140,23 +139,19 @@ dbHelper.ensureIndex(store, indexName, keyPath);
 - `updateStandardProblem(slug, updates)` - Updates canonical problem data
 - `importStandardProblems(problemSet)` - Bulk imports problem data
 
-### 🔗 **problem_relationships.js**
+### 🔗 **node_relationships.js**
 
-**Purpose**: Problem similarity and relationship graph
+**Purpose**: Per-user, decaying pairwise strength between DS/technique nodes — the
+personalization layer that used to live in problem_relationships.js, re-scoped from
+problems to the 40 real DS/technique nodes. See `constants/problemRelatedness.js`
+for the STRUCTURAL half (which problems/nodes are related — a pure, bundled
+ground-truth chain graph, no DB) and `relatedProblemSelection.js` for the
+orchestration layer that combines both.
 
-- `updateProblemRelationships(session)` - Updates relationship strengths based on session
-- `getProblemRelationships(problemId)` - Gets related problems
-- `calculateRelationshipStrength(problem1, problem2)` - Computes similarity score
-- `maintainRelationshipGraph()` - Periodic relationship graph maintenance
-
-### 🏗️ **tag_relationships.js**
-
-**Purpose**: Algorithm tag classification and connections
-
-- `getTagRelationships(tag?)` - Retrieves tag relationship data
-- `updateTagRelationships(relationships)` - Updates tag connection strengths
-- `getTagsByClassification(classification)` - Gets tags by tier (Core, Fundamental, Advanced)
-- `calculateTagSimilarity(tag1, tag2)` - Computes tag relationship strength
+- `updateNodeRelationships(attempt)` - Reweights node pairs for one attempt, against the attempt it followed (`getPreviousAttempt`)
+- `getNodeRelationshipsForNode(nodeId)` - Gets every recorded relationship touching a node
+- `weakenNodeRelationshipsForSkip(problemId)` / `weakenNodeRelationshipsForNotRelevant(problemId)` - Skip penalties
+- `hasAttemptedChainNodes(problemId)` - Whether the learner has touched any node in a problem's real chain
 
 ### ⚙️ **limit.js**
 
@@ -212,8 +207,7 @@ request.onupgradeneeded = (event) => {
 ```
 Sessions ↔ Attempts: sessions.id = attempts.sessionId
 Problems ↔ Attempts: problems.leetCodeID = attempts.problemId
-Tags ↔ Mastery: tag_relationships.id = tag_mastery.tag
-Tags ↔ Ladders: tag_relationships.id = pattern_ladders.tag
+Nodes ↔ Mastery: masteryNodes.js node id = tag_mastery.tag
 Sessions ↔ Analytics: sessions.id = session_analytics.sessionId
 ```
 

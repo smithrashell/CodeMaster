@@ -25,11 +25,10 @@ export function useProductivityInsights(appState, productivityData, totalSession
 
       // Reflection insights
       const reflectionData = appState?.reflectionData || {};
-      const reflectionsCount = reflectionData.reflectionsCount || 0;
-      const totalProblems = (appState?.allSessions || [])
-        .filter(s => s.status === 'completed')
-        .reduce((sum, s) => sum + (s.problems?.length || 0), 0);
-      const reflectionRate = totalProblems > 0 ? (reflectionsCount / totalProblems) * 100 : 0;
+      // Same population on both sides (commented attempts / all attempts), as
+      // computed by calculateReflectionInsights -- never exceeds 100%.
+      const totalProblems = reflectionData.totalAttempts || 0;
+      const reflectionRate = reflectionData.reflectionRate || 0;
 
       if (reflectionRate > 75) {
         generatedInsights.push({

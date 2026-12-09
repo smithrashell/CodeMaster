@@ -22,7 +22,7 @@ jest.mock('../../session/interviewService.js', () => ({
   InterviewService: {
     createInterviewSession: jest.fn().mockResolvedValue({
       sessionLength: 5,
-      selectionCriteria: { allowedTags: ['array'], problemMix: { mastered: 0.3, nearMastery: 0.3 }, masteredTags: [], nearMasteryTags: [] },
+      selectionCriteria: { allowedCells: ['array::counting'], problemMix: { mastered: 0.3, nearMastery: 0.3 }, masteredCells: [], nearMasteryCells: [] },
       config: { mode: 'practice' },
       interviewMetrics: {},
       createdAt: new Date().toISOString(),
@@ -38,7 +38,7 @@ jest.mock('../problemNormalizer.js', () => ({
 import {
   createInterviewSession,
   applyProblemMix,
-  filterProblemsByTags,
+  filterProblemsByCells,
   ensureSufficientProblems,
   handleInterviewSessionFallback,
   shuffleArray,
@@ -91,79 +91,145 @@ describe('problemServiceInterview', () => {
   // applyProblemMix
   // -------------------------------------------------------------------
   describe('applyProblemMix', () => {
-    const shuffleFn = (arr) => arr; // identity for deterministic tests
+    const problem = (id, cell, difficulty = 'easy') => ({ id, leetcode_id: id, _cell: cell, _difficulty: difficulty });
 
-    it('distributes problems by mix ratios', () => {
+    it('draws each bucket from its own cells', () => {
       const problems = [
-        { id: 1, Tags: ['array'] },
-        { id: 2, Tags: ['dp'] },
-        { id: 3, Tags: ['tree'] },
+        problem(1, 'array::counting'),
+        problem(2, 'array::greedy'),
+        problem(3, 'binary tree::depth-first search'),
       ];
       const criteria = {
-        problemMix: { mastered: 0.3, nearMastery: 0.3 },
-        masteredTags: ['array'],
-        nearMasteryTags: ['dp'],
+        problemMix: { mastered: 0.34, nearMastery: 0.34, challenging: 0.32 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: ['array::greedy'],
+        stretchCells: ['binary tree::depth-first search'],
       };
-      const result = applyProblemMix(problems, criteria, 3, shuffleFn);
-      expect(result.length).toBeGreaterThan(0);
-      expect(result.length).toBeLessThanOrEqual(3);
+
+      const result = applyProblemMix(problems, criteria, 3);
+
+      expect(result.map((p) => p.id).sort()).toEqual([1, 2, 3]);
     });
 
-    it('handles empty mastered/nearMastery tags', () => {
-      const problems = [{ id: 1, Tags: ['array'] }, { id: 2, Tags: ['dp'] }];
-      const criteria = {
-        problemMix: { mastered: 0.5, nearMastery: 0.5 },
-      };
-      const result = applyProblemMix(problems, criteria, 2, shuffleFn);
-      // When no masteredTags/nearMasteryTags, only challenging fill works
-      expect(result.length).toBeGreaterThanOrEqual(0);
-    });
-
-    it('fills remaining with challenging problems', () => {
+    it('sources the stretch bucket from stretchCells, never from leftovers', () => {
+      // An unrelated cell is present in the pool but is NOT a stretch cell.
+      // The old implementation filled the challenging slice with "anything
+      // not already picked", which would have served it.
       const problems = [
-        { id: 1, Tags: ['graph'] },
-        { id: 2, Tags: ['backtracking'] },
+        problem(1, 'array::counting'),
+        problem(2, 'string::rolling hash'),
       ];
       const criteria = {
-        problemMix: { mastered: 0, nearMastery: 0 },
-        masteredTags: [],
-        nearMasteryTags: [],
+        problemMix: { mastered: 0.5, nearMastery: 0, challenging: 0.5 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
       };
-      const result = applyProblemMix(problems, criteria, 2, shuffleFn);
-      expect(result).toHaveLength(2);
+
+      const result = applyProblemMix(problems, criteria, 2);
+
+      expect(result.map((p) => p.id)).toEqual([1]);
+    });
+
+    it('prefers problems at the cell current difficulty', () => {
+      const problems = [
+        problem(1, 'array::counting', 'easy'),
+        problem(2, 'array::counting', 'medium'),
+      ];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'medium']]),
+      };
+
+      const result = applyProblemMix(problems, criteria, 1);
+
+      expect(result[0].id).toBe(2);
+    });
+
+    it('still serves an off-target problem when nothing on-target exists', () => {
+      // Difficulty targeting is a preference, not a filter — the house style
+      // everywhere else in cell selection.
+      const problems = [problem(1, 'array::counting', 'easy')];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'hard']]),
+      };
+
+      expect(applyProblemMix(problems, criteria, 1)).toHaveLength(1);
+    });
+
+    it('prefers chain-ready problems within a difficulty tier', () => {
+      const problems = [
+        problem(1, 'array::counting', 'easy'),
+        problem(2, 'array::counting', 'easy'),
+      ];
+      const criteria = {
+        problemMix: { mastered: 1, nearMastery: 0, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: [],
+        stretchCells: [],
+        difficultyTargets: new Map([['array::counting', 'easy']]),
+      };
+
+      const result = applyProblemMix(problems, criteria, 1, (p) => p.id === 2);
+
+      expect(result[0].id).toBe(2);
+    });
+
+    it('never serves the same problem in two buckets', () => {
+      const shared = problem(1, 'array::counting');
+      const criteria = {
+        problemMix: { mastered: 0.5, nearMastery: 0.5, challenging: 0 },
+        masteredCells: ['array::counting'],
+        nearMasteryCells: ['array::counting'],
+        stretchCells: [],
+      };
+
+      expect(applyProblemMix([shared], criteria, 2)).toHaveLength(1);
+    });
+
+    it('returns nothing when no bucket has cells to draw from', () => {
+      const criteria = { problemMix: { mastered: 0.5, nearMastery: 0.5 } };
+      expect(applyProblemMix([problem(1, 'array::counting')], criteria, 2)).toEqual([]);
     });
   });
 
   // -------------------------------------------------------------------
-  // filterProblemsByTags
+  // filterProblemsByCells
   // -------------------------------------------------------------------
-  describe('filterProblemsByTags', () => {
-    it('filters by allowed tags', () => {
+  describe('filterProblemsByCells', () => {
+    it('filters by allowed cells', () => {
       const problems = [
-        { id: 1, Tags: ['array', 'hash-table'] },
-        { id: 2, Tags: ['tree'] },
-        { id: 3, Tags: ['graph'] },
+        { id: 1, _cell: 'array::counting' },
+        { id: 2, _cell: 'array::greedy' },
+        { id: 3, _cell: 'binary tree::depth-first search' },
       ];
-      const result = filterProblemsByTags(problems, { allowedTags: ['array'] });
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::counting'] });
       expect(result).toHaveLength(1);
       expect(result[0].id).toBe(1);
     });
 
-    it('returns all problems when no matching tags', () => {
-      const problems = [{ id: 1, Tags: ['tree'] }];
-      const result = filterProblemsByTags(problems, { allowedTags: ['dp'] });
+    it('returns all problems when no matching cells', () => {
+      const problems = [{ id: 1, _cell: 'binary tree::depth-first search' }];
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::greedy'] });
       expect(result).toEqual(problems); // Falls back
     });
 
     it('returns all problems when no criteria', () => {
       const problems = [{ id: 1 }, { id: 2 }];
-      expect(filterProblemsByTags(problems, {})).toEqual(problems);
-      expect(filterProblemsByTags(problems, null)).toEqual(problems);
+      expect(filterProblemsByCells(problems, {})).toEqual(problems);
+      expect(filterProblemsByCells(problems, null)).toEqual(problems);
     });
 
-    it('handles problems with no Tags array', () => {
-      const problems = [{ id: 1 }, { id: 2, Tags: ['array'] }];
-      const result = filterProblemsByTags(problems, { allowedTags: ['array'] });
+    it('handles problems with no _cell (unclassified)', () => {
+      const problems = [{ id: 1 }, { id: 2, _cell: 'array::counting' }];
+      const result = filterProblemsByCells(problems, { allowedCells: ['array::counting'] });
       expect(result).toHaveLength(1);
     });
   });
@@ -172,11 +238,10 @@ describe('problemServiceInterview', () => {
   // ensureSufficientProblems
   // -------------------------------------------------------------------
   describe('ensureSufficientProblems', () => {
-    it('adds problems until session length met', () => {
-      const selected = [{ id: 1 }];
-      const available = [{ id: 1 }, { id: 2 }, { id: 3 }];
-      const result = ensureSufficientProblems(selected, available, 3);
-      expect(result.length).toBeLessThanOrEqual(3);
+    it('tops the session up to the requested length', () => {
+      const result = ensureSufficientProblems([{ id: 1 }], [{ id: 1 }, { id: 2 }, { id: 3 }], 3);
+      expect(result).toHaveLength(3);
+      expect(result.map((p) => p.id).sort()).toEqual([1, 2, 3]);
     });
 
     it('returns selected when already sufficient', () => {
@@ -185,9 +250,20 @@ describe('problemServiceInterview', () => {
       expect(result).toHaveLength(2);
     });
 
+    it('dedups on id, not object identity', () => {
+      // The buckets re-map their candidates, so an identity check would let a
+      // structurally identical copy of an already-picked problem back in.
+      const result = ensureSufficientProblems(
+        [{ id: 1, leetcode_id: 1 }],
+        [{ id: 1, leetcode_id: 1 }, { id: 2, leetcode_id: 2 }],
+        2
+      );
+
+      expect(result.map((p) => p.leetcode_id).sort()).toEqual([1, 2]);
+    });
+
     it('handles empty available', () => {
-      const result = ensureSufficientProblems([{ id: 1 }], [], 3);
-      expect(result).toHaveLength(1);
+      expect(ensureSufficientProblems([{ id: 1 }], [], 3)).toHaveLength(1);
     });
   });
 

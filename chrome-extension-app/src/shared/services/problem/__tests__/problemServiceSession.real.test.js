@@ -39,8 +39,8 @@ jest.mock('../../../db/stores/tag_mastery.js', () => ({
   getTagMastery: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock('../../../db/stores/problem_relationships.js', () => ({
-  selectOptimalProblems: jest.fn((probs) => probs),
+jest.mock('../../../db/stores/relatedProblemSelection.js', () => ({
+  scoreNewProblemCandidates: jest.fn((probs) => probs),
   getRecentAttempts: jest.fn().mockResolvedValue([]),
   getFailureTriggeredReviews: jest.fn().mockResolvedValue([]),
 }));
@@ -53,12 +53,14 @@ jest.mock('../../../db/stores/sessionAnalytics.js', () => ({
   getRecentSessionAnalytics: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock('../../../utils/leitner/patternLadderUtils.js', () => ({
-  getPatternLadders: jest.fn().mockResolvedValue({}),
+jest.mock('../../../db/stores/problemSelectionHelpers.js', () => ({
+  ...jest.requireActual('../../../db/stores/problemSelectionHelpers.js'),
+  loadAvailableProblemsForSelection: jest.fn().mockResolvedValue({ availableProblems: [] }),
 }));
 
-jest.mock('../../../db/stores/tag_relationships.js', () => ({
-  getTagRelationships: jest.fn().mockResolvedValue({}),
+jest.mock('../../../db/stores/cellProblemSelection.js', () => ({
+  selectReplacementProblemsForCells: jest.fn().mockResolvedValue([]),
+  rankDueReviews: jest.fn((problems) => Promise.resolve(problems)),
 }));
 
 jest.mock('../problemServiceHelpers.js', () => ({
@@ -84,7 +86,7 @@ import {
   getExistingProblemsAndExcludeIds,
 } from '../problemServiceSession.js';
 
-import { getRecentAttempts, getFailureTriggeredReviews, selectOptimalProblems } from '../../../db/stores/problem_relationships.js';
+import { getRecentAttempts, getFailureTriggeredReviews, scoreNewProblemCandidates } from '../../../db/stores/relatedProblemSelection.js';
 import { ScheduleService, isRecentlyAttempted } from '../../schedule/scheduleService.js';
 import { StorageService } from '../../storage/storageService.js';
 import { fetchAdditionalProblems, fetchAllProblems } from '../../../db/stores/problems.js';
@@ -92,6 +94,7 @@ import { getTagMastery } from '../../../db/stores/tag_mastery.js';
 import { applySafetyGuardRails } from '../../../utils/session/sessionBalancing.js';
 import { getRecentSessionAnalytics } from '../../../db/stores/sessionAnalytics.js';
 import { enrichReviewProblem, filterValidReviewProblems } from '../problemServiceHelpers.js';
+import { selectReplacementProblemsForCells, rankDueReviews } from '../../../db/stores/cellProblemSelection.js';
 
 describe('problemServiceSession', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -191,6 +194,48 @@ describe('problemServiceSession', () => {
       const count = await addReviewProblemsToSession(session, 10, false, []);
       expect(count).toBe(0);
     });
+
+    it('ranks equally-due candidates by active-cell affinity before slicing to available slots', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { id: 1, leetcode_id: 1, title: 'Far', difficulty: 'Easy', tags: ['array'], box_level: 2, cell: 'graph::dfs' },
+        { id: 2, leetcode_id: 2, title: 'Near', difficulty: 'Easy', tags: ['array'], box_level: 2, cell: 'array::two pointers' },
+      ]);
+      enrichReviewProblem.mockImplementation((p) => Promise.resolve(p));
+      filterValidReviewProblems.mockImplementation((probs) => probs.filter(p => p && p.id && p.title && p.difficulty && p.tags));
+      // Simulate the active-cell affinity ranking putting the same-cell problem first.
+      rankDueReviews.mockImplementationOnce((problems) =>
+        Promise.resolve([...problems].sort((a) => (a.cell === 'array::two pointers' ? -1 : 1)))
+      );
+
+      // sessionLength=4, reviewSlots = ceil(4*0.3) = 2 -- both candidates fit here,
+      // so instead assert the ranking helper was actually consulted with the
+      // full equally-due candidate set before the slice happened.
+      const session = [];
+      await addReviewProblemsToSession(session, 4, false, []);
+
+      expect(rankDueReviews).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ cell: 'graph::dfs' }),
+          expect.objectContaining({ cell: 'array::two pointers' }),
+        ])
+      );
+    });
+
+    it('never excludes or delays a due review because of cell affinity -- only reorders', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { id: 1, leetcode_id: 1, title: 'Far', difficulty: 'Easy', tags: ['array'], box_level: 2, cell: 'graph::dfs' },
+      ]);
+      enrichReviewProblem.mockImplementation((p) => Promise.resolve(p));
+      filterValidReviewProblems.mockImplementation((probs) => probs.filter(p => p && p.id && p.title && p.difficulty && p.tags));
+      // Even if ranking would push it last among a larger set, a single due
+      // review with an open slot must still be added.
+      rankDueReviews.mockImplementationOnce((problems) => Promise.resolve(problems));
+
+      const session = [];
+      const count = await addReviewProblemsToSession(session, 10, false, []);
+      expect(count).toBe(1);
+      expect(session[0].id).toBe(1);
+    });
   });
 
   // -------------------------------------------------------------------
@@ -238,7 +283,7 @@ describe('problemServiceSession', () => {
       fetchAdditionalProblems.mockResolvedValue([
         { id: 10, leetcode_id: 10, title: 'Valid Parentheses', difficulty: 'Easy', tags: ['stack'] },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = [];
       await addNewProblemsToSession({
@@ -253,6 +298,29 @@ describe('problemServiceSession', () => {
       expect(session.length).toBeGreaterThan(0);
     });
 
+    it('tags added problems with selectionReason.type "new_problem"', async () => {
+      fetchAdditionalProblems.mockResolvedValue([
+        { id: 10, leetcode_id: 10, title: 'Valid Parentheses', difficulty: 'Easy', tags: ['stack'] },
+      ]);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
+
+      const session = [];
+      await addNewProblemsToSession({
+        sessionLength: 5,
+        sessionProblems: session,
+        excludeIds: new Set(),
+        userFocusAreas: ['array'],
+        currentAllowedTags: ['array', 'stack'],
+        currentDifficultyCap: 'Medium',
+        isOnboarding: true,
+      });
+
+      // sessionService.js's checkAndCompleteSession splits new-vs-review
+      // accuracy off this exact value -- see
+      // docs/issues/new-vs-review-performance-split.md.
+      expect(session[0].selectionReason).toEqual({ type: 'new_problem' });
+    });
+
     it('fills entire session with new problems when no reviews are present and auto mode', async () => {
       fetchAdditionalProblems.mockResolvedValue([
         { id: 10, leetcode_id: 10, title: 'Problem A', difficulty: 'Easy', tags: ['array'], slug: 'problem-a' },
@@ -261,7 +329,7 @@ describe('problemServiceSession', () => {
         { id: 13, leetcode_id: 13, title: 'Problem D', difficulty: 'Easy', tags: ['string'], slug: 'problem-d' },
         { id: 14, leetcode_id: 14, title: 'Problem E', difficulty: 'Medium', tags: ['hash table'], slug: 'problem-e' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = []; // No reviews present
       await addNewProblemsToSession({
@@ -286,7 +354,7 @@ describe('problemServiceSession', () => {
         { id: 13, leetcode_id: 13, title: 'Problem D', difficulty: 'Easy', tags: ['string'], slug: 'problem-d' },
         { id: 14, leetcode_id: 14, title: 'Problem E', difficulty: 'Medium', tags: ['hash table'], slug: 'problem-e' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = []; // No reviews present
       await addNewProblemsToSession({
@@ -309,7 +377,7 @@ describe('problemServiceSession', () => {
         { id: 11, leetcode_id: 11, title: 'New Problem 2', difficulty: 'Easy', tags: ['array'], slug: 'new-problem-2' },
         { id: 12, leetcode_id: 12, title: 'New Problem 3', difficulty: 'Easy', tags: ['array'], slug: 'new-problem-3' },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
 
       const session = [
         { id: 1, leetcode_id: 1, title: 'Review 1', difficulty: 'Easy', tags: ['array'] },
@@ -369,11 +437,11 @@ describe('problemServiceSession', () => {
       getTagMastery.mockResolvedValue([
         { tag: 'array', mastered: false, totalAttempts: 5, successfulAttempts: 3 },
       ]);
-      selectOptimalProblems.mockImplementation((probs) => probs);
+      scoreNewProblemCandidates.mockImplementation((probs) => probs);
       const candidates = [{ id: 1 }, { id: 2 }, { id: 3 }];
       const result = await selectNewProblems(candidates, 2, false);
       expect(result).toHaveLength(2);
-      expect(selectOptimalProblems).toHaveBeenCalled();
+      expect(scoreNewProblemCandidates).toHaveBeenCalled();
     });
 
     it('falls back on scoring error', async () => {
@@ -423,6 +491,25 @@ describe('problemServiceSession', () => {
     it('handles errors gracefully', async () => {
       ScheduleService.getDailyReviewSchedule.mockRejectedValue(new Error('fail'));
       expect(await addPassiveMasteredReviews([], 5, false)).toBe(0);
+    });
+
+    it('ranks mastered filler candidates by active-cell affinity before slicing', async () => {
+      ScheduleService.getDailyReviewSchedule.mockResolvedValue([
+        { id: 1, leetcode_id: 1, title: 'Far', difficulty: 'Easy', tags: ['array'], box_level: 7, cell: 'graph::dfs' },
+        { id: 2, leetcode_id: 2, title: 'Near', difficulty: 'Easy', tags: ['array'], box_level: 7, cell: 'array::two pointers' },
+      ]);
+      enrichReviewProblem.mockImplementation((p) => Promise.resolve(p));
+      filterValidReviewProblems.mockImplementation((probs) => probs.filter(p => p && p.id && p.title && p.difficulty && p.tags));
+
+      const session = [];
+      await addPassiveMasteredReviews(session, 5, false);
+
+      expect(rankDueReviews).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ cell: 'graph::dfs' }),
+          expect.objectContaining({ cell: 'array::two pointers' }),
+        ])
+      );
     });
   });
 
@@ -479,6 +566,98 @@ describe('problemServiceSession', () => {
         'Hard'
       );
       expect(result.guardRailResult.needsRebalance).toBe(true);
+    });
+
+    it('sources replacements for a removed new-problem (cell-selected) Hard entry from the cell model', async () => {
+      StorageService.getSessionState.mockResolvedValue({
+        escape_hatches: { sessions_at_current_difficulty: 3, current_promotion_type: 'normal' },
+      });
+      getRecentSessionAnalytics.mockResolvedValue([{ accuracy: 0.3 }]);
+      applySafetyGuardRails.mockReturnValue({
+        needsRebalance: true,
+        message: 'too many hard problems',
+        guardRailType: 'poor_performance_protection',
+        excessHard: 1,
+        replacementDifficulty: 'Medium',
+      });
+      selectReplacementProblemsForCells.mockResolvedValueOnce([
+        { id: 42, difficulty: 'Medium', cell: 'array::two pointers' },
+      ]);
+
+      // Explicit new_problem tag -- this is what addNewProblemsToSession-sourced
+      // problems look like (see normalizedNewProblems).
+      const session = [{
+        id: 1, difficulty: 'Hard', leetcode_id: 1, cell: 'array::two pointers',
+        selectionReason: { type: 'new_problem' },
+      }];
+      const { rebalancedSession } = await checkSafetyGuardRails(session, 'Hard');
+
+      expect(selectReplacementProblemsForCells).toHaveBeenCalledWith(
+        ['array::two pointers'], 1, 'Medium', expect.any(Array), expect.any(Set)
+      );
+      const replacement = rebalancedSession.find((p) => p.id === 42);
+      expect(replacement).toBeTruthy();
+      // Tagged so the new-vs-review accuracy split still classifies it correctly.
+      expect(replacement.selectionReason).toEqual({ type: 'new_problem' });
+      expect(rebalancedSession.some((p) => p.id === 1)).toBe(false);
+    });
+
+    it('sources replacements for a removed review-sourced Hard entry from the DUE-REVIEW pool, not the available-new-problems pool', async () => {
+      StorageService.getSessionState.mockResolvedValue({
+        escape_hatches: { sessions_at_current_difficulty: 3, current_promotion_type: 'normal' },
+      });
+      getRecentSessionAnalytics.mockResolvedValue([{ accuracy: 0.3 }]);
+      applySafetyGuardRails.mockReturnValue({
+        needsRebalance: true,
+        message: 'too many hard problems',
+        guardRailType: 'poor_performance_protection',
+        excessHard: 1,
+        replacementDifficulty: 'Medium',
+      });
+      ScheduleService.getDailyReviewSchedule.mockResolvedValueOnce([
+        { id: 99, leetcode_id: 99, title: 'Due Review', difficulty: 'Medium', tags: ['array'], cell: 'array::two pointers' },
+      ]);
+      selectReplacementProblemsForCells.mockResolvedValueOnce([
+        { id: 99, difficulty: 'Medium', cell: 'array::two pointers' },
+      ]);
+
+      const session = [{
+        id: 1, difficulty: 'Hard', leetcode_id: 1, cell: 'array::two pointers',
+        selectionReason: { type: 'learning_review' },
+      }];
+      const { rebalancedSession } = await checkSafetyGuardRails(session, 'Hard');
+
+      // Called with the due-review pool (built from ScheduleService), not
+      // loadAvailableProblemsForSelection's unattempted-only pool.
+      expect(selectReplacementProblemsForCells).toHaveBeenCalledWith(
+        ['array::two pointers'], 1, 'Medium', expect.arrayContaining([expect.objectContaining({ id: 99 })]), expect.any(Set)
+      );
+      const replacement = rebalancedSession.find((p) => p.id === 99);
+      expect(replacement).toBeTruthy();
+      // Tagged as a review, not a new problem -- must not corrupt session
+      // composition or the new-vs-review accuracy split.
+      expect(replacement.selectionReason).toEqual({ type: 'learning_review' });
+    });
+
+    it('never falls back to tag/ladder scoring -- returns fewer replacements than needed when a cell has no data', async () => {
+      StorageService.getSessionState.mockResolvedValue({
+        escape_hatches: { sessions_at_current_difficulty: 3, current_promotion_type: 'normal' },
+      });
+      getRecentSessionAnalytics.mockResolvedValue([{ accuracy: 0.3 }]);
+      applySafetyGuardRails.mockReturnValue({
+        needsRebalance: true,
+        message: 'too many hard problems',
+        guardRailType: 'poor_performance_protection',
+        excessHard: 1,
+        replacementDifficulty: 'Medium',
+      });
+
+      // No `cell` field on the removed problem at all (legacy/malformed data).
+      const session = [{ id: 1, difficulty: 'Hard', leetcode_id: 1, selectionReason: { type: 'new_problem' } }];
+      const { rebalancedSession } = await checkSafetyGuardRails(session, 'Hard');
+
+      expect(selectReplacementProblemsForCells).not.toHaveBeenCalled();
+      expect(rebalancedSession).toEqual([]);
     });
   });
 

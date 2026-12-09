@@ -2,21 +2,20 @@ import {
   createAttemptsStore,
   createLimitsStore,
   createSessionStateStore,
-  createProblemRelationshipsStore,
+  createNodeRelationshipsStore,
   createProblemsStore,
   createSessionsStore,
   createStandardProblemsStore,
   createBackupStorageStore,
-  createTagRelationshipsStore,
   createTagMasteryStore,
   createSettingsStore,
-  createPatternLaddersStore,
   createSessionAnalyticsStore,
   createStrategyDataStore,
   createHintInteractionsStore,
   createUserActionsStore,
   createErrorReportsStore,
-  createExcludedProblemsStore
+  createExcludedProblemsStore,
+  createCellProgressStore
 } from "../core/storeCreation.js";
 
 import { backupIndexedDB } from "./backupDB.js";
@@ -63,7 +62,90 @@ export function handleDatabaseUpgrade(event) {
  */
 function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion) {
   console.log(`🔄 Checking for version-specific migrations: ${oldVersion} → ${newVersion}`);
-  
+
+  // Migration to version 51: pattern_ladders is fully dead -- nothing reads
+  // it anymore (mastery gating, problem selection, and dashboard display
+  // were all moved onto the DS×Technique cell model, see
+  // docs/traversal-algorithm-spec.md). Drop the store for existing installs.
+  if (oldVersion < 51 && newVersion >= 51 && db.objectStoreNames.contains("pattern_ladders")) {
+    db.deleteObjectStore("pattern_ladders");
+    console.log("🗑️ Migration v51: Deleted dead pattern_ladders store");
+  }
+
+  // Migration to version 52: problem_relationships was built on tag-cooccurrence
+  // guessing (calculateTagSimilarity) at the PROBLEM level. Replaced by
+  // constants/problemRelatedness.js (a pure ground-truth chain/cell graph) +
+  // db/stores/node_relationships.js (the per-user personalization layer,
+  // re-scoped to NODES). Old problem-keyed rows don't map onto the new
+  // node-keyed schema, so this is a drop, not a data migration --
+  // node_relationships starts empty and grows from live attempts, same as
+  // problem_relationships originally did.
+  if (oldVersion < 52 && newVersion >= 52 && db.objectStoreNames.contains("problem_relationships")) {
+    db.deleteObjectStore("problem_relationships");
+    console.log("🗑️ Migration v52: Deleted problem_relationships store (replaced by node_relationships)");
+  }
+
+  // Migration to version 53: tag_relationships renamed to tag_taxonomy to
+  // match the current DS×Technique system's naming -- same keyPath/index
+  // shape, so this is a rename via drop-and-recreate (IndexedDB has no
+  // native rename), not a schema redesign. createTagTaxonomyStore (called
+  // below in executeStoreCreationOperations) creates the new store fresh;
+  // onboardingService.js's isMissingStandardData check treats the empty
+  // store as needing a seed, which also fixes the separate staleness bug
+  // where tag_relationships only ever checked "is the store non-empty",
+  // never whether its records were current.
+  if (oldVersion < 53 && newVersion >= 53 && db.objectStoreNames.contains("tag_relationships")) {
+    db.deleteObjectStore("tag_relationships");
+    console.log("🗑️ Migration v53: Deleted tag_relationships store (renamed to tag_taxonomy)");
+  }
+
+  // Migration to version 54: tag_taxonomy is fully dead. Its classification/
+  // mastery-threshold fields are already duplicated per-node in bundled
+  // node_mastery.json (masteryNodes.js), and its related_tags co-occurrence
+  // graph was replaced by node_relationships (the ground-truth chain graph,
+  // v52). Tier progression itself was retired in favor of the DS×Technique
+  // cell model's mastery-closeness ranking (tagServices.js/
+  // tagServicesHelpers.js), so nothing reads this store anymore. Drop it.
+  if (oldVersion < 54 && newVersion >= 54 && db.objectStoreNames.contains("tag_taxonomy")) {
+    db.deleteObjectStore("tag_taxonomy");
+    console.log("🗑️ Migration v54: Deleted dead tag_taxonomy store");
+  }
+
+  // Migration to version 55: three session_state rows -- tier_progress_Core
+  // Concept, tier_progress_Fundamental Technique, tier_progress_Advanced
+  // Technique -- were written by checkTierProgression, deleted alongside the
+  // rest of tier progression (v54 above). Unlike a dead STORE, deleting
+  // tag_taxonomy doesn't touch individual ROWS inside session_state (still a
+  // live store for active_cells/next_cell_override/etc.), so these three
+  // rows are permanently orphaned in any existing user's real database.
+  // Delete them explicitly.
+  if (oldVersion < 55 && newVersion >= 55 && db.objectStoreNames.contains("session_state")) {
+    const sessionStateStore = transaction.objectStore("session_state");
+    for (const staleKey of [
+      "tier_progress_Core Concept",
+      "tier_progress_Fundamental Technique",
+      "tier_progress_Advanced Technique"
+    ]) {
+      sessionStateStore.delete(staleKey);
+    }
+    console.log("🗑️ Migration v55: Deleted orphaned tier_progress_* session_state rows");
+  }
+
+  // Migration to version 56: strategy_data was keyed on LeetCode tags (keyPath
+  // "tag", 68 entries) and carried a `strategies[].when` array of cross-tag
+  // tips. Measured against the 204 live cells that array had a real tip for 58,
+  // filler for 22, and nothing for 110 -- so per-problem strategy moved onto
+  // each problem's own verified solution chain (constants/solutionChain.js) and
+  // this store was re-scoped to NODE-level primer content only (keyPath
+  // "node", 42 entries, see scripts/generate_strategy_data.js). IndexedDB
+  // can't change a keyPath in place, and the old by_patterns/by_related indexes
+  // point at deleted fields, so drop and let createStrategyDataStore recreate
+  // it; onboardingService reseeds the empty store from the bundle.
+  if (oldVersion < 56 && newVersion >= 56 && db.objectStoreNames.contains("strategy_data")) {
+    db.deleteObjectStore("strategy_data");
+    console.log("🗑️ Migration v56: Dropped tag-keyed strategy_data store (re-scoped to node-keyed primer content)");
+  }
+
   // Migration to version 45: Fix attempts store autoIncrement issue
   if (oldVersion < 45 && newVersion >= 45) {
     console.log("🔧 Migration v45: Fixing attempts store schema (removing autoIncrement)");
@@ -188,14 +270,13 @@ function createCoreDataStores(db, transaction) {
   createAttemptsStore(db);
   createLimitsStore(db);
   createSessionStateStore(db);
-  createProblemRelationshipsStore(db, transaction);
+  createNodeRelationshipsStore(db);
   createProblemsStore(db);
   createSessionsStore(db, transaction);
-  createStandardProblemsStore(db);
-  createTagRelationshipsStore(db, transaction);
+  createStandardProblemsStore(db, transaction);
   createTagMasteryStore(db);
-  createPatternLaddersStore(db);
   createExcludedProblemsStore(db);
+  createCellProgressStore(db);
 }
 
 /**

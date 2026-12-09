@@ -3,6 +3,8 @@
 ## Status
 **Accepted** - Implemented with 13-store schema in Database v25
 
+> **Update note**: the store list and diagrams below reflect the schema as of v25 and are now historical. `pattern_ladders` and `tag_relationships` (renamed `tag_taxonomy`) were both deleted in later migrations (v51 and v54) and replaced by a DS×Technique cell/node model — see `docs/traversal-algorithm-spec.md` and `docs/issues/dead-tag-ladder-selection-code.md`. The IndexedDB-vs-alternatives decision itself still holds; only the schema example below is stale. Left as-written rather than edited in place, per this doc's own nature as a point-in-time record.
+
 ## Context
 CodeMaster requires persistent local storage for user progress, problem data, learning analytics, and spaced repetition scheduling. We needed to choose a storage solution that could handle complex relationships, large datasets, and provide good performance for our learning algorithms.
 
@@ -61,7 +63,7 @@ review (Database v25)
 ├── session_analytics    # Detailed session performance analysis  
 ├── strategy_data        # Algorithm hints and educational content
 ├── tag_relationships    # Tag classification and connections
-├── problem_relationships # Problem similarity graph
+├── node_relationships    # Per-user node relationship strength
 ├── limits               # Time and attempt constraints
 ├── settings             # User preferences and configuration
 └── backup_storage       # Database backup and recovery
