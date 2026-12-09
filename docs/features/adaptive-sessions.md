@@ -174,7 +174,22 @@ Only rule 4 changes the session: `checkSafetyGuardRails` rebalances solely when 
 | `interview-like` | 3-5 | max 2 | 1.5x normal, soft limits (Easy 22 min, Medium 37, Hard 60) | max 2 |
 | `full-interview` | 3-4 | none | 1.0x, hard cutoff (Easy 15 min, Medium 25, Hard 40) | off |
 
-Both interview modes draw 60% from mastered cells and 30% from near-mastery cells, with the last 10% "challenging" (interview-like) or "wildcard" (full). Interview-like unlocks at 70% recent accuracy (`INTERVIEW_LIKE_MIN_ACCURACY`) once you have practiced in at least 3 cells; full interview uses your Readiness Threshold setting (default 0.8, never below 0.7). If assembling an interview session fails, `handleInterviewSessionFallback` builds a standard adaptive session instead, so the user always gets problems.
+Both interview modes draw 60% from mastered cells and 30% from near-mastery cells, with the last 10% "challenging" (interview-like) or "wildcard" (full).
+
+**Readiness is advisory, not a gate.** `assessInterviewReadiness` computes whether each mode is "unlocked", and the settings page shows the result:
+
+- **Interview-like**: accuracy of at least 70% over your last 5 sessions (`INTERVIEW_LIKE_MIN_ACCURACY`), and at least 3 DS×technique cells with a real attempt (`MIN_PRACTICED_CELLS_FOR_INTERVIEW`).
+- **Full interview**: everything above, plus at least `MIN_MASTERED_CELLS_FOR_FULL` mastered cells, and both your transfer-readiness score and recent accuracy at or above your **Readiness Threshold** setting (default 0.8, never below 0.7).
+
+But nothing blocks you from using a mode you have not unlocked. In `InterviewModeControls` both options are hard-coded `disabled: false`, and the session creation path (`resolveAutoSessionType` in `sessionTypeResolver.js`) never calls the readiness check. The result only drives the explanatory text under the Interview Mode setting. The settings hook (`useInterviewReadiness`) and the `getInterviewReadiness` message handler both fall back to "everything unlocked" on a timeout or error, so a failure there is invisible.
+
+What does decide *when* an interview session happens is your **Interview Frequency** setting (`shouldCreateInterviewSession` in `sessionInterviewHelpers.js`):
+
+- `manual`: never automatic. The content script offers a choice banner.
+- `weekly`: due once 7 days have passed since your last interview, with no readiness or mastery check.
+- `level-up`: due when you have at least `MIN_MASTERED_CELLS_FOR_FULL` mastered cells and more than the count recorded on your last interview.
+
+If assembling an interview session fails, `handleInterviewSessionFallback` builds a standard adaptive session instead, so the user always gets problems.
 
 ## Where to look when a session looks wrong
 
