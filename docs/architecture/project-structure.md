@@ -509,7 +509,7 @@ docs/
 
 **Tests:**
 - Unit tests: `src/**/__tests__/`
-- Integration tests: `browser-tests/`
+- In-extension tests: `src/background/core-business-tests.js` (dev build only; run from the service worker console)
 - Test utilities: `test/`
 
 **Configuration:**

@@ -1,6 +1,6 @@
 {
   "name": "codemaster",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -16,11 +16,7 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "test:ci": "jest --coverage --watchAll=false",
-    "test:all": "node test-everything.js",
-    "test:critical": "node test-everything.js --critical",
-    "test:production": "node test-everything.js --production",
-    "test:verbose": "node test-everything.js --verbose"
+    "test:ci": "jest --coverage --watchAll=false"
   },
   "keywords": [],
   "author": "",

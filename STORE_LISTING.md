@@ -40,7 +40,7 @@ Practice on LeetCode, track progress in CodeMaster:
 
 • **Automatic Problem Capture**: Click one button to log attempts—no manual data entry
 • **Built-In Timer**: Track time spent without switching tabs
-• **Smart Hint System**: 50+ algorithm-specific strategy guides with progressive hint disclosure
+• **Hint Ladder**: Reveal hints one rung at a time (Structure, Technique, Target complexity, then Approach) and use only what you need
 • **Content Script Overlay**: Lightweight interface floats on LeetCode pages—zero friction
 
 Works on every LeetCode problem page. No account linking required.
@@ -136,7 +136,7 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 
 • **Privacy-First Design** - 100% local storage, zero cloud dependencies, no tracking, complete data control
 
-• **Smart Hint System** - 50+ algorithm-specific strategy guides with progressive disclosure (pattern → approach → optimization)
+• **Hint Ladder** - Progressive hints revealed one rung at a time: Structure, Technique, Target complexity, then Approach
 
 ---
 
@@ -169,23 +169,31 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 
 ## Screenshots Captions
 
+Upload up to 5 from `screenshots/store/` (1280x800).
+
 ### Screenshot 1: Dashboard - Progress Overview
-"Track mastery across data structures and techniques with clear visualizations"
+"Your progress at a glance: problems solved, success rate, hints used, and live progress on your focus areas"
 
-### Screenshot 2: Session Generator
-"Adaptive sessions automatically select optimal problems based on your learning state"
+### Screenshot 2: Focus Areas
+"Focus areas chosen for you: every data structure × technique pair ranked by how close you are to mastering it"
 
-### Screenshot 3: Analytics Dashboard
-"Data-driven insights show exactly where to focus your practice time"
+### Screenshot 3: LeetCode Integration
+"Lives right on LeetCode: generate a session, check stats and adjust settings without leaving the problem list"
 
-### Screenshot 4: LeetCode Integration
-"Seamless one-click problem tracking directly on LeetCode problem pages"
+### Screenshot 4: Problem Generator
+"Each problem is picked for your current focus area, with a clear reason why it was selected"
 
-### Screenshot 5: Learning Path
+### Screenshot 5: Timer + Hint Ladder
+"Built-in timer and a four-step hint ladder: reveal only as much help as you need"
+
+### Screenshot 6: Learning Path
 "The data-structure × technique grid shows what you've covered and what comes next"
 
-### Screenshot 6: Node Mastery
-"Visual mastery tracking across data structures and techniques at a glance"
+### Screenshot 7: Problem Submission
+"Log every attempt with your perceived difficulty and a quick reflection, which shapes when it returns for review"
+
+### Screenshot 8: Settings
+"Adaptive sessions, time limits, interview mode and practice reminders in one panel"
 
 ---
 

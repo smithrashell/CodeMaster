@@ -222,7 +222,9 @@ export function initializeDebugConsoleCommands(
   resetAllPageTours,
   resetPageTour
 ) {
-  if (typeof window !== 'undefined') {
+  // Development only: these commands can reset or force-complete onboarding,
+  // so they must not be reachable from a user's console in a store build.
+  if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
     window.debugOnboarding = {
       checkAllPagesStatus: () => debugCheckAllPagesStatus(checkPageTourStatus),
       getFullRecord: () => debugGetFullOnboardingRecord(checkContentOnboardingStatus),
