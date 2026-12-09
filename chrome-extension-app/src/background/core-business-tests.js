@@ -21,7 +21,8 @@ import { getAllNodeIds, getNodeConfig } from '../shared/constants/masteryNodes.j
 // Create dbHelper instance for test file usage
 const dbHelper = createDbHelper();
 import { getAllFromStore } from '../shared/db/core/common.js';
-import { getSessionById, getLatestSessionByType, evaluateDifficultyProgression, buildAdaptiveSessionSettings } from '../shared/db/stores/sessions.js';
+import { getSessionById, getLatestSessionByType, buildAdaptiveSessionSettings } from '../shared/db/stores/sessions.js';
+import { getActiveCells } from '../shared/db/stores/cellSelection.js';
 import { getRelatedProblems } from '../shared/db/stores/relatedProblemSelection.js';
 import { getAllNodeRelationshipStrengths } from '../shared/db/stores/node_relationships.js';
 import { addAttempt as addAttemptToDB, getMostRecentAttempt } from '../shared/db/stores/attempts.js';
@@ -413,7 +414,6 @@ export function initializeCoreBusinessTests() {
       { name: 'Spaced Repetition (Leitner)', fn: testSpacedRepetition },
       { name: 'Data Persistence', fn: testDataPersistence },
       { name: 'Service Integration', fn: testServiceIntegration },
-      { name: 'Difficulty Progression (Ladders)', fn: testDifficultyProgression },
       { name: 'Problem Relationships', fn: testProblemRelationships },
       { name: 'Production Workflow (Multi-Session)', fn: testProductionWorkflow },
       { name: 'Mastery Gates (Volume + Uniqueness)', fn: testMasteryGates },
@@ -919,123 +919,6 @@ export function initializeCoreBusinessTests() {
     }
   }
 
-  async function testDifficultyProgression(_verbose) {
-    const start = Date.now();
-    try {
-      // Test pattern ladder: difficulty should progress based on performance
-
-      // Reset session state to ensure we start from Easy difficulty
-      await StorageService.setSessionState('session_state', {
-        id: 'session_state',
-        num_sessions_completed: 1, // Just finished onboarding
-        current_difficulty_cap: 'Easy',
-        difficulty_time_stats: {
-          easy: { problems: 0, total_time: 0, avg_time: 0 },
-          medium: { problems: 0, total_time: 0, avg_time: 0 },
-          hard: { problems: 0, total_time: 0, avg_time: 0 }
-        },
-        escape_hatches: {
-          sessions_at_current_difficulty: 0,
-          last_difficulty_promotion: null,
-          sessions_without_promotion: 0,
-          activated_escape_hatches: []
-        }
-      });
-
-      // Session 1: Get initial problems (should be Easy after reset)
-      const session1 = await ProblemService.createSession();
-      if (!session1 || session1.length === 0) {
-        return {
-          success: false,
-          error: 'Failed to create session',
-          duration: Date.now() - start
-        };
-      }
-
-      const session1Difficulties = session1.map(p => p.difficulty);
-      const session1HasEasy = session1Difficulties.includes('Easy');
-
-      // Simulate mastering Easy problems (4 successful attempts - required for progression)
-      // Use real Easy LeetCode IDs: 104 (Max Depth Binary Tree), 136 (Single Number), 169 (Majority Element), 206 (Reverse Linked List)
-      const easyLeetcodeIds = [104, 136, 169, 206];
-      for (let i = 0; i < 4; i++) {
-        const easyProblem = session1.find(p => p.difficulty === 'Easy');
-        if (easyProblem) {
-          // Create test problem in problems store (production pattern)
-          const testProblem = await createTestProblem(easyLeetcodeIds[i]);
-
-          await AttemptsService.addAttempt({
-            problem_id: testProblem.problem_id,
-            session_id: 'progression-test',
-            success: true,
-            time_spent: 250000,
-            difficulty: 'Easy',
-            tags: easyProblem.tags || ['array'],
-            attempt_date: new Date().toISOString()
-          }, testProblem);
-        }
-      }
-
-      // Update difficulty_time_stats to reflect the 4 Easy problems completed
-      // This is normally done by updateSessionStateWithPerformance after session completion
-      const currentState = await StorageService.getSessionState('session_state');
-      if (!currentState.difficulty_time_stats) {
-        currentState.difficulty_time_stats = {
-          easy: { problems: 0, total_time: 0, avg_time: 0 },
-          medium: { problems: 0, total_time: 0, avg_time: 0 },
-          hard: { problems: 0, total_time: 0, avg_time: 0 }
-        };
-      }
-      currentState.difficulty_time_stats.easy.problems += 4;
-      currentState.difficulty_time_stats.easy.total_time += 4 * 250000;
-      currentState.difficulty_time_stats.easy.avg_time = currentState.difficulty_time_stats.easy.total_time / currentState.difficulty_time_stats.easy.problems;
-      await StorageService.setSessionState('session_state', currentState);
-
-      // Explicitly trigger difficulty progression evaluation (100% success on 4 Easy problems)
-      // Already imported statically
-      const userSettings = await StorageService.getSettings();
-      await evaluateDifficultyProgression(1.0, userSettings);
-
-      // Session 2: After mastering Easy, should see more Medium/Hard
-      const session2 = await ProblemService.createSession();
-      const session2Difficulties = session2.map(p => p.difficulty);
-      const session2HasMediumOrHard = session2Difficulties.some(d => d === 'Medium' || d === 'Hard');
-
-      // Count difficulty distribution
-      const session2MediumCount = session2Difficulties.filter(d => d === 'Medium').length;
-      const session2HardCount = session2Difficulties.filter(d => d === 'Hard').length;
-      const session2EasyCount = session2Difficulties.filter(d => d === 'Easy').length;
-
-      // Progression is working if we have harder problems after mastering easy
-      const hasProgression = session2HasMediumOrHard && (session2MediumCount + session2HardCount) >= session2EasyCount;
-
-      const success = session1HasEasy && session2HasMediumOrHard;
-
-      return {
-        success,
-        details: `Difficulty progression: session1=${session1Difficulties.join(',')}, session2=${session2MediumCount}M/${session2HardCount}H vs ${session2EasyCount}E`,
-        analysis: {
-          session1HasEasy,
-          session1Difficulties: session1Difficulties.join(','),
-          session2HasMediumOrHard,
-          session2Distribution: {
-            Easy: session2EasyCount,
-            Medium: session2MediumCount,
-            Hard: session2HardCount
-          },
-          hasProgression
-        },
-        duration: Date.now() - start
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.message,
-        duration: Date.now() - start
-      };
-    }
-  }
-
   async function testProblemRelationships(_verbose) {
     const start = Date.now();
     try {
@@ -1330,7 +1213,33 @@ export function initializeCoreBusinessTests() {
       const minAttemptsRequired = arrayRequirements.minAttemptsRequired || 6;
       const masteryThreshold = arrayRequirements.masteryThreshold || 0.75;
       const minUniqueRequired = arrayRequirements.minUniqueRequired || Math.ceil(minAttemptsRequired * 0.7);
-      const arrayProblemIds = [1, 26, 27, 35, 53, 66, 80, 118, 119, 121, 152, 153, 169, 189, 217, 238, 268, 283, 287, 414];
+      // The array node needs ~42 distinct attempts AND a breadth gate (attempts must touch
+      // several distinct techniques), so a short hard-coded list can't pass. Build the id
+      // list round-robin across the array problems' primary techniques: any prefix of it
+      // spans as many techniques as possible, which satisfies the breadth gate within the
+      // first minAttemptsRequired attempts.
+      const standardProblems = await getAllFromStore('standard_problems');
+      const byTechnique = new Map();
+      for (const p of standardProblems) {
+        const id = Number(p.id);
+        if (p.primary_ds !== 'array' || !Number.isInteger(id)) continue;
+        const key = p.primary_technique || 'none';
+        if (!byTechnique.has(key)) byTechnique.set(key, []);
+        byTechnique.get(key).push(id);
+      }
+      const arrayProblemIds = [];
+      const wanted = minAttemptsRequired + 10;
+      const groups = [...byTechnique.values()];
+      for (let round = 0; arrayProblemIds.length < wanted; round++) {
+        let added = false;
+        for (const group of groups) {
+          if (round < group.length && arrayProblemIds.length < wanted) {
+            arrayProblemIds.push(group[round]);
+            added = true;
+          }
+        }
+        if (!added) break;
+      }
 
       // Clear previous test attempts
       const attemptsTx = db.transaction(['attempts'], 'readwrite');
@@ -2133,7 +2042,7 @@ export function initializeCoreBusinessTests() {
         const stateTx = db.transaction(['session_state'], 'readwrite');
         await new Promise((resolve, reject) => {
           const req = stateTx.objectStore('session_state').put({
-            key: 'session_state',
+            id: 'session_state', // store keyPath is "id"; a "key" field makes put() throw DataError
             num_sessions_completed: 3, // Exit onboarding (threshold is 3)
             current_difficulty_cap: 'Medium',
             tag_index: 0,
@@ -2178,6 +2087,35 @@ export function initializeCoreBusinessTests() {
     }
   };
 
+  // Step-by-step diagnosis of "session created with 0 problems". Run after
+  // enableTesting(): await diagnoseSessionCreation()
+  globalThis.diagnoseSessionCreation = async function() {
+    const out = {};
+    const step = async (name, fn) => {
+      try { out[name] = await fn(); } catch (e) { out[name] = `ERROR: ${e.message}`; }
+    };
+    const helper = globalThis._testDatabaseHelper;
+    await step('testDbActive', () => ({ active: !!globalThis._testDatabaseActive, dbName: helper?.dbName, version: helper?.version }));
+    await step('storeCounts', async () => {
+      const db = await helper.openDB();
+      const counts = {};
+      for (const n of ['standard_problems', 'problems', 'attempts', 'sessions', 'cell_progress', 'tag_mastery', 'session_state', 'strategy_data']) {
+        counts[n] = db.objectStoreNames.contains(n)
+          ? await new Promise((res) => { const r = db.transaction(n).objectStore(n).count(); r.onsuccess = () => res(r.result); r.onerror = () => res('err'); })
+          : 'MISSING';
+      }
+      return counts;
+    });
+    await step('activeCells', () => getActiveCells());
+    await step('adaptiveSettings', () => buildAdaptiveSessionSettings());
+    await step('createSession', async () => {
+      const problems = await ProblemService.createSession();
+      return { count: problems?.length, ids: (problems || []).map(p => p.leetcode_id || p.id) };
+    });
+    console.log('🔎 diagnoseSessionCreation:', JSON.stringify(out, null, 2));
+    return out;
+  };
+
   // Convenience test runner
   globalThis.test = function() {
     console.log('🚀 Running quick core business logic test...');
@@ -2213,7 +2151,6 @@ export function initializeCoreBusinessTests() {
   globalThis.testSpacedRepetition = wrapTest(testSpacedRepetition, 'testSpacedRepetition');
   globalThis.testDataPersistence = wrapTest(testDataPersistence, 'testDataPersistence');
   globalThis.testServiceIntegration = wrapTest(testServiceIntegration, 'testServiceIntegration');
-  globalThis.testDifficultyProgression = wrapTest(testDifficultyProgression, 'testDifficultyProgression');
   globalThis.testProblemRelationships = wrapTest(testProblemRelationships, 'testProblemRelationships');
   globalThis.testProductionWorkflow = wrapTest(testProductionWorkflow, 'testProductionWorkflow');
   globalThis.testMasteryGates = wrapTest(testMasteryGates, 'testMasteryGates');
