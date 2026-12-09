@@ -1,3 +1,4 @@
+import { DB_VERSION } from "./core/dbVersion.js";
 import migrationSafety from "./migrations/migrationSafety.js";
 import indexedDBRetry from "../services/storage/indexedDBRetryService.js";
 // Import extracted modules for modular database operations
@@ -32,7 +33,7 @@ if (typeof window !== 'undefined') {
 
 const dbHelper = {
   dbName: "CodeMaster",
-  version: 56, // 🆙 Re-scoped strategy_data from tag-keyed cross-tag tips to node-keyed primer content
+  version: DB_VERSION,
   db: null,
   pendingConnection: null, // Track pending database connection promises
 
@@ -50,7 +51,7 @@ const dbHelper = {
     console.log('🔧 Attempting to recover with default database configuration...');
     try {
       this.dbName = "CodeMaster";
-      this.version = 51;
+      this.version = DB_VERSION;
       this.db = null;
       this.pendingConnection = null;
 
