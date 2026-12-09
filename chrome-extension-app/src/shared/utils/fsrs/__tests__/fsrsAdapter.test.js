@@ -6,7 +6,9 @@ import {
   gradeFromAttempt,
   cardFromProblem,
   reviewProblem,
-  retrievability
+  retrievability,
+  summarizeRecall,
+  SLIPPING_RECALL
 } from "../fsrsAdapter.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -186,5 +188,32 @@ describe("retrievability", () => {
   it("is about the target retention on the due date", () => {
     const { problem } = applyAttempt(freshProblem(), solved(0));
     expect(retrievability(problem, new Date(problem.review_schedule))).toBeCloseTo(0.9, 1);
+  });
+});
+
+describe("summarizeRecall", () => {
+  it("reports no average when nothing has been attempted", () => {
+    expect(summarizeRecall([freshProblem()], START)).toEqual({ attemptedCount: 0, averageRecall: null, slippingCount: 0 });
+    expect(summarizeRecall([], START)).toEqual({ attemptedCount: 0, averageRecall: null, slippingCount: 0 });
+    expect(summarizeRecall(undefined, START).attemptedCount).toBe(0);
+  });
+
+  it("averages only attempted problems, leaving unattempted ones out", () => {
+    const { problem } = applyAttempt(freshProblem(), solved(0));
+    const now = new Date(at(5));
+    const summary = summarizeRecall([problem, freshProblem()], now);
+
+    expect(summary.attemptedCount).toBe(1);
+    expect(summary.averageRecall).toBeCloseTo(retrievability(problem, now), 10);
+  });
+
+  it("counts problems whose recall has fallen below the slipping threshold", () => {
+    const { problem } = applyAttempt(freshProblem(), solved(0));
+    const fresh = summarizeRecall([problem], new Date(at(0)));
+    const stale = summarizeRecall([problem], new Date(at(400)));
+
+    expect(fresh.slippingCount).toBe(0);
+    expect(stale.slippingCount).toBe(1);
+    expect(stale.averageRecall).toBeLessThan(SLIPPING_RECALL);
   });
 });

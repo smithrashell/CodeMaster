@@ -51,6 +51,17 @@ export function handleCountProblemsByBoxLevel(request, _dependencies, sendRespon
   return true;
 }
 
+export function handleGetLibraryRecall(_request, _dependencies, sendResponse, finishRequest) {
+  ProblemService.getLibraryRecall()
+    .then((data) => sendResponse({ success: true, data }))
+    .catch((error) => {
+      console.error("❌ Background: Error computing library recall:", error);
+      sendResponse({ success: false, error: error.message });
+    })
+    .finally(finishRequest);
+  return true;
+}
+
 export function handleAddProblem(request, _dependencies, sendResponse, finishRequest) {
   ProblemService.addOrUpdateProblemWithRetry(
     request.contentScriptData,
@@ -337,6 +348,7 @@ export function handleGetProblemAttemptStats(request, _dependencies, sendRespons
 export const problemHandlers = {
   'getProblemByDescription': handleGetProblemByDescription,
   'countProblemsByBoxLevel': handleCountProblemsByBoxLevel,
+  'getLibraryRecall': handleGetLibraryRecall,
   'addProblem': handleAddProblem,
   'problemSubmitted': handleProblemSubmitted,
   'skipProblem': handleSkipProblem,

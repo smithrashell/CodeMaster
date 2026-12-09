@@ -13,6 +13,9 @@ export function useProgressData(appState) {
   const [progressPercentage, setProgressPercentage] = useState(appState?.progressPercentage);
   const [nextReviewTime, setNextReviewTime] = useState(appState?.nextReviewTime);
   const [nextReviewCount, setNextReviewCount] = useState(appState?.nextReviewCount);
+  const [libraryRecall, setLibraryRecall] = useState(appState?.libraryRecall);
+  const [reviewOutlook, setReviewOutlook] = useState(appState?.reviewOutlook);
+  const [reviewPace, setReviewPace] = useState(appState?.reviewPace);
 
   // Process loaded data
   useEffect(() => {
@@ -33,6 +36,9 @@ export function useProgressData(appState) {
     setProgressPercentage(appState.progressPercentage);
     setNextReviewTime(appState.nextReviewTime);
     setNextReviewCount(appState.nextReviewCount);
+    setLibraryRecall(appState.libraryRecall);
+    setReviewOutlook(appState.reviewOutlook);
+    setReviewPace(appState.reviewPace);
 
     // Calculate new vs review problems per session (individual sessions, not aggregated)
     if (appState.allSessions) {
@@ -62,6 +68,9 @@ export function useProgressData(appState) {
     progressTrend,
     progressPercentage,
     nextReviewTime,
-    nextReviewCount
+    nextReviewCount,
+    libraryRecall,
+    reviewOutlook,
+    reviewPace
   };
 }

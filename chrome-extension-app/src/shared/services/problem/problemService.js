@@ -23,6 +23,7 @@ import {
 import { getProblemFromStandardProblems } from "../../db/stores/standard_problems.js";
 import { AttemptsService } from "../attempts/attemptsService.js";
 import { v4 as uuidv4 } from "uuid";
+import { summarizeRecall } from "../../utils/fsrs/fsrsAdapter.js";
 import { fetchAllProblems, updateProblemsWithRatings as updateProblemsWithRatingsInDB } from "../../db/stores/problems.js";
 import { buildAdaptiveSessionSettings } from "../../db/stores/sessions.js";
 import { generateSessionReasons } from "../../../content/services/problemReasoningService.js";
@@ -172,6 +173,10 @@ export const ProblemService = {
 
   getAllProblems() {
     return fetchAllProblems();
+  },
+
+  async getLibraryRecall() {
+    return summarizeRecall(await fetchAllProblems());
   },
 
   async addOrUpdateProblem(contentScriptData) {

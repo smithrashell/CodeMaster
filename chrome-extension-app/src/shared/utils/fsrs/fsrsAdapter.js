@@ -115,6 +115,30 @@ export function reviewProblem(problem, attempt) {
   };
 }
 
+export const SLIPPING_RECALL = 0.7;
+
+/**
+ * Library-wide predicted recall over problems that have at least one attempt:
+ * the mean retrievability and how many are below SLIPPING_RECALL. Problems never
+ * attempted are left out so they don't pull the average to 1.
+ * @returns {{attemptedCount: number, averageRecall: number|null, slippingCount: number}}
+ */
+export function summarizeRecall(problems, now = new Date()) {
+  const recalls = (problems || [])
+    .filter((problem) => Number(problem?.attempt_stats?.total_attempts) > 0)
+    .map((problem) => retrievability(problem, now))
+    .filter((recall) => Number.isFinite(recall));
+
+  if (recalls.length === 0) return { attemptedCount: 0, averageRecall: null, slippingCount: 0 };
+
+  const total = recalls.reduce((sum, recall) => sum + recall, 0);
+  return {
+    attemptedCount: recalls.length,
+    averageRecall: total / recalls.length,
+    slippingCount: recalls.filter((recall) => recall < SLIPPING_RECALL).length
+  };
+}
+
 /** Predicted chance of recalling the problem now (0-1); 1 for one never attempted. */
 export function retrievability(problem, now = new Date()) {
   const card = cardFromProblem(problem, now);

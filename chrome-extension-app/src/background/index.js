@@ -161,6 +161,7 @@ const handleRequest = async (request, sender, sendResponse) => {
 };
 
 chrome.action.onClicked.addListener(async (_tab) => {
+  console.log("🖱️ Toolbar button clicked");
   try {
     const onboardingStatus = await StorageService.get('installation_onboarding_complete');
     const isOnboardingComplete = onboardingStatus === true || (onboardingStatus && onboardingStatus.completed === true);

@@ -16,6 +16,10 @@
 import { getAllSessions } from "../../../shared/db/stores/sessions.js";
 import { getAllAttempts } from "../../../shared/db/stores/attempts.js";
 import logger from "../../../shared/utils/logging/logger.js";
+import { summarizeRecall } from "../../../shared/utils/fsrs/fsrsAdapter.js";
+import { buildReviewOutlook, averageReviewsPerSession } from "../../../shared/utils/fsrs/reviewOutlook.js";
+import { estimateSessionsPerWeek } from "../../../shared/services/problem/newProblemGate.js";
+import { getNewVsReviewProblemsPerSession } from "../../../shared/utils/ui/DataAdapter.js";
 import { generateSessionAnalytics } from "./dashboardSessionAnalyticsHelpers.js";
 import { calculateReflectionInsights } from "./dashboardProductivityHelpers.js";
 import { generateGoalsData } from "./dashboardGoalsHelpers.js";
@@ -193,6 +197,27 @@ const DEFAULT_STATS = {
  * // data.strategySuccessRate === 75 (number, not object)
  * // data.boxLevelData === { box1: 10, box2: 5, ... }
  */
+/**
+ * FSRS-derived fields for the Learning Progress page: library-wide predicted
+ * recall, and the review workload against the user's observed pace (reviews per
+ * session from recent sessions, practice days per week from attempts -- the
+ * same pace estimate the new-problem backlog gate uses).
+ */
+function buildRetentionFields(fullData) {
+  const problems = fullData.allProblems || [];
+  const attempts = fullData.allAttempts || [];
+  const attemptTimes = attempts.map((attempt) => new Date(attempt.attempt_date).getTime());
+
+  const reviewsPerSession = averageReviewsPerSession(getNewVsReviewProblemsPerSession(fullData.allSessions || []));
+  const sessionsPerWeek = attemptTimes.length ? estimateSessionsPerWeek(attemptTimes) : null;
+
+  return {
+    libraryRecall: summarizeRecall(problems),
+    reviewOutlook: buildReviewOutlook({ problems, reviewsPerSession, sessionsPerWeek }),
+    reviewPace: { reviewsPerSession, sessionsPerWeek }
+  };
+}
+
 export async function getLearningProgressData(options = {}, getDashboardStatistics) {
   try {
     const fullData = await getDashboardStatistics(options);
@@ -206,6 +231,7 @@ export async function getLearningProgressData(options = {}, getDashboardStatisti
       progressPercentage: fullData.progressPercentage,
       nextReviewTime: fullData.nextReviewTime,
       nextReviewCount: fullData.nextReviewCount,
+      ...buildRetentionFields(fullData),
       allAttempts: fullData.allAttempts,
       allProblems: fullData.allProblems,
       allSessions: fullData.allSessions,

@@ -156,7 +156,7 @@ export class SessionLimits {
       case 'sessionLimit':
         return `🔰 First ${sessionThreshold} sessions are limited to ${maxSessionLength} problems for optimal learning`;
       case 'focusLimit': 
-        return `🔰 During onboarding, sessions focus on one tag for deeper learning`;
+        return `🔰 During onboarding, sessions focus on one concept for deeper learning`;
       case 'newProblemsLimit':
         return `🔰 Limited to ${maxNewProblems} new problems during onboarding to ensure solid foundations`;
       default:

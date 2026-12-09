@@ -30,22 +30,40 @@ function BadgeKPICard({ title, badge, badgeColor, sub }) {
   );
 }
 
+function formatWeeks(weeks) {
+  if (weeks === null || weeks === undefined) return null;
+  if (weeks < 0.5) return "under a week";
+  return `~${weeks.toFixed(1)} weeks`;
+}
+
+function dueSubtitle(reviewOutlook) {
+  const { dueNow, weeksToClear } = reviewOutlook;
+  if (dueNow.total === 0) return "nothing overdue";
+  const parts = [`oldest ${dueNow.oldestOverdueDays}d late`];
+  const clear = formatWeeks(weeksToClear);
+  if (clear) parts.push(`${clear} at your pace`);
+  return parts.join(" · ");
+}
+
 export function ProgressKPICards({
   totalProblems,
+  libraryRecall,
+  reviewOutlook,
   strategySuccessRate,
   timerBehavior,
-  timerPercentage,
-  nextReviewTime,
-  nextReviewCount
+  timerPercentage
 }) {
+  const hasRecall = libraryRecall && libraryRecall.averageRecall !== null;
   return (
     <Grid gutter="md" align="stretch">
       <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
         <Box h={KPI_HEIGHT}>
           <KPICard
-            title="Box Distribution"
-            value={`${totalProblems} problems`}
-            sub="across 7 boxes"
+            title="Predicted Recall"
+            value={hasRecall ? `${Math.round(libraryRecall.averageRecall * 100)}%` : "—"}
+            sub={hasRecall
+              ? `${libraryRecall.slippingCount} of ${totalProblems} below 70%`
+              : `${totalProblems} problems, none attempted yet`}
           />
         </Box>
       </Grid.Col>
@@ -71,9 +89,9 @@ export function ProgressKPICards({
       <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
         <Box h={KPI_HEIGHT}>
           <KPICard
-            title="Next Review"
-            value={nextReviewTime}
-            sub={`${nextReviewCount} problems ready`}
+            title="Due Now"
+            value={reviewOutlook ? `${reviewOutlook.dueNow.total} problems` : "—"}
+            sub={reviewOutlook ? dueSubtitle(reviewOutlook) : undefined}
           />
         </Box>
       </Grid.Col>

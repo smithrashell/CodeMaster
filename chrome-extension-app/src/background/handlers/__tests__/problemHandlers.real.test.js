@@ -16,6 +16,7 @@ jest.mock('../../../shared/services/problem/problemService.js', () => ({
     countProblemsByBoxLevelWithRetry: jest.fn(),
     addOrUpdateProblemWithRetry: jest.fn(),
     getAllProblems: jest.fn(),
+    getLibraryRecall: jest.fn(),
   },
 }));
 
@@ -71,6 +72,7 @@ jest.mock('../../../shared/db/stores/excludedProblems.js', () => ({
 import {
   handleGetProblemByDescription,
   handleCountProblemsByBoxLevel,
+  handleGetLibraryRecall,
   handleAddProblem,
   handleProblemSubmitted,
   handleSkipProblem,
@@ -782,6 +784,36 @@ describe('problemHandlers', () => {
   });
 
   // -----------------------------------------------------------------------
+  // handleGetLibraryRecall
+  // -----------------------------------------------------------------------
+  describe('handleGetLibraryRecall', () => {
+    it('resolves with the recall summary', async () => {
+      const summary = { attemptedCount: 3, averageRecall: 0.8, slippingCount: 1 };
+      ProblemService.getLibraryRecall.mockResolvedValue(summary);
+
+      const sendResponse = makeSendResponse();
+      const finishRequest = makeFinishRequest();
+      handleGetLibraryRecall({}, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ success: true, data: summary });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+
+    it('sends the error message on rejection', async () => {
+      ProblemService.getLibraryRecall.mockRejectedValue(new Error('db down'));
+
+      const sendResponse = makeSendResponse();
+      const finishRequest = makeFinishRequest();
+      handleGetLibraryRecall({}, noDeps, sendResponse, finishRequest);
+      await flush();
+
+      expect(sendResponse).toHaveBeenCalledWith({ success: false, error: 'db down' });
+      expect(finishRequest).toHaveBeenCalled();
+    });
+  });
+
+  // -----------------------------------------------------------------------
   // handleGetProblemById
   // -----------------------------------------------------------------------
   describe('handleGetProblemById', () => {
@@ -849,6 +881,7 @@ describe('problemHandlers', () => {
       expect(Object.keys(problemHandlers)).toEqual([
         'getProblemByDescription',
         'countProblemsByBoxLevel',
+        'getLibraryRecall',
         'addProblem',
         'problemSubmitted',
         'skipProblem',
