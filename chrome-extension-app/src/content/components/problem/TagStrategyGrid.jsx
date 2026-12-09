@@ -23,7 +23,7 @@ const StrategyHintContent = ({ strategy }) => {
       <div className="tag-strategy-hint expanded">
         <div className="tag-strategy-hint-content">
           <div className="tag-strategy-hint-empty">
-            No strategy information available for this tag
+            No strategy information available for this concept
           </div>
         </div>
       </div>
@@ -33,13 +33,6 @@ const StrategyHintContent = ({ strategy }) => {
   return (
     <div id="tour-strategy-dropdown" className="tag-strategy-hint expanded">
       <div className="tag-strategy-hint-content">
-        <div className="tag-strategy-hint-header">
-          <span className="tag-strategy-hint-title">
-            {strategy.node.charAt(0).toUpperCase() + strategy.node.slice(1)}{" "}
-            Strategy
-          </span>
-        </div>
-
         {strategy.trigger && (
           <>
             <button

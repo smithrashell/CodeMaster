@@ -1535,7 +1535,10 @@ body[data-theme="light"] .cm-extension .cm-strategy-locked-tag {
 .cm-extension .cm-sidenav:not(.problink):not(.problem-sidebar-view) .cm-sidenav__content {
   /* Force proper scrolling behavior */
   overflow-y: hidden !important;
-  overflow-x: hidden;
+  /* Must be !important: `.cm-extension .cm-sidenav__content { overflow: visible
+     !important }` above would otherwise win, and visible-x next to hidden-y
+     computes to auto, which shows a horizontal scrollbar on the main menu. */
+  overflow-x: hidden !important;
   /* Prevent content jumping */
   scroll-behavior: smooth !important;
   /* Ensure proper height calculations */

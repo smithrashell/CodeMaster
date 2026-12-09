@@ -15,7 +15,7 @@ export function computeNodeMasteryKpis(nodeGates) {
   return { total: nodes.length, masteredCount, inProgressCount, notStartedCount, overallMastery };
 }
 
-const GATE_UNITS = { volume: "attempts", unique: "problems", breadth: "tags", accuracy: "pts" };
+const GATE_UNITS = { volume: "attempts", unique: "problems", breadth: "nodes", accuracy: "pts" };
 
 /** Every still-unmet gate on one node, each with a real remaining count in its own unit (accuracy in points, not a raw fraction). */
 function unmetGatesForNode(nodeGate) {

@@ -27,7 +27,7 @@ describe('findClosestInProgressNode', () => {
       },
     };
 
-    expect(findClosestInProgressNode(nodeGates)).toMatchObject({ nodeId: 'array', gateKey: 'breadth', remaining: 1, unit: 'tags' });
+    expect(findClosestInProgressNode(nodeGates)).toMatchObject({ nodeId: 'array', gateKey: 'breadth', remaining: 1, unit: 'nodes' });
   });
 
   it('skips mastered nodes', () => {

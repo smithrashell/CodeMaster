@@ -26,32 +26,12 @@ const _ErrorState = ({ error }) => (
   </div>
 );
 
-// Empty state component
-const _EmptyState = () => (
-  <div className="cm-stats-empty">
-    <h3>📊 No Data Yet</h3>
-    <p>Start solving problems to see your statistics!</p>
-    <div className="cm-stats-hint">
-      <p>Your progress will be tracked using the Leitner system:</p>
-      <ul>
-        <li>📦 Box 1: New/Difficult problems</li>
-        <li>📦 Box 2: Getting familiar</li>
-        <li>📦 Box 3: Comfortable</li>
-        <li>📦 Box 4: Well practiced</li>
-        <li>📦 Box 5: Mastered</li>
-      </ul>
-    </div>
-  </div>
-);
-
-const LeitnerSystemHint = () => (
+const BoxLevelHint = () => (
   <div className="cm-stats-hint">
-    <p>Your progress will be tracked using the Leitner system:</p>
+    <p>Problems move up the boxes as you remember them for longer:</p>
     <ul>
-      <li>📦 Box 1: New/Difficult problems</li>
-      <li>📦 Box 2: Getting familiar</li>
-      <li>📦 Box 3: Well understood</li>
-      <li>📦 Box 4: Mastered</li>
+      <li>📦 Boxes 1-5: Still learning, reviewed within a few weeks</li>
+      <li>📦 Boxes 6-8: Mastered, reviewed every two to four months or longer</li>
     </ul>
   </div>
 );
@@ -86,6 +66,22 @@ const StatsBreakdown = ({ boxLevelData, totalProblems }) => (
   </div>
 );
 
+// One line inside the Total Problems card, so recall never competes with it as a
+// second card. The count of problems below the cutoff keeps the percentage
+// from standing alone.
+const RecallLine = ({ recall }) => {
+  if (!recall || recall.averageRecall === null) return null;
+  const percent = Math.round(recall.averageRecall * 100);
+  return (
+    <span
+      className="cm-stat-label"
+      title="Average predicted chance of recalling each attempted problem if tested today"
+    >
+      {percent}% predicted recall · {recall.slippingCount} below 70%
+    </span>
+  );
+};
+
 const ProbStat = () => {
   const { isAppOpen, setIsAppOpen } = useNav();
   const { shouldRender, isClosing } = useAnimatedClose(isAppOpen);
@@ -96,6 +92,7 @@ const ProbStat = () => {
   };
   const [boxLevelData, setBoxLevelData] = useState({});
   const [error, setError] = useState(null);
+  const [recall, setRecall] = useState(null);
 
   // Check if we just completed a submission to show fresh data
   const wasJustSubmitted = routeState?.submissionComplete;
@@ -123,6 +120,14 @@ const ProbStat = () => {
     },
   });
 
+  // Recall is supplementary: a failure just hides the row instead of erroring the page.
+  const { refetch: refetchRecall } = useChromeMessage({ type: "getLibraryRecall" }, [], {
+    onSuccess: (response) => {
+      if (response && response.success) setRecall(response.data);
+    },
+    onError: () => setRecall(null),
+  });
+
   // Refresh data when coming from a fresh submission
   useEffect(() => {
     if (wasJustSubmitted) {
@@ -130,6 +135,7 @@ const ProbStat = () => {
       // Small delay to ensure database operation is fully complete
       const refreshTimer = setTimeout(() => {
         refetch();
+        refetchRecall();
       }, 500);
       
       return () => clearTimeout(refreshTimer);
@@ -172,15 +178,16 @@ const ProbStat = () => {
           <div className="cm-stats-empty">
             <h3>📊 No Data Yet</h3>
             <p>Start solving problems to see your statistics!</p>
-            <LeitnerSystemHint />
+            <BoxLevelHint />
           </div>
         ) : (
           <div className="cm-stats-content">
             <div className="cm-stats-summary">
-              <h3>📈 Your Progress</h3>
+              <h3>Your Progress</h3>
               <div className="cm-total-problems">
                 <span className="cm-stat-number">{totalProblems}</span>
                 <span className="cm-stat-label">Total Problems</span>
+                <RecallLine recall={recall} />
               </div>
             </div>
             <StatsBreakdown boxLevelData={boxLevelData} totalProblems={totalProblems} />

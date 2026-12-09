@@ -25,7 +25,7 @@ CodeMaster collects and stores the following information **locally on your devic
 
 ### 2. Learning Progress Data
 - **Spaced repetition metadata** - box levels, review schedules, stability scores
-- **Tag mastery tracking** - progress across algorithm patterns (arrays, dynamic programming, etc.)
+- **Node mastery tracking** - progress across data structures and techniques (arrays, dynamic programming, etc.)
 - **Session history** - problem sets completed, session dates, performance analytics
 - **Cell progression** - advancement across the data-structure × technique grid
 
@@ -66,7 +66,7 @@ We use the collected information **exclusively on your local device** to:
 
 2. **Provide Analytics and Insights**
    - Display progress dashboards and statistics
-   - Show tag mastery visualizations
+   - Show node mastery visualizations
    - Track learning velocity and retention rates
 
 3. **Optimize Session Difficulty**

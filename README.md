@@ -9,7 +9,7 @@
 - 🧠 **FSRS Scheduling** (Free Spaced Repetition Scheduler): each attempt updates a per-problem stability and difficulty, and review dates follow from them
 - 🔁 **Box levels** derived from stability, shown on the dashboard (box 8 counts as mastered)
 - 🧩 **Data-structure × technique grid** that decides which problems to practice next and when to move on
-- 📊 **Dashboard Analytics** with Recharts: tag mastery, box distribution, session trends, and problem activity
+- 📊 **Dashboard Analytics** with Recharts: node mastery, box distribution, session trends, and problem activity
 - 📈 **Adaptive Sessions** that adjust based on your tag performance, session results, and recent inactivity
 - 🧠 **Node Mastery Engine** tracking windowed success rates per data structure and technique
 - 🧰 **Extension Mode** overlays Codemaster on LeetCode for in-browser problem capturing and annotation
@@ -20,14 +20,14 @@
 
 ### Dashboard Analytics & Progress
 ![Dashboard Analytics](./github-assets/1-dashboard-analytics.png)
-*Track your progress with comprehensive analytics: tag mastery, problem distribution, and session trends*
+*Track your progress with comprehensive analytics: node mastery, problem distribution, and session trends*
 
 ![Learning Path Visualization](./github-assets/8-learning-path-visualization.png)
 *Visualize your learning journey across the data-structure × technique grid*
 
 ### Learning Goals & Focus Areas
 ![Learning Goals](./github-assets/2-learning-goals-focus-areas.png)
-*Set personalized learning goals and track tag-specific mastery levels*
+*See which data structure × technique pairs you're working on, the gates left to clear, and what unlocks next*
 
 ### LeetCode Integration
 ![LeetCode Integration](./github-assets/3-leetcode-integration.png)
