@@ -1,5 +1,7 @@
 # Dead code: tag/ladder-based problem selection
 
+> **Resolved. Historical record.** The `pattern_ladders` store, `problemladderService.js` and the tag/ladder selection code were deleted (migration v51). Problem selection is the DS x technique cell model only. See the Resolved section at the end.
+
 ## Summary
 
 `fetchAdditionalProblems` (`problems.js`) now selects exclusively via `cellProblemSelection.js`'s DS×Technique cell model — active cell(s) first, ranked adjacent cells as fallback. It no longer calls the tag/ladder pipeline at all. That leaves a batch of code with no remaining production callers.

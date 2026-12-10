@@ -3,6 +3,8 @@
 ## Status
 **Accepted** - Implemented in v0.9.5 with useChromeMessage standardization
 
+> **Update note:** the hook-based approach still holds. References to a popup entry point are out of date, because there is no popup, and the hooks that exist are listed in the [hooks reference](../../api/hooks-api.md). Some hooks this ADR sketches were never built.
+
 ## Context
 CodeMaster's Chrome extension requires complex state management across multiple entry points (content scripts, popup, standalone app) with consistent Chrome API integration. We needed to standardize component patterns for maintainability and developer experience.
 

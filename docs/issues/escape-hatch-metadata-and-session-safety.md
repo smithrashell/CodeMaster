@@ -1,5 +1,7 @@
 # Fix Escape Hatch Metadata and Session Composition Safety
 
+> **Resolved. Historical record.** The conflict with cell-based selection was fixed on 2026-07-10 (see the Fixed and Resolved sections), and review ranking was corrected on 2026-08-14. The investigation and the proposed fixes below are the original analysis, not a to-do list.
+
 ## Status vs. cell-based traversal (2026-07-10) — confirmed live conflict, not just a design question
 
 Traced the actual call path (`sessions.js:491` → `problemServiceSession.js` → `problems.js` → `cellProblemSelection.js`) and found two concrete, live conflicts between this system and the new per-cell difficulty stepping (`docs/traversal-algorithm-spec.md` §5):

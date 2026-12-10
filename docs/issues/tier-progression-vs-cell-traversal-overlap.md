@@ -1,5 +1,7 @@
 # Open question: tier progression vs. cell-based traversal overlap
 
+> **Resolved 2026-07-24. Historical record.** Tier progression and the `tag_taxonomy` store were deleted (migration v54). The dashboard and the focus logic use the cell and node model only. The text below is the original question and the decisions along the way.
+
 ## Summary
 
 The app now has two systems that both answer some version of "what should the user be working on":

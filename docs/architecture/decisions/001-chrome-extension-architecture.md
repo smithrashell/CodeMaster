@@ -3,6 +3,8 @@
 ## Status
 **Accepted** - Implemented in v0.9.5
 
+> **Update note:** the decision (Manifest V3 extension) still holds. The popup described below was removed: the toolbar button now opens the dashboard (`app.html`), and the extension has three bundles, `background.js`, `content.js` and `app.js`. See [project structure](../project-structure.md).
+
 ## Context
 CodeMaster needs to integrate deeply with LeetCode's web interface to provide seamless algorithm learning experiences. We needed to choose between building a standalone web application, a desktop application, or a browser extension.
 

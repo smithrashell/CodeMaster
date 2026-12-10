@@ -1,5 +1,7 @@
 # New vs Review Performance Split
 
+> **Mostly built. Historical record.** The new-versus-review accuracy split is live and was unblocked on 2026-07-10 (see the Status update at the end). Still open: showing the breakdown on the Goals and Progress pages, and an attempt-level new-versus-review flag, which is probably unnecessary.
+
 ## Problem Summary
 
 The adaptive session system makes all decisions (difficulty cap enforcement, new problem count, escape hatch promotion) using a single blended accuracy metric that combines new and review problem attempts. This makes it impossible to distinguish between two fundamentally different failure modes:
