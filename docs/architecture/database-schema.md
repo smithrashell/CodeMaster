@@ -325,15 +325,15 @@ A "too difficult" exclusion can back off and expire (`db/stores/excludedProblems
 
 ### 14. `limits`
 
-**Purpose**: per-difficulty time limits, recomputed weekly by `ratingService.js`.
-**Key**: `id` (auto-increment; the writer supplies a uuid)
+**Purpose**: per-difficulty time limits. Effectively unused: the only code that writes it is `ratingService.js` (`calculateLimits`), and nothing calls that service. It also imports `addLimit` from `db/core/limit.js`, which does not export one, so that path could not run if it were called.
+**Key**: `id` (auto-increment; the writer would supply a uuid)
 **Indexes**: `by_create_at` (on `create_at`)
 
 ```javascript
-{ id: "…", CreatedAt: "…", Easy: 20, Medium: 25, Hard: 35 }
+{ id: "…", CreatedAt: "…", Easy: 20, Medium: 25, Hard: 35 }   // shape calculateLimits would write
 ```
 
-The writer uses `CreatedAt` and capitalized difficulty keys, while the index is on `create_at`, so `by_create_at` never matches a real record.
+The writer uses `CreatedAt` and capitalized difficulty keys while the index is on `create_at`, so the index would never match. Treat the store as empty.
 
 ---
 
