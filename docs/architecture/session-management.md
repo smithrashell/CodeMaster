@@ -33,10 +33,11 @@ Deletion rather than an `expired` status is deliberate: automatic cleanup was re
 
 `getOrCreateSession(sessionType)`, called from the `getOrCreateSession` message handler:
 
-1. Take the per-type creation lock.
-2. `expireAbandonedSessions(type)`: delete every `in_progress` session of that type that the classifier says to expire.
-3. `getOrCreateSessionAtomic(type, 'in_progress', null)`: look for an in-progress one. If it is abandoned, `expireIfAbandoned` deletes it and the result is treated as none.
-4. If found, return it. Otherwise `createNewSession(type)`.
+1. `resolveAllowedSessionType`: a `full-interview` request is downgraded to `standard` while Full Interview is locked (`InterviewService.isModeAllowed`, fail-closed). This runs before the lock and the lookup, so repeated requests find the same in-progress standard session.
+2. Take the per-type creation lock.
+3. `expireAbandonedSessions(type)`: delete every `in_progress` session of that type that the classifier says to expire.
+4. `getOrCreateSessionAtomic(type, 'in_progress', null)`: look for an in-progress one. If it is abandoned, `expireIfAbandoned` deletes it and the result is treated as none.
+5. If found, return it. Otherwise `createNewSession(type)`.
 
 `createNewSession(type)` calls `ProblemService.createSession()` for `standard`, or `ProblemService.createInterviewSession(type)` for the interview modes. It returns `null` when no problems come back. Otherwise it builds the record, writes it atomically, and caches it in `chrome.storage` via `saveSessionToStorage`.
 
@@ -47,6 +48,8 @@ The message handler first resolves the type. An explicit `sessionType` (or `sess
 - no interview mode, or `disabled`: `standard`.
 - `manual` frequency: `standard`, with a `showBanner` flag when nothing is in flight. The handler then answers `{ session: null }` so the page offers the interview-or-standard choice.
 - any other frequency: `shouldCreateInterviewSession` decides whether an interview is due, otherwise `standard`.
+
+If the cadence's interview mode is `full-interview` and it is still locked, the resolver returns `standard` with no banner, so the cadence never offers a mode you can't start.
 
 If resolution throws, the handler falls through to `standard` rather than blocking session creation.
 
@@ -61,7 +64,7 @@ If resolution throws, the handler falls through to `standard` rather than blocki
 - With `forceNew`, an existing session **must** exist, or the result is `null`. This stops a regenerate request from silently creating a session of the wrong type. The existing session is **deleted**, then a fresh one is created.
 - Without `forceNew`, the existing session is marked `completed`, then a fresh one is created.
 
-The handler also clears `focusAreasLastChanged` after a regenerate.
+The same lock downgrade applies here, so regenerating can't produce a locked Full Interview session. The handler also clears `focusAreasLastChanged` after a regenerate.
 
 ## Staleness
 
