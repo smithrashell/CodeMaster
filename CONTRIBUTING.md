@@ -273,7 +273,7 @@ Jest with jsdom, React Testing Library and `fake-indexeddb`. Run `npm test`.
 
 - **Where tests go:** in a `__tests__/` folder next to the code, or as `*.test.js(x)` beside it. Cross-cutting ones live in `chrome-extension-app/test/`. Helper files named `*Helpers.js` or `*TestHelpers.js` are not treated as tests.
 - **Global setup** (`test/setup.js`) loads `fake-indexeddb`, and mocks the logger and the performance monitor for every test.
-- **Never use the production `dbHelper` in a test.** ESLint errors on it. Use `createTestDbHelper()` from `shared/db/core/dbHelperFactory.js`, which gives you an isolated database. Details are in [docs/development/testing-framework.md](docs/development/testing-framework.md).
+- **Never use the production `dbHelper` in a test.** ESLint errors on it. Use `createTestDb()` from `test/testDbHelper.js`, which gives you a fresh in-memory database with the full schema. Details are in [docs/development/testing-framework.md](docs/development/testing-framework.md).
 - **Mock every new import** in an existing test file that touches the module you changed. Jest won't tell you a test now reaches into a real module.
 - **Expectations:** new behavior comes with tests. A bug fix comes with a test that fails without the fix.
 - **Coverage floor** (checked by `test:ci`): 40% branches and functions, 50% lines and statements.
