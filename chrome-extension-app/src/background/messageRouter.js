@@ -54,9 +54,9 @@ export function routeMessage(request, sendResponse, finishRequest, dependencies 
         .catch((error) => {
           console.error("Failed to assess interview readiness:", error);
           sendResponse({
-            interviewLikeUnlocked: true,
-            fullInterviewUnlocked: true,
-            reasoning: "Fallback mode - all modes available",
+            interviewLikeUnlocked: false,
+            fullInterviewUnlocked: false,
+            reasoning: "Could not check interview readiness. Try again in a moment.",
             metrics: { accuracy: 0, masteredCellCount: 0, practicedCellCount: 0, transferReadinessScore: 0 }
           });
         })

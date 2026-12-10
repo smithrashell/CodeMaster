@@ -14,6 +14,7 @@
 
 import { StorageService } from "../../shared/services/storage/storageService.js";
 import { SessionService } from "../../shared/services/session/sessionService.js";
+import { InterviewService } from "../../shared/services/session/interviewService.js";
 import { shouldCreateInterviewSession } from "../../shared/services/session/sessionInterviewHelpers.js";
 
 /**
@@ -48,6 +49,15 @@ export async function resolveAutoSessionType() {
   if (!interviewMode || interviewMode === 'disabled') {
     return { sessionType: 'standard' };
   }
+
+  // A locked mode is not offered at all: no banner and no cadence-created
+  // interview. (SessionService.getOrCreateSession enforces the same lock for
+  // explicit requests; this keeps the banner from offering what it would refuse.)
+  const { allowed } = await InterviewService.isModeAllowed(interviewMode);
+  if (!allowed) {
+    return { sessionType: 'standard' };
+  }
+
 
   if (settings.interviewFrequency === 'manual') {
     if (await canOfferInterviewChoice()) {

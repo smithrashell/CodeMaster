@@ -4,9 +4,11 @@ import { IconInfoCircle, IconTrophy, IconClock, IconCalendar } from "@tabler/ico
 import { useChromeMessage } from "../../../shared/hooks/useChromeMessage";
 import SessionLimits from "../../../shared/utils/session/sessionLimits.js";
 import logger from "../../../shared/utils/logging/logger.js";
+import { isFullInterviewLocked } from "../../../shared/hooks/useInterviewReadiness";
 
 // Helper function to get interview mode data
-export function getInterviewModeData() {
+export function getInterviewModeData(interviewReadiness) {
+  const fullLocked = isFullInterviewLocked(interviewReadiness);
   return [
     {
       label: "Disabled",
@@ -22,7 +24,8 @@ export function getInterviewModeData() {
     {
       label: "Full Interview",
       value: "full-interview",
-      disabled: false,
+      // Enforced in the background too (SessionService.resolveAllowedSessionType).
+      disabled: fullLocked,
       description: "No hints, strict timing, realistic conditions"
     }
   ];
@@ -53,13 +56,13 @@ export function getDefaultSettings() {
 }
 
 // Interview Mode Selector Component
-export function InterviewModeSelector({ currentMode, currentModeData, settings, updateSettings }) {
+export function InterviewModeSelector({ currentMode, currentModeData, settings, updateSettings, interviewReadiness }) {
   return (
     <>
       <SegmentedControl
         value={currentMode}
         onChange={(value) => updateSettings({ ...settings, interviewMode: value })}
-        data={getInterviewModeData()}
+        data={getInterviewModeData(interviewReadiness)}
         fullWidth
         size="sm"
         color="var(--cm-active-blue)"
@@ -70,6 +73,13 @@ export function InterviewModeSelector({ currentMode, currentModeData, settings, 
           <IconClock size={12} style={{ marginRight: '4px' }} />
           {currentModeData.description}
         </Text>
+      )}
+
+      {isFullInterviewLocked(interviewReadiness) && (
+        <Alert variant="light" color="yellow" mt="xs" size="xs">
+          🔒 Full Interview is locked. {interviewReadiness?.reasoning}
+          {currentMode === "full-interview" && " Sessions run in standard mode until it unlocks."}
+        </Alert>
       )}
 
       {currentMode !== "disabled" && (
@@ -240,7 +250,7 @@ export function InterviewModeLoadingState() {
 // Interview Mode Controls Component
 export function InterviewModeControls({ settings, updateSettings, interviewReadiness }) {
   const currentMode = settings?.interviewMode || "disabled";
-  const currentModeData = getInterviewModeData().find(mode => mode.value === currentMode);
+const currentModeData = getInterviewModeData(interviewReadiness).find(mode => mode.value === currentMode);
 
   if (!settings) {
     return <InterviewModeLoadingState />;
@@ -268,6 +278,7 @@ export function InterviewModeControls({ settings, updateSettings, interviewReadi
         currentModeData={currentModeData}
         settings={settings}
         updateSettings={updateSettings}
+        interviewReadiness={interviewReadiness}
       />
 
       {currentMode !== "disabled" && (

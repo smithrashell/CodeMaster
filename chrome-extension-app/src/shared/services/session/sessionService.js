@@ -21,6 +21,7 @@ import {
   getOrCreateSessionAtomic,
 } from "../../db/stores/sessions.js";
 import { ProblemService } from "../problem/problemService.js";
+import { InterviewService } from "./interviewService.js";
 
 import { StorageService } from "../storage/storageService.js";
 import { v4 as uuidv4 } from "uuid";
@@ -729,7 +730,27 @@ export const SessionService = {
    */
   async getOrCreateSession(sessionType = 'standard') {
     logger.info(`🎯 getOrCreateSession called for ${sessionType}`);
-    return await this._doGetOrCreateSession(sessionType);
+    const allowedType = await this.resolveAllowedSessionType(sessionType);
+    return await this._doGetOrCreateSession(allowedType);
+  },
+
+  /**
+   * Enforces the Full Interview lock for every path that creates a session
+   * (auto cadence, the manual banner, an explicit request).
+   *
+   * A locked request is downgraded to 'standard' BEFORE the session lookup,
+   * not inside createNewSession: the lookup and the in-flight dedupe are keyed
+   * by session type, so downgrading later would create a fresh standard
+   * session on every request instead of finding the one already in progress.
+   * @param {string} sessionType
+   * @returns {Promise<string>} the type to actually create or resume
+   */
+  async resolveAllowedSessionType(sessionType) {
+    const { allowed, reasoning } = await InterviewService.isModeAllowed(sessionType);
+    if (allowed) return sessionType;
+
+    logger.warn(`🔒 ${sessionType} is locked, creating a standard session instead: ${reasoning}`);
+    return 'standard';
   },
 
   /**
