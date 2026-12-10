@@ -385,7 +385,7 @@ export function createErrorReportsStore(db) {
 }
 
 /**
- * Declarative schema for all 16 CodeMaster stores.
+ * Declarative schema for all 17 CodeMaster stores.
  * Single source of truth used by both production DB upgrades and test helpers.
  * Each entry: { name, options: { keyPath, autoIncrement? }, indexes: [[name, keyPath, opts?]] }
  */
