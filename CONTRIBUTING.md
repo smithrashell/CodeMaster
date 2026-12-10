@@ -243,13 +243,14 @@ Test files are exempt from the size limits. A handful of warnings exist today. D
 | Kind | Convention | Example |
 |---|---|---|
 | React components | PascalCase `.jsx` | `ProblemGenerator.jsx` |
+| Dashboard pages | kebab-case `.jsx` | `learning-path.jsx` |
 | Services | camelCase `.js`, exported object in PascalCase | `sessionService.js` exports `SessionService` |
 | Hooks | camelCase, `use` prefix | `useChromeMessage.js` |
 | Helpers split out of a big file | camelCase with a `Helpers` suffix | `sessionInterviewHelpers.js` |
 | Store modules in `shared/db/stores/` | Named for the store they own | `tag_mastery.js`, `hint_interactions.js` |
 | Constants | SCREAMING_SNAKE_CASE | `TOPIC_WINDOW` |
 
-Record fields persisted in IndexedDB are snake_case (`session_type`, `last_activity_time`, `leetcode_id`).
+Record fields persisted in IndexedDB are snake_case (`session_type`, `last_activity_time`, `leetcode_id`). More in [docs/development/coding-standards.md](docs/development/coding-standards.md).
 
 ### Colors and themes
 
