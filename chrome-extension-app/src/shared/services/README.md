@@ -16,4 +16,3 @@ The method-by-method reference is `docs/api/services-api.md`, written from the c
 | `storage/` | `StorageService`, the IndexedDB retry service |
 | `chrome/` | `ChromeAPIErrorHandler`, `NavigationService` |
 | `monitoring/` | `ErrorReportService` |
-| `dataIntegrity/` | Integrity checks |
