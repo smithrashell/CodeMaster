@@ -1,290 +1,110 @@
-# 📚 Session Types Overview
+# Session Types
 
-## Introduction
+Every session row carries a `session_type`. There are four values: `standard`, `interview-like`, `full-interview` and `tracking`. The first three are **guided**: CodeMaster builds a fixed list of problems for them. `tracking` is a background record of problems you solved on your own.
 
-CodeMaster uses four distinct session types to provide a comprehensive learning experience that adapts to different study contexts and learning goals. Each session type is optimized for specific learning outcomes and user behaviors.
+Where each fact lives:
 
-## 🎯 Session Types Matrix
+| Topic | Source |
+|---|---|
+| Interview mode settings (length, hints, timing, mix) | `InterviewService.INTERVIEW_CONFIGS` in `src/shared/services/session/interviewService.js` |
+| Session creation, resume, compatibility | `SessionService` in `src/shared/services/session/sessionService.js` |
+| Attempt routing and tracking rotation | `SessionAttributionEngine` in `src/shared/services/attempts/attemptsService.js` |
+| Staleness classification | `src/shared/services/session/sessionClassificationHelpers.js` |
 
-| Feature | Standard | Interview-Like | Full-Interview | Tracking |
-|---------|----------|---------------|----------------|----------|
-| **Purpose** | Adaptive learning with spaced repetition | Interview prep with mild pressure | Realistic interview simulation | Independent problem exploration |
-| **Problem Selection** | Spaced repetition + new problems | Mastery-based (60/30/10 mix) | Mastery-based (60/30/10 mix) | Any problems solved independently |
-| **Session Length** | Adaptive (5-8 problems) | 3-5 problems | 3-4 problems | Auto-rotating (up to 12 attempts) |
-| **Hints Available** | Unlimited | Maximum 2 per problem | None | Unlimited |
-| **Time Pressure** | None | Mild (1.5x allowance) | Strict interview timing | None |
-| **UI Mode** | Full feature set | Pressure indicators | Minimal clean interface | Standard |
-| **Readiness Requirement** | None | 70%+ accuracy, 3+ practiced DS×technique cells | 2+ mastered cells, accuracy & transfer score both meet the Readiness Threshold setting (default 80%) | None |
-| **Auto-Complete** | When all problems done | When all problems done | When all problems done | Auto-rotation based on parameters |
+## The four types
 
-## 📖 Detailed Session Types
+| | Standard | Interview-like | Full interview | Tracking |
+|---|---|---|---|---|
+| Created by | You or the cadence setting | You or the cadence setting | You or the cadence setting | Automatically, never by request |
+| Problems | Built from reviews and new problems | 3-5 | 3-4 | None up front, `problems` is always `[]` |
+| Hints | Unlimited | Max 2 per problem | None | Unlimited |
+| Timing | None | Pressure indicators, 1.5x allowance (Easy 22, Medium 37, Hard 60 minutes) | Hard cutoff, 1.0x (Easy 15, Medium 25, Hard 40 minutes) | None |
+| UI mode | `full-support` | `pressure-indicators` | `minimal-clean` | the normal page |
+| Finishes when | Every problem has an attempt | Every problem has an attempt | Every problem has an attempt | It rotates (see [tracking-sessions.md](tracking-sessions.md)) |
+| Readiness requirements | None | Yes | Yes | None |
 
-### 🎓 Standard Sessions
-**Primary learning mode for skill building and knowledge retention**
+The readiness requirements, and what they do and don't enforce, are in [interview-sessions.md](interview-sessions.md) and [adaptive-sessions.md](adaptive-sessions.md).
 
-#### Purpose
-- Build foundational coding skills through adaptive difficulty progression
-- Reinforce learning through scientifically-optimized spaced repetition
-- Maintain long-term retention of previously learned concepts
+### Standard
 
-#### Problem Selection Strategy
-```javascript
-const sessionComposition = {
-  reviewProblems: sessionLength * reviewRatio,     // Spaced repetition (default 40%)
-  newProblems: sessionLength * (1 - reviewRatio),  // Fresh content (default 60%)
-  
-  // Adaptive selection based on:
-  userFocusAreas: ['arrays', 'dynamic-programming'], // User-selected focus
-  currentAllowedTags: ['easy-medium'],               // Difficulty progression
-  currentDifficultyCap: 'Medium'                     // Adaptive difficulty limit
-};
-```
+Built by `ProblemService.createSession()`. Length, review/new split and difficulty cap all adapt to your recent sessions, and `adaptive-sessions.md` walks through that pipeline. In order of priority it fills the session with triggered reviews, learning reviews (boxes 1-5), new problems from your focus cells, then passive mastered reviews if there is still room.
 
-#### Key Features
-- **Adaptive Session Length:** 5-12 problems based on performance and preferences
-- **Intelligent Review Scheduling:** FSRS algorithm for optimal retention
-- **Focus Area Integration:** Emphasizes user-selected weak areas
-- **Progress Tracking:** Comprehensive analytics and mastery progression
+### Interview-like and full interview
 
-#### User Journey
-1. User requests new session or resumes existing draft
-2. System builds session with review + new problems
-3. User works through problems with full support features
-4. Session completes when all problems are attempted
-5. Comprehensive performance analysis and next session planning
+Built by `ProblemService.createInterviewSession(mode)`. The per-mode settings come straight from `INTERVIEW_CONFIGS`, so change numbers there and nowhere else. Both use a 60 / 30 / 10 mix: mastered cells, near-mastery cells, and a last slice that is called `challenging` for interview-like and `wildcard` for full interview. The selection code treats the two names as the same slice. The session stores its `interviewConfig`, `interviewMetrics` and `mastered_cell_count` (the baseline for the "level up" cadence).
 
----
+### Tracking
 
-### 🎯 Interview-Like Sessions
-**Interview preparation with controlled pressure and constraints**
+Never requested. `SessionAttributionEngine` creates one when you attempt a problem that no guided session claims. It is the only type with an empty `problems` list and is never auto-completed by `checkAndCompleteSession`. Details are in [tracking-sessions.md](tracking-sessions.md).
 
-#### Purpose
-- Bridge gap between learning sessions and real interview conditions
-- Build confidence in time-pressured problem solving
-- Develop interview-specific skills like verbal explanation and approach planning
+## Which session gets an attempt
 
-#### Readiness Requirements
-- **Accuracy:** 70%+ success rate in recent sessions
-- **Knowledge Base:** At least 3 mastered algorithm/data structure tags
-- **Consistency:** Stable performance over multiple sessions
+Handled by `addAttempt` in `attemptsService.js`:
 
-#### Problem Mix Strategy
-```javascript
-const interviewLikeMix = {
-  mastered: 0.6,      // 60% from mastered DS×technique cells (confidence builders)
-  nearMastery: 0.3,   // 30% from near-mastery cells (skill validation)
-  challenging: 0.1    // 10% stretch cells, one step off known ground via adjacency (growth opportunities)
-};
-```
-
-#### Constraints & Features
-- **Hint Limitation:** Maximum 2 hints per problem, no time restrictions on hint usage
-- **Time Pressure:** 1.5x normal time allowance with visible pressure indicators
-  - Easy: 22 minutes, Medium: 37 minutes, Hard: 60 minutes
-- **UI Modifications:** Pressure indicators and interview-focused interface
-- **Performance Tracking:** Transfer accuracy, speed delta, hint dependency metrics
-
----
-
-### 🏆 Full-Interview Sessions
-**Realistic interview simulation with strict constraints**
-
-#### Purpose
-- Provide authentic interview experience
-- Test knowledge transfer under real constraints
-- Build confidence for actual technical interviews
-
-#### Advanced Readiness Requirements
-- **High Accuracy:** 80%+ success rate in recent sessions
-- **Transfer Readiness:** 70%+ transfer score from Interview-Like sessions
-- **Proven Consistency:** Demonstrated performance stability
-
-#### Realistic Constraints
-```javascript
-const fullInterviewConstraints = {
-  hints: { max: 0, timeRestriction: true },           // No hints allowed
-  timing: { 
-    pressure: true, 
-    hardCutoff: true,                                 // Enforced time limits
-    multiplier: 1.0,                                  // Standard interview timing
-    thresholds: { 
-      Easy: 15 * 60000,    // 15 minutes
-      Medium: 25 * 60000,  // 25 minutes  
-      Hard: 40 * 60000     // 40 minutes
-    }
-  },
-  uiMode: 'minimal-clean'                            // Distraction-free interface
-};
-```
-
-#### Advanced Analytics
-- **Transfer Readiness Score (TRS):** Composite metric (0-1) for interview readiness
-- **Intervention Need Score (INS):** Areas requiring focused improvement
-- **Performance Comparison:** Interview vs. standard session performance deltas
-
----
-
-### 📈 Tracking Sessions  
-**Background capture of independent problem exploration**
-
-#### Purpose
-- Ensure no learning activity goes untracked
-- Support spontaneous problem exploration without session management overhead
-- Analyze independent learning patterns for personalized session generation
-
-#### Automatic Operation
-```javascript
-// Session Attribution Engine routes problems automatically
-const attribution = async (problem) => {
-  const guidedSession = await getActiveGuidedSession();
-  
-  if (guidedSession && isMatchingProblem(guidedSession, problem)) {
-    return routeToGuidedSession(problem);
-  } else {
-    return routeToTrackingSession(problem);  // Fallback for independent work
-  }
-};
-```
-
-#### Auto-Rotation Parameters
-```javascript
-const rotationTriggers = {
-  inactivityThreshold: 2,        // Hours of inactivity
-  maxAttempts: 12,              // Problem attempts per session
-  dailyBoundary: true,          // New day = new session
-  maxTopicCategories: 4         // Topic coherence limit
-};
-```
-
-#### Intelligence Features
-- **Focus Determination:** Analyzes completed session for learning patterns
-- **Session Generation:** Creates personalized guided sessions from tracking data
-- **Pattern Recognition:** Identifies user exploration preferences and strengths
-
-## 🔄 Session Interactions & Flow
-
-### Session Selection Logic
 ```mermaid
 flowchart TD
-    A[User Works on Problem] --> B{Guided Session Active?}
-    B -->|Yes| C{Problem Matches Session?}
-    C -->|Yes| D[Route to Guided Session]
-    C -->|No| E[Route to Tracking Session]
-    B -->|No| E
-    
-    F[User Requests New Session] --> G{Interview Mode Selected?}
-    G -->|Yes| H{Readiness Requirements Met?}
-    H -->|Yes| I[Create Interview Session]
-    H -->|No| J[Show Requirements/Create Standard]
-    G -->|No| K[Create Standard Session]
+    A[Attempt recorded] --> B{In-progress guided session?}
+    B -->|No| T[Tracking session]
+    B -->|Yes| C{Problem is in that session?}
+    C -->|No| T
+    C -->|Yes| D{Already attempted in it?}
+    D -->|No| G[Attach to guided session]
+    D -->|Yes, re-attempt| T
 ```
 
-### Compatibility & Transitions
-- **Standard ↔ Tracking:** Seamlessly compatible, can resume interchangeably
-- **Interview Modes:** Isolated - each mode creates dedicated session
-- **Session Conflicts:** System automatically resolves by completing previous session
+The guided lookup checks `standard`, then `interview-like`, then `full-interview`, and takes the first `in_progress` one it finds. A guided session with no problems, or with a malformed `problems` array, is skipped and the attempt goes to tracking.
 
-### Generated Session Flow
-```mermaid
-flowchart LR
-    A[Tracking Session Activity] --> B[Auto-Rotation Trigger]
-    B --> C[Focus Determination]
-    C --> D[Pattern Analysis]
-    D --> E{Sufficient Data?}
-    E -->|Yes| F[Generate Guided Session]
-    E -->|No| G[Continue Tracking]
-    F --> H[Personalized Session Ready]
-```
+## Resuming and compatibility
 
-## 🎮 User Experience Guide
+`SessionService.isSessionTypeCompatible` decides whether an in-progress session can be handed back for a request:
 
-### When to Use Each Session Type
+- `standard` and `tracking` are one group, so either can satisfy a request for either.
+- A request for `standard` accepts any session type, and a `standard` session satisfies any request. This is the deliberate fallback.
+- Otherwise the types must match exactly. `interview-like` and `full-interview` never stand in for each other.
 
-#### Choose **Standard Sessions** when:
-- Building foundational skills
-- Working through learning curriculum systematically
-- Want spaced repetition for retention
-- Prefer structured, guided learning experience
+When `resumeSession` finds an incompatible session it returns `null` and a new session is created.
 
-#### Choose **Interview-Like Sessions** when:
-- Preparing for upcoming interviews (2-4 weeks out)
-- Building confidence in time-pressured situations
-- Ready to test knowledge transfer (70%+ accuracy achieved)
-- Want to identify interview preparation gaps
+## Creation and abandoned sessions
 
-#### Choose **Full-Interview Sessions** when:
-- Interview is imminent (1-2 weeks out)
-- Achieved high accuracy in Interview-Like mode
-- Need realistic interview simulation
-- Want to test peak performance under pressure
+`getOrCreateSession(type)`:
 
-#### **Tracking Sessions** happen automatically when:
-- Exploring problems outside of guided sessions
-- Working on specific topics or companies' problems
-- Independent study and problem discovery
-- The system needs to capture all learning activity
+1. A per-type in-memory lock makes concurrent callers share one creation promise.
+2. `expireAbandonedSessions(type)` deletes any in-progress session of that type the classifier marks for expiry.
+3. `getOrCreateSessionAtomic` returns the in-progress session of that type, or none.
+4. If none, `createNewSession(type)` builds one. It returns `null` when no problems could be assembled.
 
-## 🛠️ Technical Implementation
+The classifier (`classifySessionState`) judges staleness from `last_activity_time`:
 
-### Session Creation Flow
+| Type | Active until | Then |
+|---|---|---|
+| Interview | 3 hours idle | `interview_stale` (asks the user). `interview_abandoned` once it has no attempts and is over 6 hours idle (deleted) |
+| Tracking | 6 hours idle | `tracking_stale` |
+| Standard (generator) | 6 hours idle | `abandoned_at_start` after 24 hours with no attempts (deleted). `auto_complete_candidate` at 80% progress and 12 hours idle. `stalled_with_progress` after 48 hours (asks the user). `tracking_only_user` when attempts happen only outside the session |
+
+Only the classifications whose action is `expire` are deleted automatically. A session with real progress is never silently discarded.
+
+## Completion
+
+For guided sessions, each recorded attempt calls `checkAndCompleteSession`. Once every problem in `session.problems` has an attempt it sets `status: "completed"`, stores accuracy and duration (minutes), computes separate new-problem and review accuracy, and writes the session performance summary. For interview sessions the summary includes the transfer metrics described in `interview-sessions.md`.
+
+## Session record
+
+Field names are snake_case:
+
 ```javascript
-// Unified session creation
-const createSession = async (sessionType = 'standard') => {
-  // 1. Resolve conflicts (complete existing sessions of same type)
-  await resolveSessionConflicts(sessionType);
-  
-  // 2. Route to appropriate creation logic
-  if (sessionType === 'standard') {
-    return await ProblemService.createSession();
-  } else if (['interview-like', 'full-interview'].includes(sessionType)) {
-    return await ProblemService.createInterviewSession(sessionType);
-  } else if (sessionType === 'tracking') {
-    return await SessionAttributionEngine.createTrackingSession();
-  }
-};
-```
-
-### Database Schema Differences
-```javascript
-// Standard/Interview sessions
 {
-  id: string,
-  sessionType: 'standard' | 'interview-like' | 'full-interview',
-  problems: Problem[],              // Predefined problem set
-  attempts: Attempt[],
-  status: 'draft' | 'in_progress' | 'completed',
-  // Interview-specific fields
-  interviewConfig?: InterviewConfig,
-  interviewMetrics?: InterviewMetrics
-}
-
-// Tracking sessions  
-{
-  id: string,
-  sessionType: 'tracking',
-  problems: [],                     // Always empty - ad-hoc problems
-  attempts: Attempt[],
-  status: 'in_progress',            // Always active until rotation
-  metadata: {
-    optimalParameters: RotationConfig
-  }
+  id,                       // uuid
+  date,                     // ISO creation time
+  status,                   // 'in_progress' | 'completed'
+  origin,                   // 'generator' on guided sessions
+  last_activity_time,
+  session_type,             // 'standard' | 'interview-like' | 'full-interview' | 'tracking'
+  problems: [],             // [] for tracking
+  attempts: [],             // { attempt_id, problem_id, leetcode_id, success, time_spent, perceived_difficulty, source }
+  current_problem_index,
+  // interview sessions only:
+  interviewConfig, interviewMetrics, createdAt, mastered_cell_count
 }
 ```
 
-## 🎯 Best Practices
-
-### For Users
-1. **Start with Standard:** Build solid foundation before interview practice
-2. **Progress Systematically:** Standard → Interview-Like → Full-Interview
-3. **Use Tracking Freely:** Explore problems without worrying about session management
-4. **Review Analytics:** Use performance data to guide session type selection
-
-### For Developers
-1. **Maintain Separation:** Keep session type logic isolated and well-defined
-2. **Handle Fallbacks:** All session types should degrade gracefully
-3. **Monitor Metrics:** Track session type effectiveness and user progression
-4. **Test Transitions:** Ensure smooth compatibility between compatible types
-
----
-
-This comprehensive session type system provides users with appropriate learning experiences at every stage of their coding journey, from foundational skill building through interview mastery.
+Tracking sessions have no `origin` or `current_problem_index`. They carry `metadata.optimalParameters` instead.
