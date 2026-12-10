@@ -63,7 +63,7 @@ Three limits apply afterward:
 
 1. **Your setting is a ceiling.** `applySessionLengthPreference` takes `Math.min(adaptiveLength, userPreferredLength)`, so adaptive can shorten a session but never exceed what you chose. With the setting on `auto` there is no ceiling.
 2. **Gap or low accuracy caps it at 5.** If you have been away more than 4 days, or accuracy is under 50%, the session is at most 5 problems.
-3. **Interview insights** (recent interview-mode transfer results) can nudge it by `sessionLengthAdjustment`, still within 3-8.
+3. **Interview insights** (the last 30 days of interview-mode transfer results, only when an interview mode is selected) can nudge it by `sessionLengthAdjustment`, still within 3-8.
 
 ### New-problem count
 
@@ -176,12 +176,18 @@ Only rule 4 changes the session: `checkSafetyGuardRails` rebalances solely when 
 
 Both interview modes draw 60% from mastered cells and 30% from near-mastery cells, with the last 10% "challenging" (interview-like) or "wildcard" (full).
 
-**Readiness is advisory, not a gate.** `assessInterviewReadiness` computes whether each mode is "unlocked", and the settings page shows the result:
+**Full Interview is gated; Interview-like is not.** `assessInterviewReadiness` computes whether each mode is "unlocked":
 
-- **Interview-like**: accuracy of at least 70% over your last 5 sessions (`INTERVIEW_LIKE_MIN_ACCURACY`), and at least 3 DS×technique cells with a real attempt (`MIN_PRACTICED_CELLS_FOR_INTERVIEW`).
+- **Interview-like**: accuracy of at least 70% over your last 5 sessions (`INTERVIEW_LIKE_MIN_ACCURACY`), and at least 3 DS×technique cells with a real attempt (`MIN_PRACTICED_CELLS_FOR_INTERVIEW`). This is shown in settings but does not block anything.
 - **Full interview**: everything above, plus at least `MIN_MASTERED_CELLS_FOR_FULL` mastered cells, and both your transfer-readiness score and recent accuracy at or above your **Readiness Threshold** setting (default 0.8, never below 0.7).
 
-But nothing blocks you from using a mode you have not unlocked. In `InterviewModeControls` both options are hard-coded `disabled: false`, and the session creation path (`resolveAutoSessionType` in `sessionTypeResolver.js`) never calls the readiness check. The result only drives the explanatory text under the Interview Mode setting. The settings hook (`useInterviewReadiness`) and the `getInterviewReadiness` message handler both fall back to "everything unlocked" on a timeout or error, so a failure there is invisible.
+Full Interview is enforced in three places, all through `InterviewService.isModeAllowed`:
+
+- **Settings UI**: the Full Interview option is disabled (`InterviewModeSelector` in `AdaptiveSettingsHelpers.jsx`, and `settingsComponents.jsx` in the content script) and the reason is shown under it.
+- **Session creation**: `SessionService.getOrCreateSession` calls `resolveAllowedSessionType` first and turns a locked `full-interview` request into `standard`. It does this before the session lookup so repeat requests find the standard session already in progress. This covers an old saved `interviewMode: "full-interview"` setting too.
+- **Auto cadence and banner**: `resolveAutoSessionType` returns a plain standard session, with no banner, while the mode is locked.
+
+The lock fails closed. If `assessInterviewReadiness` throws, the `getInterviewReadiness` handler errors, or the settings hook (`useInterviewReadiness`) is still loading or times out, Full Interview counts as locked. Only an explicit `fullInterviewUnlocked: true` opens it.
 
 What does decide *when* an interview session happens is your **Interview Frequency** setting (`shouldCreateInterviewSession` in `sessionInterviewHelpers.js`):
 
