@@ -328,12 +328,9 @@ Search existing issues first.
 
 ## Recognition
 
-### Contributors List
+### Release Notes Credit
 
-All code contributors will be added to `CONTRIBUTORS.md` with:
-- Your name (GitHub username if you prefer)
-- Link to your GitHub profile
-- Brief description of contributions
+Contributors are credited by name (GitHub username if you prefer) in the GitHub Release notes for the version their change ships in.
 
 ### Hall of Fame
 
