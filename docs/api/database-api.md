@@ -36,24 +36,14 @@ Also on the helper: `openDBWithRetry`, `getStoreWithRetry`, `streamRecords`, `en
 
 | Function | What it does |
 |---|---|
-| `addAttempt(attemptData)` | Records an attempt: finds or creates the active session, reschedules the problem with FSRS, writes the attempt, the problem and the session in one transaction, then calls `checkAndCompleteSession`. |
+| `addAttempt(attemptData)` | An older, simpler recording path: attaches to the resumed or newly created session, reschedules the problem with FSRS, writes the attempt, problem and session in one transaction, and calls `checkAndCompleteSession`. It does not update node mastery, cells or relationships, and nothing in the extension calls it (only the test harness). The live path is `AttemptsService.addAttempt` in `services/attempts/attemptsService.js`. |
 | `getAttemptsByProblem(problemId)` | Attempts for one problem (`by_problem_id`). |
 | `getAttemptsBySessionId(sessionId)` | Attempts for one session. |
 | `getMostRecentAttempt(problemId)` | The latest attempt for a problem. |
 | `getAllAttempts()` | Every attempt. |
 | `saveAttempts(attempts)` | Bulk write. |
 
-```javascript
-await addAttempt({
-  problem_id: "7d2e…",          // problems.problem_id, a uuid
-  leetcode_id: 1,
-  success: true,
-  attempt_date: new Date(),
-  time_spent: 1200,             // seconds
-  perceived_difficulty: 2,
-  comments: ""
-});
-```
+The fields `createAttemptRecord` accepts (used by both paths) are listed in `docs/architecture/database-schema.md`.
 
 ### `problems.js`
 
@@ -185,5 +175,5 @@ tag_mastery.tag        = a node id (a primary_ds or primary_technique value)
 - **Atomic get-or-create.** Session creation goes through `getOrCreateSessionAtomic` so concurrent callers share one session.
 - **Dates.** `attempts.attempt_date` must be a `Date`, not a string, or the `by_problem_and_date` compound index will not match.
 - **Timeouts.** `getTagMastery` swallows errors and returns `[]`. Code that must distinguish "no data" from "failed" should call `getAllTagMastery`.
-- **One transaction for related writes.** `addAttempt` writes `problems`, `attempts` and `sessions` in a single transaction, and `updateTagMasteryForAttempt` writes node mastery and cell progress together.
+- **One transaction for related writes.** Recording an attempt writes `problems`, `attempts` and `sessions` in a single transaction, and `updateTagMasteryForAttempt` writes node mastery and cell progress together.
 - **No direct access from UI.** Components send a message to the background script (see `docs/guides/chrome-messaging.md`).

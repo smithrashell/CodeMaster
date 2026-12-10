@@ -48,13 +48,21 @@ See `docs/features/interview-sessions.md`. Related modules: `interviewTransferMe
 
 ### `AttemptsService` (`attempts/attemptsService.js`)
 
-Attaches an attempt to a session.
+The object has three members: `addAttempt(attemptData, problem)`, `getMostRecentAttempt(problemId)` and `getProblemAttemptStats(...)`. `addAttempt` is how every attempt is recorded (`problems.js` `addProblem` and `ProblemService` both call it).
 
-- `processAttemptWithSession(...)`: the main path. Decides whether the attempt belongs to the active guided session or to a tracking session, and writes it.
-- `getActiveGuidedSession()`, `attachToGuidedSession(...)`, `markProblemAttemptedInSession(...)`.
-- `createTrackingSession(...)`, `getRecentTrackingSession(...)`, `attachToTrackingSession(...)`, `shouldRotateTrackingSession(...)`, `completeTrackingSessionWithFocus(...)`, `updateSessionActivity(...)`: tracking sessions, for solving problems outside a guided session (see `docs/features/tracking-sessions.md`).
+`addAttempt` validates the input, then attributes the attempt to a session through the file-private `SessionAttributionEngine` class:
 
-Recording the attempt itself, including the FSRS reschedule, is `addAttempt` in `db/stores/attempts.js`.
+- If there is an active guided session and the problem is one of its problems and has not been attempted in it yet, the attempt attaches to that session (`attachToGuidedSession`).
+- Otherwise, including a re-attempt of a problem already done in the guided session, it goes to a **tracking session** (`getRecentTrackingSession` / `createTrackingSession`; see `docs/features/tracking-sessions.md`).
+
+`processAttemptWithSession` then does the recording:
+
+1. `calculateLeitnerBox` reschedules the problem with FSRS.
+2. The attempt, the problem and the session are written in one transaction.
+3. Each of these runs in its own try/catch, so a failure in one does not block the rest: `updateTagMasteryForAttempt` (node mastery and cell progress), `advanceActiveCellsAfterAttempt` (may move the active cell), `updateNodeRelationships`.
+4. For a guided session only, `SessionService.checkAndCompleteSession` runs. Tracking sessions do not auto-complete.
+
+`db/stores/attempts.js` also exports an `addAttempt`. Nothing in the extension calls it; only the in-extension test harness does. Use `AttemptsService.addAttempt`.
 
 ### `TagService` (`attempts/tagServices.js`)
 
@@ -144,7 +152,7 @@ Data for the dashboard pages. `dashboardService.js` exports `getDashboardStatist
 
 ## Patterns
 
-**Services are not isolated from each other.** `SessionService` calls `ProblemService`, `InterviewService` and the stores; `AttemptsService` calls `SessionService`. The rule that matters is the one above the services: UI never reaches them directly.
+**Services are not isolated from each other.** `SessionService` calls `ProblemService`, `InterviewService` and the stores; `AttemptsService` calls `SessionService` and the mastery, cell and relationship stores. The rule that matters is the one above the services: UI never reaches them directly.
 
 **Wrap optional logic in the circuit breaker.** `HabitLearningCircuitBreaker.safeExecute(enhancedFn, fallbackFn, name)` is the existing pattern for "try the clever path, fall back to a safe default".
 

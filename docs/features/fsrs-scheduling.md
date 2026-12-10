@@ -22,7 +22,7 @@ A problem with no attempts is a new card (`cardFromProblem` returns an empty car
 
 ## What happens on an attempt
 
-`addAttempt` (`db/stores/attempts.js`) calls `calculateLeitnerBox(problem, attempt)` in `utils/leitner/leitnerSystem.js`, which does three things in order:
+`AttemptsService.addAttempt` (`services/attempts/attemptsService.js`) calls `calculateLeitnerBox(problem, attempt)` in `utils/leitner/leitnerSystem.js` before it writes anything. That function does three things in order:
 
 1. `reviewProblem(problem, attempt)` runs the FSRS scheduler and returns the new `stability`, `fsrs_difficulty`, `review_schedule`, `last_attempt_date` and `box_level`.
 2. `stripObsoleteProblemFields` deletes fields from the old scheduler (`cooldown_status`, `consecutive_failures`, `original_box_level`, `decay_applied_date`, `needs_recalibration`, `perceived_difficulty`, `Rating`).
