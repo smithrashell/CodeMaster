@@ -18,7 +18,7 @@ This was flagged mid-session rather than acted on, since removing `pattern_ladde
 
 1. Whether `pattern_ladders` data is used for anything else (dashboard display, analytics) before removing the store/writes entirely.
 2. Whether `problemsSelection.js` and the now-dead `problemSelectionHelpers.js` exports should be deleted outright or kept as reference during a transition period.
-3. Update `CoreStoreSchemas.js`/`DataIntegritySchemas.js`/`storeCreation.js` if `pattern_ladders` itself is ever dropped (real IndexedDB version bump + migration).
+3. Update `storeCreation.js` (the `dataIntegrity` schemas this item once named have since been deleted) if `pattern_ladders` itself is ever dropped (real IndexedDB version bump + migration).
 
 See `docs/traversal-algorithm-spec.md` for the cell-based system that replaced this.
 

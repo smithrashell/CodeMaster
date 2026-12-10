@@ -22,7 +22,7 @@ For what changed between releases, see [CHANGELOG.md](../CHANGELOG.md). For the 
 | [Adaptive sessions](features/adaptive-sessions.md) | Session sizing and difficulty adjustment |
 | [Hint system](features/hint-system.md) | Hints, primers and their analytics |
 | [Onboarding](features/onboarding-system.md) | First-run flow and page tours |
-| [Data integrity](features/data-integrity.md) | What the (currently unused) schema validation code is |
+| [Data integrity](features/data-integrity.md) | What protects stored data, and the validator that was removed |
 
 ## Architecture
 

@@ -134,10 +134,6 @@ Stores reports in `error_reports`: `resolveErrorReport(id)`, `addUserFeedback(..
 
 `navigate(...)`.
 
-### Data integrity (`dataIntegrity/`)
-
-`integrityCheckHelpers.js` and `integrityCheckValidators.js`: the checks behind the data-integrity feature (`docs/features/data-integrity.md`).
-
 ## Content-script services (`content/services/`)
 
 - `StrategyService` (class, static methods): `getHintLadder(problem, tags)`, `getNodePrimers(tags)`, `getSolutionComparison(problem)`, `getStrategyForNode(nodeId)`. Hints come from each problem's own verified solution chain.

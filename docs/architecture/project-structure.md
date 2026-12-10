@@ -87,8 +87,8 @@ src/
 | `db/core/` | Connection, schema and version (`dbVersion.js`, `storeCreation.js`), the helper factory and the test-isolation helpers |
 | `db/stores/` | One module per store or query area (`sessions`, `attempts`, `problems`, `tag_mastery`, `cell_progress`, ...) |
 | `db/migrations/` | Backup and restore, the migration orchestrator and migration safety checks |
-| `services/` | Business logic, by domain: `attempts`, `cells`, `chrome`, `dataIntegrity`, `focus`, `hints`, `monitoring`, `problem`, `schedule`, `session`, `storage` |
-| `utils/` | `fsrs/` (the scheduler adapter), `leitner/` (box helpers and attempt records), `logging`, `performance`, `session`, `storage`, `timing`, `ui`, `dataIntegrity` |
+| `services/` | Business logic, by domain: `attempts`, `cells`, `chrome`, `focus`, `hints`, `monitoring`, `problem`, `schedule`, `session`, `storage` |
+| `utils/` | `fsrs/` (the scheduler adapter), `leitner/` (box helpers and attempt records), `logging`, `performance`, `session`, `storage`, `timing`, `ui` |
 | `constants/` | Bundled data: node and problem classification (`masteryNodes.js`, `problemRelatedness.js`, `solutionChain.js`, `cellStats.js`) and JSON (`standard_problems_classified.json`, `strategy_data.json`, `node_mastery.json`, `pattern_stats.json`) |
 | `hooks/` | `useChromeMessage`, `useStrategy`, `useInterviewReadiness`, `useNavigation`, `useThemeColors`, `useAnimatedClose` |
 | `components/` | `error`, `navigation`, `storage`, `theme`, `timer`, `ui` |

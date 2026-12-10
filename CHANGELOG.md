@@ -43,4 +43,5 @@ A new scheduling engine and a new way of choosing what to practice. Existing dat
 
 ### Developer
 - Documentation rewritten from the code: schema, database API, services, FSRS, sessions and interviews.
+- Removed the unused data-integrity validator and its schemas. Nothing called it.
 - Console tools to preview the FSRS migration and trace a problem's attempt spacing, and to rebuild node relationships.
