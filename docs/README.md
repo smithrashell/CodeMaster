@@ -46,7 +46,7 @@ Welcome to the CodeMaster documentation! This comprehensive guide will help you 
 
 | Document | Purpose | Key Topics |
 |----------|---------|------------|
-| [Leitner Spaced Repetition](features/leitner-system.md) | Spaced repetition system | Box progression, FSRS, scheduling |
+| [Review Scheduling (FSRS)](features/fsrs-scheduling.md) | Spaced repetition | FSRS grades, stability, boxes, recall, the one-time migration |
 | [Adaptive Sessions](features/adaptive-sessions.md) | Personalized learning sessions | Problem selection, difficulty scaling, real-time adaptation |
 | [Interview Sessions](features/interview-sessions.md) | Interview preparation mode | Timed sessions, performance tracking |
 | [Session Types](features/session-types.md) | Different session modes | Review, adaptive, interview |
@@ -152,7 +152,7 @@ graph TB
 - [Performance Guide](troubleshooting/performance.md) → [Database API](api/database-api.md) → [Chrome API Usage](architecture/chrome-api-usage.md)
 
 **Understand learning algorithms:**
-- [Leitner System](features/leitner-system.md) → [Adaptive Sessions](features/adaptive-sessions.md)
+- [Review Scheduling (FSRS)](features/fsrs-scheduling.md) → [Adaptive Sessions](features/adaptive-sessions.md)
 
 **Work with Chrome extension features:**
 - [Chrome Extension Architecture](architecture/chrome-extension.md) → [Chrome API Usage](architecture/chrome-api-usage.md)

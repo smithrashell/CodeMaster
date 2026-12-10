@@ -111,7 +111,7 @@ npm install
 After installation:
 
 1. **Understand the Architecture** - Read [Architecture Overview](../architecture/overview.md)
-2. **Explore the Features** - Learn about [Leitner System](../features/leitner-system.md) and [Adaptive Sessions](../features/adaptive-sessions.md)  
+2. **Explore the Features** - Learn about [Review Scheduling (FSRS)](../features/fsrs-scheduling.md) and [Adaptive Sessions](../features/adaptive-sessions.md)  
 3. **Start Contributing** - Follow [Contributing Guide](../development/contributing.md)
 4. **Review the APIs** - Check [Services API](../api/services-api.md) and [Database API](../api/database-api.md)
 
