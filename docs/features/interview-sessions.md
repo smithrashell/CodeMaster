@@ -149,6 +149,15 @@ The insights are live now. `getInterviewInsightsForAdaptiveLearning` used to che
 - Interview insights → Session length adjustments
 - Transfer difficulties → Adaptive difficulty modifications
 
+### Interview attempts count like any other attempt
+
+An interview attempt is recorded through the same path as every other attempt, and nothing on that path looks at the session type:
+
+- **Scheduling:** `gradeFromAttempt` in `fsrsAdapter.js` gives a failed attempt `Again` and moves a successful one by time and perceived difficulty. A failed full interview therefore shortens that problem's next review, the same as a failure in a standard session.
+- **Mastery:** `updateTagMasteryForAttempt` credits the problem's DS and technique nodes with the attempt's success flag. A failure under interview conditions (no hints, hard time limit) counts against those nodes' windowed success rate like any failure.
+
+This is the current behavior and is intentional only in the sense that it has not been changed. Interview conditions are harder than standard ones, so a failure there is weaker evidence about the skill than a failure with hints and no time limit. If you want interview failures to count less, `gradeFromAttempt` and `prepareAttemptData` in `tag_mastery.js` are the two places to look, and the interview analytics (TRS and INS) would not be affected, since they read the stored attempts directly.
+
 ## 🎮 User Experience
 
 ### Starting an Interview Session
