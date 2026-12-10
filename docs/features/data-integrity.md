@@ -1,51 +1,45 @@
-# 🔍 Data Integrity Monitoring
+# Data Integrity
 
-**Status:** 🚧 Documentation In Progress
+**Status: not wired in.** The extension has a set of schemas and a validator for its IndexedDB records, but nothing in the running extension calls them. There is no integrity dashboard. This page describes what exists so nobody assumes it protects user data.
 
-Database health monitoring system ensuring data consistency and integrity.
+## What exists
 
-## Overview
+`src/shared/utils/dataIntegrity/`
 
-Real-time monitoring and visualization of database health, detecting and reporting integrity issues.
+| File | What it holds |
+|---|---|
+| `DataIntegritySchemas.js` | One class that maps a store name to its schema (`getStoreSchema`, `getAllSchemas`, `getStoreNames`) and to its referential constraints |
+| `schemas/CoreStoreSchemas.js` | Schemas for `problems`, `attempts`, `sessions`, `tag_mastery`, `standard_problems`, `cell_progress`, `settings`, `session_state` |
+| `schemas/SystemStoreSchemas.js`, `AnalyticsSchemas.js`, `RelationshipSchemas.js` | `limits`, `backup_storage`, `session_analytics`, `strategy_data`, `node_relationships` |
+| `schemas/ReferentialConstraints.js` | Foreign-key style rules, for example `attempts.problem_id` must match a `problems.leetcode_id` |
+| `SchemaValidator.js` (+ `Core`, `Helpers`) | `validateData(storeName, record)` and `validateBatch(storeName, records)`, returning errors and warnings, plus performance counters |
 
-## Components
+`src/shared/services/dataIntegrity/` has two helper files for an orchestrated check (schema pass, referential pass, business-logic pass, storage health). It is the front half of a service that was never finished.
 
-**Location:** `chrome-extension-app/src/shared/components/monitoring/`
+## Why it does nothing today
 
-- `DataIntegrityDashboard.jsx` - Visual integrity dashboard
+- **No callers.** Searching `src/` outside tests finds no import of the validator, the schemas or the check helpers.
+- **Broken imports.** `SchemaValidator.js` imports `../../services/ErrorReportService.js` and `../logger.js`, and `integrityCheckHelpers.js` imports `./ReferentialIntegrityService.js`. None of those paths exist (the real ones are `shared/services/monitoring/ErrorReportService.js` and `shared/utils/logging/logger.js`, and the referential service is gone). The validator unit tests pass only because they `jest.mock` the missing paths. Importing the validator from real code would fail the build.
+- **Missing pieces.** There is no `DataIntegrityDashboard`, no `components/monitoring/` folder, no repair logic, and no message the dashboard could send.
 
-## Services
+The schemas themselves are kept in step with the data model. The last change added the FSRS fields to the `problems` schema, and it is the schemas that have value if you decide to finish this.
 
-**Location:** `chrome-extension-app/src/shared/services/dataIntegrity/`
+## What actually protects data today
 
-Data integrity checking and validation services.
+- **Schema versioning and migrations** in `shared/db/` (`DB_VERSION`, `storeCreation.js`). See [Database schema](../architecture/database-schema.md).
+- **Backup before risky changes.** The FSRS migration backs up first. Users can back up and restore from Settings (messages in the [message reference](../api/messages-api.md)).
+- **Atomic session creation**, so there is never more than one in-progress session per type. See [Session management](../architecture/session-management.md).
+- **Storage health summary** in Settings (`StorageHealthSummary.jsx`, built on `shared/utils/storage/storageHealth.js`). It reports storage usage, not record validity.
 
-## Utilities
+## If you want to finish it
 
-**Location:** `chrome-extension-app/src/shared/utils/dataIntegrity/`
+1. Fix the three import paths and delete the `jest.mock` workarounds in `SchemaValidator.real.test.js`.
+2. Write the missing referential service, or drop the referential pass.
+3. Add a handler in `dashboardHandlers.js` that runs a check and returns a report, and document it in the message reference.
+4. Decide whether it is read-only reporting or may repair, and start with reporting.
 
-Integrity check utilities and helpers.
-
-## Features
-
-- Real-time database health monitoring
-- Integrity violation detection
-- Visual dashboard with status indicators
-- Automatic repair suggestions
-- Relationship consistency checking
-
-## Monitored Areas
-
-- Problem-attempt relationships
-- Session-problem associations
-- Tag mastery calculations
-- Review schedule consistency
-- Database schema validation
+Or delete the folder. Nothing depends on it.
 
 ---
 
-**Related Documentation:**
-- [Database API](../api/database-api.md)
-- [Project Structure](../architecture/project-structure.md)
-
-**Last Updated:** 2025-10-25
+**Related:** [Database API](../api/database-api.md) · [Database schema](../architecture/database-schema.md)
