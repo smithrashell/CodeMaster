@@ -182,19 +182,19 @@ flowchart TD
 
 ### Core Technical Documentation
 
-**[chrome-extension-app/README.md](../chrome-extension-app/README.md)** - Quick start guide
+**[chrome-extension-app/README.md](../../chrome-extension-app/README.md)** - Quick start guide
 - Development commands and build scripts
 - Directory structure overview
 - Links to main project documentation
 
 ### Specialized Documentation
 
-**Database Layer** - [chrome-extension-app/src/shared/db/README.md](../chrome-extension-app/src/shared/db/README.md)
+**Database Layer** - [chrome-extension-app/src/shared/db/README.md](../../chrome-extension-app/src/shared/db/README.md)
 - 17-store IndexedDB schema
 - Transaction patterns and performance optimization
 - Migration strategies and error handling
 
-**Service Layer** - [chrome-extension-app/src/shared/services/README.md](../chrome-extension-app/src/shared/services/README.md)
+**Service Layer** - [chrome-extension-app/src/shared/services/README.md](../../chrome-extension-app/src/shared/services/README.md)
 - 17 services with comprehensive API documentation
 - Business logic patterns and integration points
 - Testing strategies and error handling
@@ -218,7 +218,7 @@ flowchart TD
 
 ### Process Documentation
 
-**[Contributing Guidelines](../CONTRIBUTING.md)**
+**[Contributing Guidelines](../../CONTRIBUTING.md)**
 - Development workflow and code standards
 - Testing requirements and review process
 - Chrome extension specific development patterns
