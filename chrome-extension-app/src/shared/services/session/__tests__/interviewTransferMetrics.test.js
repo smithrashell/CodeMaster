@@ -15,6 +15,7 @@ import {
   calculateHintPressure,
   calculateApproachLatency,
   calculateTransferReadinessScore,
+  measureComponents,
   analyzeNodeInterviewPerformance,
   analyzeCellInterviewPerformance,
   identifyWeakInterviewNodes,
@@ -341,5 +342,106 @@ describe('calculateTransferMetrics', () => {
     expect(result.nodePerformance.length).toBeGreaterThan(0);
     expect(result.cellPerformance.length).toBe(2);
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+  });
+});
+
+describe('measureComponents', () => {
+  const base = baselines([['hash table', 600], ['string', 600], ['sliding window', 900]]);
+
+  it('marks every optional component measured when the data is there', () => {
+    const attempts = [attempt(TWO_SUM, { seconds: 600, planMs: 60000 })];
+    expect(measureComponents(attempts, base)).toEqual({ speed: true, hints: true, approach: true });
+  });
+
+  it('marks speed unmeasured when no attempt has a baseline to compare against', () => {
+    const attempts = [attempt(TWO_SUM, { seconds: 600, planMs: 60000 })];
+    expect(measureComponents(attempts, new Map()).speed).toBe(false);
+  });
+
+  it('marks approach unmeasured when no plan time was recorded', () => {
+    const attempts = [attempt(TWO_SUM, { seconds: 600 })];
+    expect(measureComponents(attempts, base).approach).toBe(false);
+  });
+
+  it('marks hints unmeasured for a mode that allows none, whatever the data says', () => {
+    const attempts = [attempt(TWO_SUM, { seconds: 600, planMs: 60000 })];
+    expect(measureComponents(attempts, base, { hintsAllowed: false }).hints).toBe(false);
+  });
+
+  it('marks hints unmeasured when no time was recorded', () => {
+    expect(measureComponents([attempt(TWO_SUM, { seconds: 0 })], base).hints).toBe(false);
+  });
+});
+
+describe('calculateTransferReadinessScore with unmeasured components', () => {
+  const failedEverything = { transferAccuracy: 0, speedDelta: 0, hintPressure: 0, approachLatency: 0 };
+
+  it('is unchanged when every component is measured (default)', () => {
+    const metrics = { transferAccuracy: 0.5, speedDelta: 0.2, hintPressure: 0.4, approachLatency: 60000 };
+    const explicit = calculateTransferReadinessScore(metrics, { speed: true, hints: true, approach: true });
+    expect(calculateTransferReadinessScore(metrics)).toBeCloseTo(explicit);
+    expect(explicit).toBeCloseTo(0.5 * 0.35 + 0.8 * 0.25 + 0.8 * 0.2 + (1 - 60000 / 300000) * 0.2);
+  });
+
+  it('used to hand 65% to a learner who failed every problem; now scores them 0', () => {
+    const nothingMeasured = { speed: false, hints: false, approach: false };
+    expect(calculateTransferReadinessScore(failedEverything, nothingMeasured)).toBe(0);
+    // The old behavior, with the unmeasured zeros read as perfect:
+    expect(calculateTransferReadinessScore(failedEverything)).toBeCloseTo(0.65);
+  });
+
+  it('is the transfer accuracy when it is the only thing measured', () => {
+    const nothingMeasured = { speed: false, hints: false, approach: false };
+    const score = calculateTransferReadinessScore({ ...failedEverything, transferAccuracy: 0.75 }, nothingMeasured);
+    expect(score).toBeCloseTo(0.75);
+  });
+
+  it('renormalizes the remaining weights across what was measured', () => {
+    const metrics = { transferAccuracy: 1, speedDelta: 1, hintPressure: 0, approachLatency: 0 };
+    // speed measured (0 after a 100% slowdown), hints and approach not:
+    // (1 * 0.35 + 0 * 0.25) / (0.35 + 0.25)
+    const score = calculateTransferReadinessScore(metrics, { speed: true, hints: false, approach: false });
+    expect(score).toBeCloseTo(0.35 / 0.6);
+  });
+});
+
+describe('calculateTransferMetrics with unmeasured components', () => {
+  it('scores a full interview where every problem failed as 0, not 0.65', () => {
+    const attempts = [
+      attempt(TWO_SUM, { seconds: 1500, success: false }),
+      attempt(LONGEST_SUBSTRING, { seconds: 1500, success: false }),
+    ];
+
+    const result = calculateTransferMetrics(attempts, new Map(), { hintsAllowed: false });
+
+    expect(result.measuredComponents).toEqual({ speed: false, hints: false, approach: false });
+    expect(result.transferReadinessScore).toBe(0);
+  });
+
+  it('persists unmeasured components as null, which the dashboard averages skip', () => {
+    const result = calculateTransferMetrics(
+      [attempt(TWO_SUM, { seconds: 600, success: true })], new Map(), { hintsAllowed: false }
+    );
+
+    expect(result.overallMetrics.transferAccuracy).toBe(1);
+    expect(result.overallMetrics.speedDelta).toBeNull();
+    expect(result.overallMetrics.hintPressure).toBeNull();
+    expect(result.overallMetrics.approachLatency).toBeNull();
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result);
+  });
+
+  it('does not praise unmeasured pace or hint use in the feedback', () => {
+    const result = calculateTransferMetrics(
+      [attempt(TWO_SUM, { seconds: 600, success: true })], new Map(), { hintsAllowed: false }
+    );
+
+    expect(result.feedbackGenerated.strengths).not.toContain('Matched or beat your usual pace in interview conditions');
+    expect(result.feedbackGenerated.strengths).not.toContain('Low dependency on hints during problem solving');
+  });
+
+  it('still scores hints in a mode that allows them', () => {
+    const result = calculateTransferMetrics([attempt(TWO_SUM, { seconds: 600, success: true, hints: 1 })], new Map());
+    expect(result.measuredComponents.hints).toBe(true);
+    expect(result.overallMetrics.hintPressure).toBeGreaterThan(0);
   });
 });
