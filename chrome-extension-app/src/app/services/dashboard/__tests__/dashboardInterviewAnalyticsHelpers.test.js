@@ -249,6 +249,21 @@ describe('getInterviewAnalyticsData', () => {
     expect(result.interviewModeBreakdown).toEqual({ 'interview-like': 1, 'full-interview': 1 });
   });
 
+  it('limits the per-session analyses to options.dateRange.start', async () => {
+    getAllSessions.mockResolvedValue([session('s1', 'full-interview'), session('s2', 'full-interview')]);
+    getAllAttempts.mockResolvedValue([attempt('s1'), attempt('s2')]);
+    getRecentSessionAnalytics.mockResolvedValue([
+      { ...analysis('s2'), completed_at: '2026-12-01T00:00:00.000Z' },
+      { ...analysis('s1'), completed_at: '2026-01-01T00:00:00.000Z' },
+    ]);
+
+    const all = await getInterviewAnalyticsData();
+    const recent = await getInterviewAnalyticsData({ dateRange: { start: '2026-11-01T00:00:00.000Z' } });
+
+    expect(all.analytics).toHaveLength(2);
+    expect(recent.analytics.map((a) => a.session_id)).toEqual(['s2']);
+  });
+
   it('exposes the metrics/analytics slice adaptive learning destructures', async () => {
     getAllSessions.mockResolvedValue([session('s1', 'full-interview')]);
     getAllAttempts.mockResolvedValue([attempt('s1')]);
