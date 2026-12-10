@@ -562,6 +562,17 @@ describe('SessionService', () => {
         expect(getOrCreateSessionAtomic.mock.calls[0][0]).toBe('full-interview');
       });
 
+      it('refreshSession also downgrades a locked full-interview request', async () => {
+        allowedSpy.mockResolvedValue({ allowed: false, reasoning: 'locked' });
+        getLatestSessionByType.mockResolvedValue(null);
+
+        // forceNew with no existing standard session returns null without creating anything
+        const result = await SessionService.refreshSession('full-interview', true);
+
+        expect(result).toBeNull();
+        expect(ProblemService.createInterviewSession).not.toHaveBeenCalled();
+      });
+
       it('resolveAllowedSessionType leaves standard and interview-like alone', async () => {
         allowedSpy.mockResolvedValue({ allowed: true, reasoning: null });
 
