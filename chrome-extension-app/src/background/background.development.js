@@ -20,4 +20,8 @@ import './index.js';
 import { initializeCoreBusinessTests } from './core-business-tests.js';
 initializeCoreBusinessTests();
 
+// Hot reload is a dev helper, so it is only wired in here and never ships in production
+import { connect } from 'chrome-extension-hot-reload';
+connect();
+
 console.log('✅ DEVELOPMENT: Background script loaded with test functions enabled');

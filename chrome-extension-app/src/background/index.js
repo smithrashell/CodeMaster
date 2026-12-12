@@ -27,10 +27,6 @@ import {
   migrateFsrsOnInstallOrUpdate,
 } from "./backgroundHelpers.js";
 
-// Hot reload
-import { connect } from "chrome-extension-hot-reload";
-connect();
-
 // Mark this as background script context for database access
 if (typeof globalThis !== 'undefined') {
   globalThis.IS_BACKGROUND_SCRIPT_CONTEXT = true;

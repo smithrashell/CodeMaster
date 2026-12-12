@@ -45,7 +45,3 @@ Two stores of state exist, with different jobs:
 
 - **IndexedDB `CodeMaster`**: the durable data (problems, attempts, sessions, mastery), plus a key-value `settings` store that holds the user's settings and the first-run flag. See [Database schema](database-schema.md).
 - **`chrome.storage.local`**: a few small values the UI watches with `storage.onChanged`, mainly `currentInterviewMode` and a mirror of `settings`. The theme, the timer and the interview-mode resolver listen to it. The key list is in [Chrome API usage](chrome-api-usage.md).
-
-## Known leftover
-
-`background/index.js` imports and calls `connect()` from `chrome-extension-hot-reload`, and the call is in the production bundle too. The package is a development helper. In production it opens an unused self-connection and does nothing else. It should be dropped from the production path.
