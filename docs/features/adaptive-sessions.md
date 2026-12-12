@@ -1,6 +1,6 @@
 # Adaptive Sessions
 
-CodeMaster builds each session from three inputs: how your recent sessions went, which reviews are due, and which DS×technique cells you are working in. Nothing here is a model or a service of its own. It is a short pipeline of plain functions, and every snippet below is copied from the source file named above it.
+CodeMaster builds each session from three inputs: how your recent sessions went, which reviews are due, and which DS×technique cells you are working in. Nothing here is a model or a service of its own. It is a short pipeline of plain functions, and the snippets below are copied from the source. The file is named in the text around each one.
 
 Session creation starts at `ProblemService.createSession()` in `src/shared/services/problem/problemService.js`:
 
@@ -40,7 +40,7 @@ The last 5 rows of `session_analytics` (`getRecentSessionAnalytics(5)`) produce:
 
 - **accuracy**: from the most recent session. If that session has attempts at your current difficulty cap, only those attempts count; otherwise overall accuracy is used. With no history it defaults to `0.5`.
 - **efficiency score**: `1 - avg_time / 1800`, clamped to 0.3-1.0.
-- **performance trend** (`analyzePerformanceTrend` in `sessionEscapeHatchHelpers.js`): `sustained_excellence` (average at least 0.85 and the last 2 sessions at least 0.9), `improving`, `struggling` (average below 0.5), or `stable`.
+- **performance trend** (`analyzePerformanceTrend` in `sessionEscapeHatchHelpers.js`): `sustained_excellence` (average at least 0.85 and the last 2 sessions at least 0.9), `improving` (average at least 0.7, and the latest session beats the one two back), `struggling` (average below 0.5), or `stable`.
 - **new-problem accuracy**: rolling average of `new_problem_accuracy` over those sessions, so reviews do not mask how new material is going.
 
 ### Session length
@@ -57,11 +57,11 @@ if (accWeight >= 0.9) {
 }
 ```
 
-The trend then adds to it: up to +60% for sustained excellence (0.15 per consecutive excellent session), +10% when improving, -0.2 when struggling, and a small bonus for stable strong accuracy. The result is clamped to **3-8 problems** (up to 12 during sustained excellence).
+The trend then adds to it: up to +60% for sustained excellence (0.15 per consecutive excellent session), +10% when improving, -0.2 when struggling, and a small bonus for stable strong accuracy. When both accuracy and efficiency are above 0.8 the result is multiplied by another 1.1. The result is clamped to **3-8 problems** (up to 12 during sustained excellence, though the ceiling below still applies).
 
 Three limits apply afterward:
 
-1. **Your setting is a ceiling.** `applySessionLengthPreference` takes `Math.min(adaptiveLength, userPreferredLength)`, so adaptive can shorten a session but never exceed what you chose.
+1. **Your setting is a ceiling.** `applySessionLengthPreference` takes `Math.min(adaptiveLength, userPreferredLength)`, so adaptive can shorten a session but never exceed what you chose. With the setting on `auto` there is no ceiling.
 2. **Gap or low accuracy caps it at 5.** If you have been away more than 4 days, or accuracy is under 50%, the session is at most 5 problems.
 3. **Interview insights** (recent interview-mode transfer results) can nudge it by `sessionLengthAdjustment`, still within 3-8.
 
@@ -138,7 +138,7 @@ export function getReviewSlotCount(remainingSlots, numberOfNewProblems, pauseNew
 }
 ```
 
-Due reviews are ordered by `rankDueReviews`: how far past due first, then cell affinity, then lowest predicted recall. Ranking only chooses which due reviews get a slot. It never delays one. Reviews that would break the Hard cap or your difficulty ceiling are filtered out before slots are counted.
+Due reviews are ordered by `rankDueReviews` (in `cellProblemSelection.js`): reviews at least one full box interval overdue come first, then cell affinity, then lowest predicted recall. Ranking only chooses which due reviews get a slot. It never delays one. Reviews that would break the Hard cap or your difficulty ceiling are filtered out before slots are counted.
 
 ### When new problems pause
 
@@ -199,6 +199,6 @@ If assembling an interview session fails, `handleInterviewSessionFallback` build
 | Why this difficulty cap? | `sessionEscapeHatchHelpers.js` and `session_state` |
 | Why no new problems? | `newProblemGate.js` |
 | Why these new problems? | `cellProblemSelection.js`, `cellSelection.js` |
-| Which reviews, in which order? | `problemServiceSession.js` (`rankDueReviews`) |
+| Which reviews, in which order? | `cellProblemSelection.js` (`rankDueReviews`), `problemServiceSession.js` |
 
 To trace a session end to end, run the in-extension harness (see the Testing section of the root README) and call `await diagnoseSessionCreation()`. It reports store counts, active cells, the adaptive settings and the problems `createSession` returned, step by step.
