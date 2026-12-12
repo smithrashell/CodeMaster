@@ -24,7 +24,7 @@ The extension makes no network requests for user data. Problem classification, h
 | `runtime.getURL`, `getManifest` | background, hooks | The dashboard URL, the version stamped on onboarding |
 | `runtime.getContexts` | `chromeAPIErrorHandler.js` | Health check before a retry |
 | `action.onClicked` | `background/index.js` | Open or focus the dashboard |
-| `action.setBadgeText` / `setBadgeBackgroundColor` / `setTitle` | `background/index.js`, `backgroundHelpers.js` | Setup progress (`...`) and setup failure (`!`) |
+| `action.setBadgeText` / `setBadgeBackgroundColor` / `setTitle` | `background/index.js`, `backgroundHelpers.js` | Setup progress (`...`, shown only while there is data to seed) |
 | `notifications.create` | `background/index.js` | The setup notice |
 | `tabs.query` | background, `navigationService.js`, `problemHandlers.js` | Find the dashboard tab, find the active tab, find every tab to broadcast to |
 | `tabs.create` / `tabs.update`, `windows.update` | `background/index.js` | Open or focus the dashboard |

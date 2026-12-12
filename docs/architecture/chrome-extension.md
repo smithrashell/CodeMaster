@@ -16,7 +16,7 @@ Source: `chrome-extension-app/public/manifest.json`, copied into `dist/` by webp
 
 ### Install and update (`runtime.onInstalled`)
 
-1. `initializeConsistencySystem()` starts the installation onboarding, which sets up the database and seeds the bundled data. While that runs the toolbar badge shows `...`. On failure it shows `!` with the title "Setup failed. Click to try again." Clicking does not retry: because the completion flag is not set, the click shows the "still setting up" notification, and setup runs again on the next browser start or extension update.
+1. `initializeConsistencySystem()` starts the installation onboarding, which sets up the database and seeds the bundled data. It first checks the existing data (`onboardUserIfNeeded`); only if something needs seeding or backfilling does the toolbar badge show `...` while that runs. A reload of an already set-up install runs the check and shows nothing. The check reports problems as a warning, not a failure, and setup is then marked complete so the dashboard is never blocked.
 2. On a first install the dashboard opens in a new tab.
 3. `migrateFsrsOnInstallOrUpdate(reason)` runs the one-time FSRS migration when an upgrading user still has pre-FSRS data. It backs up first. See [FSRS scheduling](../features/fsrs-scheduling.md).
 

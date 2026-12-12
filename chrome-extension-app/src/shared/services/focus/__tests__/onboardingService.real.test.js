@@ -168,6 +168,30 @@ describe('onboardingService', () => {
       expect(result).toEqual({ success: true, message: 'All data present' });
     });
 
+    it('should not call onWorkNeeded when all data is present', async () => {
+      getAllFromStore.mockResolvedValue([{ id: 1, primary_ds: 'array', node_type: 'ds' }]);
+      const onWorkNeeded = jest.fn();
+
+      await onboardUserIfNeeded({ onWorkNeeded });
+
+      expect(onWorkNeeded).not.toHaveBeenCalled();
+    });
+
+    it('should call onWorkNeeded once before seeding when data is missing', async () => {
+      getAllFromStore
+        .mockResolvedValueOnce([{ id: 1, primary_ds: 'array' }])  // standard_problems
+        .mockResolvedValueOnce([])            // problems - empty
+        .mockResolvedValueOnce([])            // tag_mastery - empty
+        .mockResolvedValueOnce([{ id: 1 }])  // strategy_data
+        .mockResolvedValueOnce([]);           // cell_progress
+      const onWorkNeeded = jest.fn();
+
+      const result = await onboardUserIfNeeded({ onWorkNeeded });
+
+      expect(onWorkNeeded).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ success: true, message: 'Onboarding completed' });
+    });
+
     it('should seed standard data when standard data is missing', async () => {
       // 5 calls: standard_problems, problems, tag_mastery, strategy_data, cell_progress
       // standard_problems empty triggers seedStandardData

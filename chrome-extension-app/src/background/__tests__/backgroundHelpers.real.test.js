@@ -219,8 +219,11 @@ describe('backgroundHelpers', () => {
   // initializeInstallationOnboarding
   // -----------------------------------------------------------------------
   describe('initializeInstallationOnboarding', () => {
-    it('completes onboarding successfully', async () => {
-      onboardUserIfNeeded.mockResolvedValue({ success: true });
+    it('completes onboarding successfully and shows the badge while work runs', async () => {
+      onboardUserIfNeeded.mockImplementation(async ({ onWorkNeeded } = {}) => {
+        await onWorkNeeded();
+        return { success: true };
+      });
       StorageService.set.mockResolvedValue();
 
       await initializeInstallationOnboarding();
@@ -253,16 +256,17 @@ describe('backgroundHelpers', () => {
       );
     });
 
-    it('sets error badge when onboarding fails', async () => {
-      onboardUserIfNeeded.mockResolvedValue({
-        success: false,
-        message: 'Initialization failed',
-      });
+    it('does not show the setup badge when all data is already present', async () => {
+      onboardUserIfNeeded.mockResolvedValue({ success: true, message: 'All data present' });
+      StorageService.set.mockResolvedValue();
 
       await initializeInstallationOnboarding();
 
-      expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: '!' });
-      expect(chrome.action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: '#FF0000' });
+      expect(chrome.action.setBadgeText).not.toHaveBeenCalledWith({ text: '...' });
+      expect(StorageService.set).toHaveBeenCalledWith(
+        'installation_onboarding_complete',
+        expect.objectContaining({ completed: true })
+      );
     });
 
     it('marks complete despite error in outer catch', async () => {
