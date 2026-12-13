@@ -1,92 +1,102 @@
-# ⚙️ Service Development Guide
+# Service Development Guide
 
-**Status:** 🚧 Documentation In Progress
+How to add a service, which pattern to use, and the rules that apply. Services hold the business logic between the background message handlers and the database. For the methods that exist today, see the [services API reference](../api/services-api.md).
 
-Guide for creating new services in CodeMaster's service layer.
+## Where it goes
 
-## Service Location
+Services live in `src/shared/services/<area>/`, grouped by what they do:
 
-**All Services:** `src/shared/services/[serviceName].js`
+| Folder | Holds |
+|---|---|
+| `problem/` | Building and normalizing problems, the new-problem gate, interview problem mixes |
+| `session/` | Session creation, analytics, interview sessions, habit learning |
+| `attempts/` | Attempts, tag and node mastery, adaptive limits |
+| `schedule/` | Review scheduling and recalibration |
+| `cells/` | Cell traversal |
+| `hints/` | Hint interactions and attribution |
+| `focus/` | Install setup and tour state (`onboardingService.js`) |
+| `storage/` | `StorageService` (settings store), the IndexedDB retry service, migration |
+| `chrome/` | `ChromeAPIErrorHandler`, navigation |
+| `monitoring/` | Error reports |
 
-## Service Structure Rule
+The dashboard has a few services of its own in `src/app/services/dashboard/`. Choose a folder that exists before creating a new one.
 
-Choose the pattern based on whether the service holds state:
+## Who may call a service
+
+Only the background worker and other services. UI code reaches a service through a message, and ESLint errors on UI imports of the service folders. To expose a new service method, add a handler. See the [messaging guide](chrome-messaging.md#adding-a-message).
+
+Services read and write the database through `shared/db/stores/*.js` functions. Do not reach for `dbHelper` directly in a new service. A few older files still do, with an `eslint-disable` comment. Tests must use `createTestDbHelper()` and never the production `dbHelper`.
+
+## Picking a pattern
 
 | Situation | Pattern |
 |---|---|
-| Service with no persistent state | Object literal |
-| Service that holds state (cache, timers, counters) | Class with instance, exported as singleton |
-| Helper / utility file (`*Helpers.js`) | Plain exported functions |
+| No state held between calls (most services) | Object literal |
+| Holds state: a cache, a timer, a counter, a circuit breaker | Class, exported as a singleton instance |
+| Helpers split out of a big service (`*Helpers.js`) | Plain exported functions |
 
-**Never use a class with only static methods.** A static-only class is functionally identical to an object literal but adds class syntax overhead with no benefit.
+Do not write a new class with only static methods, since an object literal does the same job. The existing static-only classes (`InterviewService`, `StorageMigrationService`) predate this rule and are not a model to copy.
 
-### Stateless service — object literal (most services)
+**Stateless service** (an illustrative sketch, not an existing method):
 
 ```javascript
-/**
- * ServiceName - Description
- */
-export const ServiceName = {
-  /**
-   * Method description
-   */
-  async methodName(params) {
+import { fetchAllProblems } from "../../db/stores/problems.js";
+import logger from "../../utils/logging/logger.js";
+
+export const ScheduleService = {
+  async getDueProblems(now = Date.now()) {
     try {
-      // Service logic
-      return result;
+      const problems = await fetchAllProblems();
+      return problems.filter((p) => p.review_date <= now);
     } catch (error) {
-      console.error('ServiceName.methodName error:', error);
-      throw new Error(`Failed to perform operation: ${error.message}`);
+      logger.error("ScheduleService.getDueProblems failed", { error: error.message });
+      throw error;
     }
   },
 };
 ```
 
-### Stateful service — class with singleton (rare)
-
-Only use this when the service must hold instance state across calls (e.g. an in-memory cache, a cleanup timer, running counters). See `AdaptiveLimitsService` and `HabitLearningCircuitBreaker` (`sessionHabitLearning.js`) as examples. (`StrategyCacheService` used to be the example here — it was deleted; strategy/primer reads are synchronous over bundled constants now, so there's nothing async left to cache.)
+**Stateful service:** use a class only for real instance state. Examples are `AdaptiveLimitsService` (`attempts/adaptiveLimitsService.js`, exports `adaptiveLimitsService`) and `IndexedDBRetryService`.
 
 ```javascript
-class ServiceName {
-  constructor() {
-    this.cache = new Map();
-    this.expiry = null;
-  }
-
-  async getData(key) { ... }
+class ThingCache {
+  constructor() { this.cache = new Map(); }
+  get(key) { return this.cache.get(key); }
 }
-
-export const serviceName = new ServiceName();
-export default serviceName;
+export const thingCache = new ThingCache();
 ```
 
-### Helper file — plain exported functions
+Remember the service worker is stopped by Chrome when idle, and in-memory state goes with it. Anything that must survive goes in IndexedDB or the `settings` store.
 
-Files named `*Helpers.js` export plain functions with no wrapper object. Callers import specific functions by name.
+## Conventions
+
+- **Logging:** use `logger` from `shared/utils/logging/logger.js`. In production only warnings and above print. Avoid new `console.log` debug output, since some older services still carry it.
+- **Errors:** catch, log with context, and rethrow or return a clear failure. The handler turns it into `{ error }` for the UI. Do not swallow errors silently. The one deliberate case is install setup, which returns a warning so the app can start.
+- **Imports:** static only. ESLint bans dynamic `import()`.
+- **Size:** ESLint warns on files over 600 lines, functions over 130 lines, complexity over 30 and more than 6 parameters in `services/`. Split logic into a sibling `*Helpers.js` when you reach those.
+- **Settings:** read and write user settings through `StorageService`, not by touching the store directly.
+- **Docs:** add a JSDoc comment saying what a method does and what it returns, especially for anything feeding session selection.
+
+## Tests
+
+Put tests in a `__tests__/` folder beside the service. Mock the store modules the service imports, and mock the logger:
 
 ```javascript
-export function helperOne(params) { ... }
-export function helperTwo(params) { ... }
+jest.mock("../../../utils/logging/logger.js", () => ({
+  __esModule: true,
+  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.mock("../../../db/stores/problems.js");
 ```
 
-## Best Practices
+When you add an import to a service, add the matching mock to its existing test files. A test that passed before can start failing against the real module, so do not assume the old mocks cover it. For tests that need a real database use `fake-indexeddb` through `test/testDbHelper.js`. See [testing](../development/testing-framework.md).
 
-1. **No static-only classes** - Use object literals instead
-2. **Database Abstraction** - All DB access through service layer
-3. **Error Handling** - Comprehensive try/catch with meaningful errors
-4. **Documentation** - JSDoc comments for all methods
-5. **Testing** - Comprehensive unit tests
+## Checklist
 
-## Service Categories
+1. Folder and file name fit the existing layout
+2. Pattern matches the state the service holds
+3. Data access through `db/stores`, errors logged with context
+4. A handler if the UI needs it, plus a row in the [message reference](../api/messages-api.md)
+5. Tests with the new imports mocked, and `npm run lint` clean
 
-- **Core Services** - Business logic (Problem, Session, Tag, Attempts)
-- **Infrastructure** - System services (ChromeAPI, IndexedDB, DatabaseProxy)
-- **Feature Services** - Feature-specific logic (Strategy, Dashboard, Onboarding)
-
----
-
-**Related Documentation:**
-- [Services API](../api/services-api.md)
-- [Project Structure](../architecture/project-structure.md)
-
-**Last Updated:** 2025-11-25
+Related: [services API](../api/services-api.md) · [database API](../api/database-api.md) · [project structure](../architecture/project-structure.md) · [coding standards](../development/coding-standards.md)
