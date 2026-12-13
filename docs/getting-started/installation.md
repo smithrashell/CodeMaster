@@ -1,261 +1,46 @@
-# Installation & Quick Start
+# Installation
 
-Get CodeMaster running locally in under 15 minutes.
+Build CodeMaster from source and load it into Chrome. The full contributor setup (hooks, commands, code layout) is in [CONTRIBUTING.md](../../CONTRIBUTING.md#-development-setup). Configuration and debugging are in [environment-setup](../environment-setup.md).
 
 ## Prerequisites
 
-- **Node.js** (v16 or higher) - [Download here](https://nodejs.org/)
-- **Google Chrome** browser with Developer Mode enabled
-- **Git** for version control
+- **Node.js 18 or newer** and npm (CI runs 18 and 20)
+- **Google Chrome**
+- **Git**
 
-## Quick Installation
-
-### 1. Clone and Setup
+## Build and load
 
 ```bash
-# Clone the repository
 git clone https://github.com/smithrashell/CodeMaster.git
-cd CodeMaster
-
-# Navigate to the Chrome extension directory
-cd chrome-extension-app
-
-# Install dependencies
+cd CodeMaster/chrome-extension-app
 npm install
+npm run dev        # watch mode, writes to dist/
 ```
 
-### 2. Build the Extension
+Use `npm run build` instead for a one-off production build.
 
-```bash
-# Development build with watch mode
-npm run dev
+Then in Chrome:
 
-# Or production build
-npm run build
-```
+1. Open `chrome://extensions/` and turn on **Developer mode**.
+2. Choose **Load unpacked** and select `chrome-extension-app/dist/`.
+3. Open a problem on [leetcode.com](https://leetcode.com/problemset/). The CodeMaster overlay loads on LeetCode pages.
+4. Click the toolbar button to open the dashboard. There is no popup; the button opens the dashboard in a tab.
 
-### 3. Load in Chrome
+On first install the background worker seeds the bundled problem data. The toolbar badge shows `...` while it does. See [onboarding](../features/onboarding-system.md#install-setup).
 
-1. Open Chrome and navigate to `chrome://extensions/`
-2. Enable **Developer mode** (toggle in top right)
-3. Click **Load unpacked**
-4. Select the `chrome-extension-app/dist` folder
-5. The CodeMaster extension should now appear in your extensions
+After a rebuild, press the reload button on the extension card and refresh any open LeetCode tab. `dist/` is wiped on every build, so keep nothing in it.
 
-### 4. Verify Installation
+## If it doesn't work
 
-1. Visit [LeetCode](https://leetcode.com/problemset/algorithms/) to see the extension in action
-2. Click the CodeMaster extension icon in your browser toolbar
-3. Open the standalone dashboard to explore analytics features
+| Symptom | Fix |
+|---|---|
+| `Module not found` during build | Delete `node_modules` and run `npm install` again |
+| "Manifest file is missing or unreadable" on load | You selected the wrong folder. Pick `chrome-extension-app/dist/`, and run a build first so it exists |
+| Nothing appears on LeetCode | Refresh the tab after loading or reloading the extension. Check the card on `chrome://extensions/` for errors |
+| Badge stuck on `...` | Open the service worker console from the extension card. See [troubleshooting](../troubleshooting.md) |
 
-## Development Setup
+## Next
 
-### Available Commands
-
-```bash
-# Development
-npm run dev          # Development build with watch mode
-npm run build        # Production build
-npm run lint         # Code linting
-npm run lint:fix     # Auto-fix linting issues
-npm run test         # Run test suite
-npm run test:watch   # Run tests in watch mode
-npm run format       # Format code with Prettier
-```
-
-### Project Structure
-
-```
-CodeMaster/
-├── chrome-extension-app/     # Main Chrome extension code
-│   ├── src/
-│   │   ├── app/             # Standalone dashboard application
-│   │   ├── content/         # LeetCode page integration
-│   │   ├── popup/           # Extension popup interface
-│   │   └── shared/          # Shared utilities, services, components
-│   ├── public/              # Extension manifest and assets
-│   └── dist/                # Built extension files (load this in Chrome)
-├── docs/                    # Documentation (you are here!)
-└── README.md                # Project overview
-```
-
-## Troubleshooting Installation
-
-### Common Issues
-
-**Build fails with "Module not found":**
-```bash
-# Clear node_modules and reinstall
-rm -rf node_modules package-lock.json
-npm install
-```
-
-**Extension doesn't load in Chrome:**
-- Ensure you selected the `dist` folder, not the root project folder
-- Check the Chrome extensions page for error messages
-- Try disabling and re-enabling the extension
-
-**Content script not injecting on LeetCode:**
-- Check that the extension has permission to access LeetCode
-- Refresh the LeetCode page after loading the extension
-- Check browser console for JavaScript errors
-
-### Getting Help
-
-- [Common Issues Guide](../troubleshooting.md)
-- [GitHub Issues](https://github.com/smithrashell/CodeMaster/issues) for bug reports
-- [Contributing Guide](../development/contributing.md) for development questions
-
-## Next Steps
-
-After installation:
-
-1. **Understand the Architecture** - Read [Architecture Overview](../architecture/overview.md)
-2. **Explore the Features** - Learn about [Review Scheduling (FSRS)](../features/fsrs-scheduling.md) and [Adaptive Sessions](../features/adaptive-sessions.md)  
-3. **Start Contributing** - Follow [Contributing Guide](../development/contributing.md)
-4. **Review the APIs** - Check [Services API](../api/services-api.md) and [Database API](../api/database-api.md)
-
-## Development Environment Configuration
-
-### VS Code Setup (Recommended)
-
-Install these extensions for the best development experience:
-
-```json
-{
-  "recommendations": [
-    "esbenp.prettier-vscode",
-    "dbaeumer.vscode-eslint", 
-    "bradlc.vscode-tailwindcss",
-    "ms-vscode.vscode-chrome-debug"
-  ]
-}
-```
-
-### ESLint Configuration
-
-The project uses strict ESLint rules. Key configurations:
-
-- **Airbnb React configuration** with Chrome extension modifications
-- **Chrome extension globals** (chrome, browser APIs)
-- **React hooks rules** for proper hook usage
-- **Import ordering** and path resolution
-
-### Testing Setup
-
-```bash
-# Run all tests
-npm test
-
-# Run tests in watch mode during development
-npm run test:watch
-
-# Run tests with coverage report
-npm run test:coverage
-```
-
-The project maintains **110+ tests** across services, components, and utilities.
-
-## Environment Variables
-
-Create a `.env` file in `chrome-extension-app/` for development configuration:
-
-```env
-# Mock data configuration
-USE_MOCK_SERVICE=true
-MOCK_DASHBOARD_SERVICE=true
-SHOW_MOCK_INDICATORS=true
-
-# Development settings
-NODE_ENV=development
-DEBUG_MODE=true
-```
-
-## Chrome Extension Debugging
-
-### Debug the Extension
-
-1. **Background Script**: `chrome://extensions/` → Click "Inspect views: background page"
-2. **Content Script**: Right-click on LeetCode page → "Inspect" → Check console
-3. **Popup**: Right-click extension icon → "Inspect popup"
-4. **Storage**: Chrome DevTools → Application tab → Storage section
-
-### Common Debug Scenarios
-
-**Check Chrome messaging:**
-```javascript
-// In background script
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('Received message:', message);
-});
-
-// In content script or popup
-chrome.runtime.sendMessage({type: 'debug'}, (response) => {
-  console.log('Response:', response);
-});
-```
-
-**Monitor IndexedDB:**
-```javascript
-// Open browser console on any CodeMaster page
-// Access database directly for debugging
-const request = indexedDB.open('CodeMaster'); // omit the version to just open at whatever it currently is; check src/shared/db/index.js for the number before hardcoding one
-request.onsuccess = (event) => {
-  const db = event.target.result;
-  console.log('Database stores:', Array.from(db.objectStoreNames));
-};
-```
-
-## Build Configuration
-
-### Webpack Setup
-
-The project uses multiple Webpack configurations:
-
-- `webpack.dev.js` - Development build with HMR
-- `webpack.prod.js` - Production build with optimization
-- `webpack.minimal.js` - Minimal build for testing
-- `webpack.test.js` - Test-specific build configuration
-
-### Chrome Extension Manifest
-
-Key manifest.json configurations:
-
-```json
-{
-  "manifest_version": 3,
-  "permissions": [
-    "storage",
-    "activeTab", 
-    "scripting"
-  ],
-  "host_permissions": [
-    "https://leetcode.com/*"
-  ],
-  "content_scripts": [
-    {
-      "matches": ["https://leetcode.com/problems/*"],
-      "js": ["content.js"],
-      "css": ["content.css"]
-    }
-  ]
-}
-```
-
-## Performance Considerations
-
-### Development Mode
-
-- **Hot Module Replacement** - Changes reload automatically in development
-- **Source Maps** - Full debugging support with original TypeScript/JSX
-- **Mock Data** - Faster development without real database operations
-- **Debug Logging** - Verbose logging enabled in development builds
-
-### Production Mode
-
-- **Minification** - Code is minified and optimized
-- **Tree Shaking** - Unused code is removed
-- **Asset Optimization** - Images and styles are compressed
-- **Performance Monitoring** - Runtime performance tracking enabled
-
-You're now ready to start developing with CodeMaster! Continue to [Architecture Overview](../architecture/overview.md) to understand how the system works.
+- [Architecture overview](../architecture/overview.md)
+- [Environment setup and debugging](../environment-setup.md)
+- [Contributing](../../CONTRIBUTING.md)
