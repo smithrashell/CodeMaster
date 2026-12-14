@@ -5,7 +5,7 @@ Everything below was read from the code that creates and writes each store, not 
 ## Database Info
 
 - **Database Name**: `CodeMaster` (the in-extension test harness uses `CodeMaster_test`, same schema)
-- **Current Version**: 56. The number lives in `DB_VERSION` in `src/shared/db/core/dbVersion.js`, which both the production helper and the test helper read. Check it before quoting a number.
+- **Current Version**: 57. The number lives in `DB_VERSION` in `src/shared/db/core/dbVersion.js`, which both the production helper and the test helper read. Check it before quoting a number.
 - **Total Stores**: 17 (the `STORES` array). `pattern_ladders` and `tag_relationships`/`tag_taxonomy` were deleted and are not listed.
 - **Access Pattern**: UI components never open the database. They message the background script, whose handlers call services, and services open the database.
 - **Field naming**: records are snake_case. Two stores (`error_reports`, `limits`) still write some camelCase or PascalCase fields; see their sections.
@@ -388,7 +388,8 @@ No code writes to it. The store exists and is empty.
 
 - **v22–36**: initial stores, strategy system, session analytics, hint tracking, session conflict resolution.
 - **v37–55**: the DS×technique node/cell migration. `cell_progress` and `node_relationships` were added, `pattern_ladders` was deleted (v51), `tag_relationships` was renamed `tag_taxonomy` and then deleted (v53/v54). The real per-version log is in `src/shared/db/migrations/migrationOrchestrator.js`.
-- **v56**: current. `strategy_data` re-scoped from tag-keyed tips to node-keyed primers.
+- **v56**: `strategy_data` re-scoped from tag-keyed tips to node-keyed primers.
+- **v57**: current. Old string `attempt_date` values on attempts were converted to `Date`, so `by_attempt_date` and `by_problem_and_date` sort consistently.
 
 ### Migration support
 
