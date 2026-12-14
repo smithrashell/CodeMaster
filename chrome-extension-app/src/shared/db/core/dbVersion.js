@@ -9,5 +9,5 @@
  *
  * Bump this (not a literal elsewhere) when the schema changes.
  */
-// 🆙 Converted string attempt_date values to Date so the attempts indexes sort consistently
-export const DB_VERSION = 57;
+// 🆙 Normalized attempt_date to an ISO string on every attempt so the attempts indexes sort consistently
+export const DB_VERSION = 58;

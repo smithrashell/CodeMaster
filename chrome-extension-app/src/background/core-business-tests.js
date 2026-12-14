@@ -765,7 +765,7 @@ export function initializeCoreBusinessTests() {
         success: true,
         time_spent: 300000,
         hints_used: 1,
-        attempt_date: new Date() // Use Date object, not ISO string
+        attempt_date: new Date().toISOString()
       };
 
       // Add attempt directly to DB (bypass service layer which requires active session)
@@ -883,7 +883,7 @@ export function initializeCoreBusinessTests() {
         session_id: 'test-session',
         success: true,
         time_spent: 200000,
-        attempt_date: new Date() // Use Date object, not ISO string
+        attempt_date: new Date().toISOString()
       };
 
       // Use DB layer directly to avoid session requirement
@@ -1157,7 +1157,7 @@ export function initializeCoreBusinessTests() {
       session_id: sessionId,
       success,
       time_spent: 300000,
-      attempt_date: new Date()
+      attempt_date: new Date().toISOString()
     };
     await addAttemptToDB(attemptRecord);
     await updateTagMasteryForAttempt(testProblem, attemptRecord);
@@ -1396,7 +1396,7 @@ export function initializeCoreBusinessTests() {
         session_id: 'relationship-test',
         success: true,
         time_spent: 300000,
-        attempt_date: new Date()
+        attempt_date: new Date().toISOString()
       });
 
       // Structural relatedness is unaffected by attempts (static graph) -- should
@@ -1485,7 +1485,7 @@ export function initializeCoreBusinessTests() {
           session_id: sessionId,
           success: true,
           time_spent: 300000,
-          attempt_date: new Date()
+          attempt_date: new Date().toISOString()
         }, testProblem);
       }
 
@@ -1566,7 +1566,7 @@ export function initializeCoreBusinessTests() {
         problem_id: randomProblem.problem_id,
         success: true,
         time_spent: 300000,
-        attempt_date: new Date()
+        attempt_date: new Date().toISOString()
       }, randomProblem);
 
       // Verify: All sessions coexist
@@ -1632,7 +1632,7 @@ export function initializeCoreBusinessTests() {
           problem_id: problem.problem_id,
           success: true,
           time_spent: 300000,
-          attempt_date: new Date()
+          attempt_date: new Date().toISOString()
         }, problem);
       }
 
@@ -1835,7 +1835,7 @@ export function initializeCoreBusinessTests() {
           session_id: sessionId,
           success: true,
           time_spent: 300000,
-          attempt_date: new Date()
+          attempt_date: new Date().toISOString()
         }, problem);
       }
 
@@ -1857,7 +1857,7 @@ export function initializeCoreBusinessTests() {
         session_id: sessionId,
         success: true,
         time_spent: 300000,
-        attempt_date: new Date()
+        attempt_date: new Date().toISOString()
       }, finalProblem);
 
       // Verify: Session marked as completed

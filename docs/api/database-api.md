@@ -173,7 +173,7 @@ tag_mastery.tag        = a node id (a primary_ds or primary_technique value)
 ## Patterns that matter
 
 - **Atomic get-or-create.** Session creation goes through `getOrCreateSessionAtomic` so concurrent callers share one session.
-- **Dates.** `attempts.attempt_date` must be a `Date`, not a string, or the `by_problem_and_date` compound index will not match.
+- **Dates.** `attempts.attempt_date` is always an ISO string (`new Date(x).toISOString()`). Indexes sort by key type first, so a stray `Date` row sorts apart from the string rows and breaks `by_attempt_date` and `by_problem_and_date`.
 - **Timeouts.** `getTagMastery` swallows errors and returns `[]`. Code that must distinguish "no data" from "failed" should call `getAllTagMastery`.
 - **One transaction for related writes.** Recording an attempt writes `problems`, `attempts` and `sessions` in a single transaction, and `updateTagMasteryForAttempt` writes node mastery and cell progress together.
 - **No direct access from UI.** Components send a message to the background script (see `docs/guides/chrome-messaging.md`).

@@ -32,7 +32,7 @@ const createExpectedAttemptRecord = (overrides = {}) => ({
   session_id: undefined,
   problem_id: "prob-123",
   success: true,
-  attempt_date: new Date("2024-01-01T10:00:00Z"), // Date object for IndexedDB compound index
+  attempt_date: "2024-01-01T10:00:00.000Z", // ISO string, same as session dates
   time_spent: 1800,
   perceived_difficulty: 6,
   comments: "",
@@ -40,8 +40,8 @@ const createExpectedAttemptRecord = (overrides = {}) => ({
 });
 
 const validateDateFormat = (date) => {
-  expect(date).toBeInstanceOf(Date);
-  expect(date.getTime()).not.toBeNaN();
+  expect(typeof date).toBe("string");
+  expect(new Date(date).getTime()).not.toBeNaN();
 };
 
 // Test case helpers for createAttemptRecord

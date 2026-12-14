@@ -61,7 +61,7 @@ The retry variants are opt-in. Plain `dbHelper` calls do not retry.
 
 ## Database size and speed
 
-- There is one database, `CodeMaster`, schema version 57. Inspect it under **Application → IndexedDB** on the dashboard tab. See [database schema](../architecture/database-schema.md).
+- There is one database, `CodeMaster`, schema version 58. Inspect it under **Application → IndexedDB** on the dashboard tab. See [database schema](../architecture/database-schema.md).
 - The biggest stores are the bundled `standard_problems` and the attempt history. If the dashboard is slow, check the size in Application → Storage first.
 - Backup and restore are in Settings. Restoring replaces store contents, so it is also the clean way to shrink a bloated database.
 

@@ -73,7 +73,7 @@ This is a Chrome extension with three webpack entry points (see `webpack.config.
 ### Core Architecture Components
 
 **Database Layer** (`src/shared/db/`):
-- Uses IndexedDB, currently at version 57 — the number lives in `src/shared/db/core/dbVersion.js` (`DB_VERSION`, shared by the production helper, `openDatabase()` and the test DB). Check it before quoting a number here, it moves often
+- Uses IndexedDB, currently at version 58 — the number lives in `src/shared/db/core/dbVersion.js` (`DB_VERSION`, shared by the production helper, `openDatabase()` and the test DB). Check it before quoting a number here, it moves often
 - Key stores: `problems`, `sessions`, `attempts`, `tag_mastery` (now holds DS/technique **node** mastery records, not flat LeetCode tags), `standard_problems`, `cell_progress`, `node_relationships`, `hint_interactions`, `session_analytics`
 - `pattern_ladders` and `tag_taxonomy` (formerly `tag_relationships`) were both deleted (migrations v51 and v54) — see `docs/traversal-algorithm-spec.md` for what replaced them
 - Central database helper in `index.js` manages schema and connections

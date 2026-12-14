@@ -1,33 +1,32 @@
-import { withDateAttemptDate, convertAttemptDatesToDate } from "../attemptDateMigration.js";
+import { withStringAttemptDate, convertAttemptDatesToString } from "../attemptDateMigration.js";
 
-describe("withDateAttemptDate", () => {
-  it("converts an ISO string to a Date and keeps other fields", () => {
-    const out = withDateAttemptDate({ id: "a", attempt_date: "2025-12-10T13:58:03.000Z", success: true });
-    expect(out.attempt_date).toBeInstanceOf(Date);
-    expect(out.attempt_date.toISOString()).toBe("2025-12-10T13:58:03.000Z");
+describe("withStringAttemptDate", () => {
+  it("converts a Date to an ISO string and keeps other fields", () => {
+    const out = withStringAttemptDate({ id: "a", attempt_date: new Date("2025-12-10T13:58:03.000Z"), success: true });
+    expect(out.attempt_date).toBe("2025-12-10T13:58:03.000Z");
     expect(out).toMatchObject({ id: "a", success: true });
   });
 
-  it("leaves Dates, missing and unparseable values alone", () => {
-    expect(withDateAttemptDate({ attempt_date: new Date() })).toBeNull();
-    expect(withDateAttemptDate({ id: "x" })).toBeNull();
-    expect(withDateAttemptDate({ attempt_date: "not a date" })).toBeNull();
-    expect(withDateAttemptDate(null)).toBeNull();
+  it("leaves strings, missing and invalid Dates alone", () => {
+    expect(withStringAttemptDate({ attempt_date: "2025-01-01T00:00:00.000Z" })).toBeNull();
+    expect(withStringAttemptDate({ id: "x" })).toBeNull();
+    expect(withStringAttemptDate({ attempt_date: new Date("nope") })).toBeNull();
+    expect(withStringAttemptDate(null)).toBeNull();
   });
 });
 
-describe("convertAttemptDatesToDate", () => {
-  it("updates only the string rows through a cursor", () => {
+describe("convertAttemptDatesToString", () => {
+  it("updates only the Date rows through a cursor", () => {
     const rows = [
-      { id: "1", attempt_date: "2025-01-01T00:00:00.000Z" },
-      { id: "2", attempt_date: new Date("2026-01-01T00:00:00.000Z") },
+      { id: "1", attempt_date: new Date("2025-01-01T00:00:00.000Z") },
+      { id: "2", attempt_date: "2026-01-01T00:00:00.000Z" },
       { id: "3", attempt_date: "garbage" },
     ];
     const updates = [];
     let i = 0;
     const request = {};
     const transaction = { objectStore: () => ({ openCursor: () => request }) };
-    convertAttemptDatesToDate(transaction);
+    convertAttemptDatesToString(transaction);
     const step = () => {
       const cursor = i < rows.length ? {
         value: rows[i],
@@ -39,11 +38,11 @@ describe("convertAttemptDatesToDate", () => {
     step();
     expect(updates).toHaveLength(1);
     expect(updates[0].id).toBe("1");
-    expect(updates[0].attempt_date).toBeInstanceOf(Date);
+    expect(updates[0].attempt_date).toBe("2025-01-01T00:00:00.000Z");
   });
 });
 
-describe("convertAttemptDatesToDate in a real upgrade", () => {
+describe("convertAttemptDatesToString in a real upgrade", () => {
   it("fixes the by_attempt_date order after upgrading", async () => {
     const { indexedDB } = require("fake-indexeddb");
     const name = `attempt-date-migration-${Date.now()}`;
@@ -60,8 +59,8 @@ describe("convertAttemptDatesToDate in a real upgrade", () => {
     await new Promise((resolve, reject) => {
       const tx = v1.transaction("attempts", "readwrite");
       const store = tx.objectStore("attempts");
-      store.put({ id: "old", attempt_date: "2025-12-30T18:25:52.000Z" });
-      store.put({ id: "new", attempt_date: new Date("2026-12-13T17:08:43.000Z") });
+      store.put({ id: "old", attempt_date: new Date("2025-12-30T18:25:52.000Z") });
+      store.put({ id: "new", attempt_date: "2026-12-13T17:08:43.000Z" });
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
@@ -69,7 +68,7 @@ describe("convertAttemptDatesToDate in a real upgrade", () => {
 
     const v2 = await new Promise((resolve, reject) => {
       const req = indexedDB.open(name, 2);
-      req.onupgradeneeded = (event) => convertAttemptDatesToDate(event.target.transaction);
+      req.onupgradeneeded = (event) => convertAttemptDatesToString(event.target.transaction);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });

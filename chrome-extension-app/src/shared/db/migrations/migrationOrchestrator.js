@@ -19,7 +19,7 @@ import {
 } from "../core/storeCreation.js";
 
 import { backupIndexedDB } from "./backupDB.js";
-import { convertAttemptDatesToDate } from "./attemptDateMigration.js";
+import { convertAttemptDatesToString } from "./attemptDateMigration.js";
 
 /**
  * Handles the database upgrade process with migration safety
@@ -147,13 +147,14 @@ function handleVersionSpecificMigrations(db, transaction, oldVersion, newVersion
     console.log("🗑️ Migration v56: Dropped tag-keyed strategy_data store (re-scoped to node-keyed primer content)");
   }
 
-  // Migration to version 57: attempts written before Oct 2025 hold attempt_date
-  // as an ISO string, newer ones as a Date. IndexedDB sorts all Dates before all
-  // strings, so by_attempt_date and by_problem_and_date returned the wrong
-  // "most recent" attempt. Convert the strings to Dates. Installs older than v45
-  // had the attempts store rebuilt (see below) and have nothing to convert.
-  if (oldVersion >= 45 && oldVersion < 57 && newVersion >= 57 && db.objectStoreNames.contains("attempts")) {
-    convertAttemptDatesToDate(transaction);
+  // Migration to version 58: attempt_date was a mix of ISO strings (before Oct 2025)
+  // and Date objects (after). IndexedDB sorts all Dates before all strings, so
+  // by_attempt_date and by_problem_and_date returned the wrong "most recent"
+  // attempt. Normalize everything to ISO strings, matching session dates.
+  // Installs older than v45 had the attempts store rebuilt (see below) and have
+  // nothing to convert. (A short-lived v57 converted the other way; this covers it.)
+  if (oldVersion >= 45 && oldVersion < 58 && newVersion >= 58 && db.objectStoreNames.contains("attempts")) {
+    convertAttemptDatesToString(transaction);
   }
 
   // Migration to version 45: Fix attempts store autoIncrement issue
