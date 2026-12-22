@@ -255,7 +255,7 @@ export function generateRecommendations(accuracy, averageTimePerProblem, transfe
 /**
  * Get data specifically for the Interview Analytics page
  */
-export async function getInterviewAnalyticsData(_options = {}) {
+export async function getInterviewAnalyticsData(options = {}) {
   try {
     logger.info("🎯 Getting interview analytics data...");
 
@@ -278,7 +278,14 @@ export async function getInterviewAnalyticsData(_options = {}) {
     ]);
 
     const analyticsBySession = new Map(recentAnalytics.map((record) => [record.session_id, record]));
-    const interviewAnalytics = recentAnalytics.filter((record) => record.interview_analysis);
+    // options.dateRange.start (ISO string) limits the per-session transfer analyses
+    // that feed `metrics`/`analytics`, so callers like the adaptive-learning insights
+    // can ask for "the last 30 days" and not get every interview ever run.
+    const rangeStartValue = options?.dateRange?.start ?? options?.dateRange?.startDate;
+    const rangeStart = rangeStartValue ? new Date(rangeStartValue).getTime() : null;
+    const inRange = (record) => rangeStart === null
+      || new Date(record.completed_at).getTime() >= rangeStart;
+    const interviewAnalytics = recentAnalytics.filter((record) => record.interview_analysis && inRange(record));
 
     const sessionMetrics = calculateSessionMetrics(interviewSessions, allAttempts);
     const progressTrend = generateProgressTrend(interviewSessions, allAttempts, analyticsBySession);

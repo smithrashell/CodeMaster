@@ -65,7 +65,6 @@ import {
   handleGetSessionAnalytics,
   handleClassifyAllSessions,
   handleGetSessionMetrics,
-  handleCheckInterviewFrequency,
   handleCompleteInterviewSession,
   handleGetSessionPatterns,
   handleCheckConsistencyAlerts,
@@ -83,7 +82,6 @@ import {
   detectStalledSessions,
   getAllSessionsFromDB,
 } from '../../../shared/services/session/sessionClassificationHelpers.js';
-import { shouldCreateInterviewSession } from '../../../shared/services/session/sessionInterviewHelpers.js';
 
 // ---------------------------------------------------------------------------
 // 3. Helpers
@@ -745,79 +743,6 @@ describe('sessionHandlers', () => {
   });
 
   // -----------------------------------------------------------------------
-  // handleCheckInterviewFrequency
-  // -----------------------------------------------------------------------
-  describe('handleCheckInterviewFrequency', () => {
-    it('creates interview session when frequency check passes', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewFrequency: 'daily',
-        interviewMode: 'behavioral',
-      });
-      shouldCreateInterviewSession.mockResolvedValue(true);
-      const session = { id: 's1', sessionType: 'behavioral' };
-      SessionService.createInterviewSession.mockResolvedValue(session);
-
-      const sendResponse = sr();
-      const finishRequest = fr();
-      handleCheckInterviewFrequency({}, noDeps, sendResponse, finishRequest);
-      await flush();
-
-      expect(shouldCreateInterviewSession).toHaveBeenCalledWith('daily', 'behavioral');
-      expect(SessionService.createInterviewSession).toHaveBeenCalledWith('behavioral');
-      expect(sendResponse).toHaveBeenCalledWith({
-        session,
-        backgroundScriptData: 'Frequency-based interview session created',
-      });
-      expect(finishRequest).toHaveBeenCalled();
-    });
-
-    it('returns null session when frequency check fails', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewFrequency: 'weekly',
-        interviewMode: 'technical',
-      });
-      shouldCreateInterviewSession.mockResolvedValue(false);
-
-      const sendResponse = sr();
-      handleCheckInterviewFrequency({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(SessionService.createInterviewSession).not.toHaveBeenCalled();
-      expect(sendResponse).toHaveBeenCalledWith({
-        session: null,
-        backgroundScriptData: 'No interview session needed',
-      });
-    });
-
-    it('returns null when interview mode is disabled', async () => {
-      StorageService.getSettings.mockResolvedValue({
-        interviewFrequency: 'daily',
-        interviewMode: 'disabled',
-      });
-      shouldCreateInterviewSession.mockResolvedValue(true);
-
-      const sendResponse = sr();
-      handleCheckInterviewFrequency({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(SessionService.createInterviewSession).not.toHaveBeenCalled();
-    });
-
-    it('sends error on failure', async () => {
-      StorageService.getSettings.mockRejectedValue(new Error('settings fail'));
-
-      const sendResponse = sr();
-      handleCheckInterviewFrequency({}, noDeps, sendResponse, fr());
-      await flush();
-
-      expect(sendResponse).toHaveBeenCalledWith({
-        error: 'Failed to check interview frequency',
-        session: null,
-      });
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // handleCompleteInterviewSession
   // -----------------------------------------------------------------------
   describe('handleCompleteInterviewSession', () => {
@@ -1035,7 +960,6 @@ describe('sessionHandlers', () => {
         'getSessionAnalytics',
         'classifyAllSessions',
         'getSessionMetrics',
-        'checkInterviewFrequency',
         'completeInterviewSession',
         'getSessionPatterns',
         'checkConsistencyAlerts',

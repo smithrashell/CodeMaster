@@ -25,8 +25,9 @@ Helpers: `newProblemGate.js` (`evaluateNewProblemGate`), `problemServiceSession.
 
 Session lifecycle.
 
-- `getOrCreateSession(sessionType)`: the entry point. Returns the in-progress session of that type or creates one.
-- `resumeSession(sessionType)`, `createNewSession(sessionType)`, `refreshSession(sessionType, forceNew)`.
+- `getOrCreateSession(sessionType)`: the entry point. Applies the Full Interview lock first, then returns the in-progress session of that type or creates one.
+- `resolveAllowedSessionType(sessionType)`: turns a locked `full-interview` request into `standard`.
+- `resumeSession(sessionType)`, `createNewSession(sessionType)`, `refreshSession(sessionType, forceNew)` (also lock-aware).
 - `checkAndCompleteSession(sessionId)`: completes a session once every problem has been attempted.
 - `summarizeSessionPerformance(session)`: the post-session analysis (accuracy, difficulty mix, mastery deltas, interview analysis), stored in `session_analytics`.
 - `updateSessionStateOnCompletion(session)` / `updateSessionStateWithPerformance(...)`: update `session_state`.
@@ -37,7 +38,8 @@ Session lifecycle.
 ### `InterviewService` (`session/interviewService.js`)
 
 - `getInterviewConfig(mode)`: the settings for `standard`, `interview-like` or `full-interview` (problem count, hint limit, time multiplier).
-- `assessInterviewReadiness()`: which modes are unlocked and why not. Returns `interviewLikeUnlocked`, `fullInterviewUnlocked`, `reasoning` and `metrics`.
+- `assessInterviewReadiness()`: which modes are unlocked and why not. Returns `interviewLikeUnlocked`, `fullInterviewUnlocked`, `reasoning` and `metrics`. Fails closed.
+- `isModeAllowed(mode)`: `{ allowed, reasoning }`. Only `full-interview` can be refused.
 - `createInterviewSession(mode)`, `buildInterviewProblemCriteria(...)`.
 - `calculateTransferMetrics(...)`: per-session transfer metrics.
 - `getInterviewInsightsForAdaptiveLearning()`: the last 30 days of interview results, turned into adjustments for session length, difficulty, new-problem count and focus breadth.

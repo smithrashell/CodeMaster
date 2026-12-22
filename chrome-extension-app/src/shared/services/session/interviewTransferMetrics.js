@@ -78,6 +78,17 @@ export function calculateTransferAccuracy(attempts = []) {
  * @returns {number} e.g. 0.3 means 30% slower than baseline
  */
 export function calculateSpeedDelta(attempts = [], nodeBaselines = new Map()) {
+  const deltas = collectSpeedDeltas(attempts, nodeBaselines);
+  if (deltas.length === 0) return 0;
+  return deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
+}
+
+/**
+ * Per-attempt speed deltas for the attempts that can be measured. An empty
+ * array means no attempt had a baseline: speed is UNMEASURED, which
+ * calculateSpeedDelta's 0 cannot distinguish from "exactly on pace".
+ */
+function collectSpeedDeltas(attempts, nodeBaselines) {
   const deltas = [];
 
   for (const attempt of attempts) {
@@ -93,8 +104,7 @@ export function calculateSpeedDelta(attempts = [], nodeBaselines = new Map()) {
     deltas.push((seconds - expected) / expected);
   }
 
-  if (deltas.length === 0) return 0;
-  return deltas.reduce((sum, d) => sum + d, 0) / deltas.length;
+  return deltas;
 }
 
 /**
@@ -137,23 +147,61 @@ export function calculateApproachLatency(attempts = []) {
   return latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length;
 }
 
+/** Weight of each component in the composite score. Transfer accuracy is always measured. */
+const TRS_WEIGHTS = { transferAccuracy: 0.35, speed: 0.25, hints: 0.2, approach: 0.2 };
+
 /**
- * Composite Transfer Readiness Score. Weights: TA 35%, speed 25%,
- * hints 20%, approach 20%.
+ * Which of the optional components this session actually produced a signal
+ * for. A component with no signal must not be scored: speedDelta, hintPressure
+ * and approachLatency all read 0 when nothing was measured, and 0 is the BEST
+ * value for each, so counting them would hand a free 65% to a learner who
+ * failed every problem.
+ *
+ * - speed: at least one attempt had enough baseline history to compare against.
+ * - hints: the mode allows hints (full-interview allows none, so zero hints
+ *   used says nothing about the learner) and some time was recorded.
+ * - approach: at least one attempt recorded a time-to-first-plan.
+ * @param {Array<Object>} attempts
+ * @param {Map<string, {attempts:number, avgSeconds:number}>} nodeBaselines
+ * @param {{hintsAllowed?: boolean}} [options]
+ * @returns {{speed:boolean, hints:boolean, approach:boolean}}
+ */
+export function measureComponents(attempts = [], nodeBaselines = new Map(), { hintsAllowed = true } = {}) {
+  const totalSeconds = attempts.reduce((sum, a) => sum + attemptSeconds(a), 0);
+  return {
+    speed: collectSpeedDeltas(attempts, nodeBaselines).length > 0,
+    hints: hintsAllowed && totalSeconds > 0,
+    approach: attempts.some((a) => {
+      const ms = a?.interviewSignals?.timeToFirstPlanMs;
+      return typeof ms === "number" && ms >= 0;
+    })
+  };
+}
+
+/**
+ * Composite Transfer Readiness Score. Full weights: TA 35%, speed 25%,
+ * hints 20%, approach 20%. Components flagged unmeasured are left out and the
+ * remaining weights are renormalized, so the score is the weighted average of
+ * what was actually observed. With nothing but transfer accuracy measured, the
+ * score is the transfer accuracy.
  * @param {{transferAccuracy:number, speedDelta:number, hintPressure:number, approachLatency:number}} metrics
+ * @param {{speed:boolean, hints:boolean, approach:boolean}} [measured] - defaults to all measured
  * @returns {number} 0-1
  */
-export function calculateTransferReadinessScore(metrics) {
-  const normalizedSpeed = Math.max(0, 1 - Math.max(0, metrics.speedDelta));
-  const normalizedHints = Math.max(0, 1 - metrics.hintPressure / HINT_PRESSURE_CEILING);
-  const normalizedLatency = Math.max(0, 1 - metrics.approachLatency / APPROACH_LATENCY_CEILING_MS);
+export function calculateTransferReadinessScore(metrics, measured = { speed: true, hints: true, approach: true }) {
+  const parts = [[TRS_WEIGHTS.transferAccuracy, metrics.transferAccuracy]];
+  if (measured.speed) {
+    parts.push([TRS_WEIGHTS.speed, Math.max(0, 1 - Math.max(0, metrics.speedDelta))]);
+  }
+  if (measured.hints) {
+    parts.push([TRS_WEIGHTS.hints, Math.max(0, 1 - metrics.hintPressure / HINT_PRESSURE_CEILING)]);
+  }
+  if (measured.approach) {
+    parts.push([TRS_WEIGHTS.approach, Math.max(0, 1 - metrics.approachLatency / APPROACH_LATENCY_CEILING_MS)]);
+  }
 
-  return (
-    metrics.transferAccuracy * 0.35 +
-    normalizedSpeed * 0.25 +
-    normalizedHints * 0.2 +
-    normalizedLatency * 0.2
-  );
+  const totalWeight = parts.reduce((sum, [weight]) => sum + weight, 0);
+  return parts.reduce((sum, [weight, value]) => sum + weight * value, 0) / totalWeight;
 }
 
 function emptyBucket() {
@@ -270,13 +318,18 @@ export function identifyWeakInterviewNodes(nodePerformance = []) {
  * @param {Array<Object>} nodePerformance
  * @returns {{strengths:string[], improvements:string[], nextActions:string[]}}
  */
-export function generateInterviewFeedback(metrics, transferReadinessScore, nodePerformance = []) {
+export function generateInterviewFeedback(
+  metrics, transferReadinessScore, nodePerformance = [],
+  measured = { speed: true, hints: true, approach: true }
+) {
   const feedback = { strengths: [], improvements: [], nextActions: [] };
 
+  // An unmeasured component reads 0 (or null once persisted), which would pass
+  // every "<=" strength check below, so each one is gated on `measured`.
   if (metrics.transferAccuracy >= 0.8) feedback.strengths.push("Solved unaided under pressure on most problems");
-  if (metrics.speedDelta <= 0) feedback.strengths.push("Matched or beat your usual pace in interview conditions");
-  if (metrics.hintPressure <= 0.2) feedback.strengths.push("Low dependency on hints during problem solving");
-  if (metrics.approachLatency > 0 && metrics.approachLatency <= 2 * 60000) {
+  if (measured.speed && metrics.speedDelta <= 0) feedback.strengths.push("Matched or beat your usual pace in interview conditions");
+  if (measured.hints && metrics.hintPressure <= 0.2) feedback.strengths.push("Low dependency on hints during problem solving");
+  if (measured.approach && metrics.approachLatency > 0 && metrics.approachLatency <= 2 * 60000) {
     feedback.strengths.push("Quick problem approach identification");
   }
 
@@ -286,11 +339,11 @@ export function generateInterviewFeedback(metrics, transferReadinessScore, nodeP
   } else if (metrics.transferAccuracy < 0.6) {
     feedback.improvements.push("Practice pattern transfer without hints");
   }
-  if (metrics.speedDelta > 0.3) {
+  if (measured.speed && metrics.speedDelta > 0.3) {
     feedback.improvements.push(`Interview pace ran ${Math.round(metrics.speedDelta * 100)}% slower than your practice pace`);
   }
-  if (metrics.hintPressure > 0.5) feedback.improvements.push("Build independence from hint system");
-  if (metrics.approachLatency > 3 * 60000) feedback.improvements.push("Practice quick problem categorization skills");
+  if (measured.hints && metrics.hintPressure > 0.5) feedback.improvements.push("Build independence from hint system");
+  if (measured.approach && metrics.approachLatency > 3 * 60000) feedback.improvements.push("Practice quick problem categorization skills");
 
   if (transferReadinessScore < 0.5) {
     feedback.nextActions.push("Focus on mastering fundamental patterns before interview practice");
@@ -321,6 +374,7 @@ export function emptyInterviewMetrics() {
       hintPressure: null,
       approachLatency: null
     },
+    measuredComponents: { speed: false, hints: false, approach: false },
     feedbackGenerated: { strengths: [], improvements: [], nextActions: [] }
   };
 }
@@ -329,19 +383,29 @@ export function emptyInterviewMetrics() {
  * Full transfer analysis for one interview session's attempts.
  * @param {Array<Object>} attempts - attempts store records for the session
  * @param {Map<string, {attempts:number, avgSeconds:number}>} nodeBaselines - from interviewBaselines.getNodeBaselines()
+ * @param {{hintsAllowed?: boolean}} [options] - hintsAllowed: false for modes with no hints (full-interview)
  * @returns {Object} same shape as emptyInterviewMetrics(), populated
  */
-export function calculateTransferMetrics(attempts = [], nodeBaselines = new Map()) {
+export function calculateTransferMetrics(attempts = [], nodeBaselines = new Map(), options = {}) {
   if (!attempts || attempts.length === 0) return emptyInterviewMetrics();
 
-  const overallMetrics = {
+  const measured = measureComponents(attempts, nodeBaselines, options);
+  const raw = {
     transferAccuracy: calculateTransferAccuracy(attempts),
     speedDelta: calculateSpeedDelta(attempts, nodeBaselines),
     hintPressure: calculateHintPressure(attempts),
     approachLatency: calculateApproachLatency(attempts)
   };
+  const transferReadinessScore = calculateTransferReadinessScore(raw, measured);
 
-  const transferReadinessScore = calculateTransferReadinessScore(overallMetrics);
+  // Persisted values: an unmeasured component is null, not a 0 that looks like
+  // a perfect result. The dashboard's averages skip non-numbers.
+  const overallMetrics = {
+    transferAccuracy: raw.transferAccuracy,
+    speedDelta: measured.speed ? raw.speedDelta : null,
+    hintPressure: measured.hints ? raw.hintPressure : null,
+    approachLatency: measured.approach ? raw.approachLatency : null
+  };
   const nodePerformance = analyzeNodeInterviewPerformance(attempts, nodeBaselines);
 
   return {
@@ -350,6 +414,7 @@ export function calculateTransferMetrics(attempts = [], nodeBaselines = new Map(
     nodePerformance,
     cellPerformance: analyzeCellInterviewPerformance(attempts, nodeBaselines),
     overallMetrics,
-    feedbackGenerated: generateInterviewFeedback(overallMetrics, transferReadinessScore, nodePerformance)
+    measuredComponents: measured,
+    feedbackGenerated: generateInterviewFeedback(raw, transferReadinessScore, nodePerformance, measured)
   };
 }

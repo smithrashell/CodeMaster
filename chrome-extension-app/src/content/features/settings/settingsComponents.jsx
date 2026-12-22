@@ -9,6 +9,7 @@ import SegmentedControl from '../../components/ui/SegmentedControl.jsx';
 import Switch from '../../components/ui/Switch.jsx';
 import { IconTrophy, IconInfoCircle, IconClock } from "@tabler/icons-react";
 import { component, debug } from "../../../shared/utils/logging/logger.js";
+import { isFullInterviewLocked } from "../../../shared/hooks/useInterviewReadiness";
 
 // Interview Mode Controls Component
 export function InterviewModeControls({ settings, updateSettings, interviewReadiness }) {
@@ -21,7 +22,7 @@ export function InterviewModeControls({ settings, updateSettings, interviewReadi
   const getInterviewModeData = () => [
     { label: "Disabled", value: "disabled", description: "Standard learning sessions with full support" },
     { label: "Interview-Like", value: "interview-like", disabled: false, description: "Limited hints, mild time pressure" },
-    { label: "Full Interview", value: "full-interview", disabled: false, description: "No hints, strict timing, realistic conditions" }
+{ label: "Full Interview", value: "full-interview", disabled: isFullInterviewLocked(interviewReadiness), description: "No hints, strict timing, realistic conditions" }
   ];
 
   const currentMode = settings?.interviewMode || "disabled";
@@ -63,6 +64,13 @@ export function InterviewModeControls({ settings, updateSettings, interviewReadi
           <span style={{ color: 'var(--cm-text-secondary)' }}>
             {currentMode === "interview-like" ? "Limited hints, mild pressure" : currentMode === "full-interview" ? "No hints, strict timing" : currentModeData.description}
           </span>
+        </div>
+      )}
+
+      {isFullInterviewLocked(interviewReadiness) && (
+        <div style={{ fontSize: '11px', color: 'var(--cm-text)', marginTop: '6px', padding: '6px 8px', background: 'var(--cm-bg-secondary)', border: '1px solid var(--cm-border)', borderRadius: '4px' }}>
+          🔒 Full Interview is locked. {interviewReadiness?.reasoning}
+          {currentMode === "full-interview" && " Sessions run in standard mode until it unlocks."}
         </div>
       )}
 

@@ -69,8 +69,15 @@ const readiness = {
 };
 ```
 
-### Development Mode
-For testing, all interview modes are available with fallback reasoning provided.
+### The Full Interview Lock
+Full-Interview is locked until the requirements above are met, and the lock is enforced, not just displayed:
+
+- The Full Interview option is disabled in both settings screens, with the reason shown.
+- `SessionService.getOrCreateSession` downgrades a locked `full-interview` request to `standard` (`InterviewService.isModeAllowed`), so a previously saved setting cannot start one either.
+- `resolveAutoSessionType` offers no banner and creates no interview while it is locked.
+- It fails closed: if readiness cannot be assessed (error, timeout, still loading), Full Interview stays locked and the reasoning says "Could not check interview readiness".
+
+Standard and Interview-Like are never locked. Their readiness is shown but advisory.
 
 ## 🧠 Problem Selection Strategy
 
@@ -107,7 +114,17 @@ Interview sessions track specialized metrics:
 4. **Approach Latency:** Time to first structured plan (20% weight)
 
 ### Transfer Readiness Score (TRS)
-Composite score (0-1) indicating interview readiness:
+Composite score (0-1) for a single interview session, stored on the session's `interview_analysis`. (Not to be confused with the overall transfer readiness in the readiness check above, which is `0.7 × mastered/engaged nodes + 0.3 × min(unique problems / 50, 1)`. That one gates Full Interview; this one scores one session.)
+
+Speed, hint pressure and approach latency all read 0 when nothing was measured, and 0 is the best value for each. Counting them anyway gave a learner who failed every problem a TRS of 0.65. Now a component only counts if it was measured, and the remaining weights are renormalized:
+
+- **Speed:** measured only if at least one attempt has a baseline from earlier practice of the same nodes.
+- **Hints:** not measured in Full-Interview (it allows no hints) or if no time was recorded.
+- **Approach:** measured only if an attempt recorded a time to first plan.
+
+With only transfer accuracy measured, the TRS equals the transfer accuracy. `overallMetrics` stores `null` for an unmeasured component, `measuredComponents` records which were scored, and the feedback text skips strengths and improvements for unmeasured ones. Sessions stored before this change keep the old score.
+
+Interpretation:
 - **0.7+:** Ready for Full-Interview mode
 - **0.5-0.7:** Continue Interview-Like practice
 - **<0.5:** Focus on fundamentals
@@ -126,9 +143,20 @@ Interview performance directly influences your standard learning sessions:
 - **Good Performance (>80%):** More challenging standard sessions
 
 ### Cross-Pollination
+The insights are live now. `getInterviewInsightsForAdaptiveLearning` used to check `interviewMode.enabled` on a setting that is a string (`'disabled'`, `'interview-like'`, `'full-interview'`), so it always returned "no data" and interview results never reached standard sessions. It now checks the string, and only the last 30 days of interview analytics are used.
+
 - Interview weak tags → Focus areas for standard sessions
 - Interview insights → Session length adjustments
 - Transfer difficulties → Adaptive difficulty modifications
+
+### Interview attempts count like any other attempt
+
+An interview attempt is recorded through the same path as every other attempt, and nothing on that path looks at the session type:
+
+- **Scheduling:** `gradeFromAttempt` in `fsrsAdapter.js` gives a failed attempt `Again` and moves a successful one by time and perceived difficulty. A failed full interview therefore shortens that problem's next review, the same as a failure in a standard session.
+- **Mastery:** `updateTagMasteryForAttempt` credits the problem's DS and technique nodes with the attempt's success flag. A failure under interview conditions (no hints, hard time limit) counts against those nodes' windowed success rate like any failure.
+
+This is the current behavior and is intentional only in the sense that it has not been changed. Interview conditions are harder than standard ones, so a failure there is weaker evidence about the skill than a failure with hints and no time limit. If you want interview failures to count less, `gradeFromAttempt` and `prepareAttemptData` in `tag_mastery.js` are the two places to look, and the interview analytics (TRS and INS) would not be affected, since they read the stored attempts directly.
 
 ## 🎮 User Experience
 
@@ -203,6 +231,7 @@ case "createInterviewSession":
 ### Common Issues
 
 #### Interview Modes Not Available
+- **Full Interview greyed out:** it is locked until the readiness requirements are met. The reason is shown under the option. If the check itself failed, reopen settings to retry.
 - **Check Accuracy:** Must be 70%+ for Interview-Like; Full-Interview uses the configurable Readiness Threshold (default 80%, floored at 70%)
 - **Verify Practiced Cells:** Need at least 3 DS×technique cells with real attempts for Interview-Like, at least 2 mastered cells for Full-Interview
 - **Recent Performance:** System uses recent session data

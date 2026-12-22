@@ -206,6 +206,35 @@ describe('sessionInterviewHelpers', () => {
       expect(result.interview_analysis.cellPerformance.length).toBe(2);
     });
 
+    it('scores a failed full interview as 0 instead of crediting unmeasured components', async () => {
+      // No baselines (getNodeBaselines -> empty Map) and no recorded plan time:
+      // speed and approach are unmeasured, and the full-interview config allows
+      // no hints, so hint independence is unmeasured too.
+      getAttemptsBySessionId.mockResolvedValue([
+        { leetcode_id: 1, success: false, time_spent: 1500, interviewSignals: { hintsUsed: 0 } },
+        { leetcode_id: 3, success: false, time_spent: 1500, interviewSignals: { hintsUsed: 0 } },
+      ]);
+
+      const result = await summarizeInterviewPerformance(
+        { id: 's1', session_type: 'full-interview', interviewConfig: { hints: { max: 0 } } }, STANDARD_SUMMARY
+      );
+
+      expect(result.interview_analysis.transferReadinessScore).toBe(0);
+      expect(result.interview_analysis.measuredComponents).toEqual({ speed: false, hints: false, approach: false });
+    });
+
+    it('still scores hint independence in a mode that allows hints', async () => {
+      getAttemptsBySessionId.mockResolvedValue([
+        { leetcode_id: 1, success: true, time_spent: 600, interviewSignals: { hintsUsed: 1 } },
+      ]);
+
+      const result = await summarizeInterviewPerformance(
+        { id: 's1', session_type: 'interview-like', interviewConfig: { hints: { max: 2 } } }, STANDARD_SUMMARY
+      );
+
+      expect(result.interview_analysis.measuredComponents.hints).toBe(true);
+    });
+
     it('preserves the standard summary alongside the analysis', async () => {
       getAttemptsBySessionId.mockResolvedValue([
         { leetcode_id: 1, success: true, time_spent: 600, interviewSignals: { hintsUsed: 0 } },

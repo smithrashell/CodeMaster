@@ -23,6 +23,7 @@ import {
 import { calculateTagMastery } from "../../db/stores/tag_mastery";
 import { ProblemService } from "../problem/problemService";
 import { StorageService } from "../storage/storageService";
+import { InterviewService } from "../session/interviewService";
 
 // Mock the database modules
 jest.mock("../../db/stores/sessions");
@@ -417,7 +418,13 @@ const runRefreshSessionTests = () => {
         interviewConfig: { timeLimit: 60 }
       });
 
+      // This test is about type preservation, so the Full Interview lock is open
+      const allowSpy = jest
+        .spyOn(InterviewService, 'isModeAllowed')
+        .mockResolvedValue({ allowed: true, reasoning: '' });
+
       const result = await SessionService.refreshSession('full-interview', true);
+      allowSpy.mockRestore();
 
       // Verify contract: session type is preserved
       expect(result.session_type).toBe('full-interview');

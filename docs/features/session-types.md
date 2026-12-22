@@ -21,9 +21,9 @@ Where each fact lives:
 | Timing | None | Pressure indicators, 1.5x allowance (Easy 22, Medium 37, Hard 60 minutes) | Hard cutoff, 1.0x (Easy 15, Medium 25, Hard 40 minutes) | None |
 | UI mode | `full-support` | `pressure-indicators` | `minimal-clean` | the normal page |
 | Finishes when | Every problem has an attempt | Every problem has an attempt | Every problem has an attempt | It rotates (see [tracking-sessions.md](tracking-sessions.md)) |
-| Readiness requirements | None | Yes | Yes | None |
+| Locked until ready | No | No | **Yes** | No |
 
-The readiness requirements, and what they do and don't enforce, are in [interview-sessions.md](interview-sessions.md) and [adaptive-sessions.md](adaptive-sessions.md).
+Only `full-interview` is locked. `SessionService.getOrCreateSession` and `refreshSession` run the requested type through `resolveAllowedSessionType`, which asks `InterviewService.isModeAllowed` and downgrades a locked `full-interview` request to `standard`. The check fails closed, so an error while assessing readiness keeps the lock on. Interview-like is advisory and never blocked. The requirements are in [interview-sessions.md](interview-sessions.md) and [adaptive-sessions.md](adaptive-sessions.md).
 
 ### Standard
 

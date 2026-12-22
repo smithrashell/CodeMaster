@@ -163,16 +163,38 @@ export class InterviewService {
       };
     } catch (error) {
       console.error("Error assessing interview readiness:", error);
-      // Fallback for development/testing
+      // Fail closed: an assessment that could not run is not evidence the
+      // learner is ready, and Full Interview is enforced off this result.
       return {
-        interviewLikeUnlocked: true,
-        fullInterviewUnlocked: true,
-        reasoning: "Fallback mode - interview features available",
+        interviewLikeUnlocked: false,
+        fullInterviewUnlocked: false,
+        reasoning: "Could not check interview readiness. Try again in a moment.",
         metrics: {
           accuracy: 0, masteredCellCount: 0, practicedCellCount: 0, transferReadinessScore: 0
         }
       };
     }
+  }
+
+  /**
+   * Whether a learner may start a session in `mode`.
+   *
+   * Only Full Interview is enforced: it is the strict mode (no hints, hard
+   * cutoffs) and is meant to be earned. Interview-Like stays open on purpose
+   * so a learner can try interview conditions before they are ready for the
+   * real thing; its readiness result is advisory text only.
+   *
+   * Relies on assessInterviewReadiness failing closed, so an error there
+   * keeps Full Interview locked rather than opening it.
+   * @param {string} mode - 'standard' | 'interview-like' | 'full-interview'
+   * @returns {Promise<{allowed:boolean, reasoning:string|null}>}
+   */
+  static async isModeAllowed(mode) {
+    if (mode !== 'full-interview') return { allowed: true, reasoning: null };
+    const readiness = await this.assessInterviewReadiness();
+    return readiness.fullInterviewUnlocked
+      ? { allowed: true, reasoning: null }
+      : { allowed: false, reasoning: readiness.reasoning };
   }
 
   /**
@@ -412,7 +434,11 @@ export class InterviewService {
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
       const settings = await StorageService.getSettings();
-      if (!settings?.interviewMode?.enabled) return this.emptyInterviewInsights();
+      // interviewMode is a string: 'disabled' | 'interview-like' | 'full-interview'.
+      // (This used to read `interviewMode.enabled`, which is always undefined on
+      // a string, so the insights were empty for every learner.)
+      const mode = settings?.interviewMode;
+      if (!mode || mode === 'disabled') return this.emptyInterviewInsights();
 
       const analyticsData = await getInterviewAnalyticsData({
         dateRange: { start: thirtyDaysAgo.toISOString() }

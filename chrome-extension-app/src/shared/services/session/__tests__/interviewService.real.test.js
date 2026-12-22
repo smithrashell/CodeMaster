@@ -282,14 +282,14 @@ describe('InterviewService', () => {
       expect(result.reasoning).toContain('mastered cells');
     });
 
-    it('should return fallback on error', async () => {
+    it('fails closed on error: nothing unlocks when readiness cannot be assessed', async () => {
       getSessionPerformance.mockRejectedValue(new Error('DB error'));
 
       const result = await InterviewService.assessInterviewReadiness();
 
-      expect(result.interviewLikeUnlocked).toBe(true);
-      expect(result.fullInterviewUnlocked).toBe(true);
-      expect(result.reasoning).toContain('Fallback');
+      expect(result.interviewLikeUnlocked).toBe(false);
+      expect(result.fullInterviewUnlocked).toBe(false);
+      expect(result.reasoning).toContain('Could not check');
     });
 
     it('should handle null tagMastery', async () => {
@@ -600,11 +600,72 @@ describe('InterviewService', () => {
   });
 
   // =========================================================================
+  // isModeAllowed (Full Interview lock)
+  // =========================================================================
+  describe('isModeAllowed', () => {
+    beforeEach(() => {
+      StorageService.getSettings.mockResolvedValue({});
+      getTagMastery.mockResolvedValue([]);
+      getAllCellProgress.mockResolvedValue([]);
+    });
+
+    it('never locks standard or interview-like', async () => {
+      getSessionPerformance.mockResolvedValue({ accuracy: 0 });
+
+      expect(await InterviewService.isModeAllowed('standard')).toEqual({ allowed: true, reasoning: null });
+      expect(await InterviewService.isModeAllowed('interview-like')).toEqual({ allowed: true, reasoning: null });
+    });
+
+    it('locks full-interview for a learner with no attempts, and says why', async () => {
+      getSessionPerformance.mockResolvedValue(null);
+
+      const result = await InterviewService.isModeAllowed('full-interview');
+
+      expect(result.allowed).toBe(false);
+      expect(result.reasoning).toMatch(/accuracy/i);
+    });
+
+    it('locks full-interview when readiness cannot be assessed', async () => {
+      getSessionPerformance.mockRejectedValue(new Error('DB error'));
+
+      const result = await InterviewService.isModeAllowed('full-interview');
+
+      expect(result.allowed).toBe(false);
+    });
+  });
+
+  // =========================================================================
   // getInterviewInsightsForAdaptiveLearning
   // =========================================================================
   describe('getInterviewInsightsForAdaptiveLearning', () => {
+    it('reads interviewMode as a string, so a real setting produces insights (it used to read `.enabled`)', async () => {
+      getInterviewAnalyticsData.mockResolvedValue({
+        metrics: { transferAccuracy: 0.4, avgSpeedDelta: 0, avgHintPressure: 0, nodePerformance: [] },
+        analytics: [{ id: 1 }],
+      });
+
+      for (const mode of ['interview-like', 'full-interview']) {
+        StorageService.getSettings.mockResolvedValue({ interviewMode: mode });
+        const result = await InterviewService.getInterviewInsightsForAdaptiveLearning();
+        expect(result.hasInterviewData).toBe(true);
+        expect(result.recommendations.newProblemsAdjustment).toBe(-1);
+      }
+    });
+
+    it('asks only for the last 30 days of interview analytics', async () => {
+      StorageService.getSettings.mockResolvedValue({ interviewMode: 'interview-like' });
+      getInterviewAnalyticsData.mockResolvedValue({ metrics: null, analytics: [] });
+
+      await InterviewService.getInterviewInsightsForAdaptiveLearning();
+
+      const { dateRange } = getInterviewAnalyticsData.mock.calls[0][0];
+      const days = (Date.now() - new Date(dateRange.start).getTime()) / 86400000;
+      expect(days).toBeGreaterThan(29.9);
+      expect(days).toBeLessThan(30.1);
+    });
+
     it('should return no data when interview mode is disabled', async () => {
-      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: false } });
+      StorageService.getSettings.mockResolvedValue({ interviewMode: 'disabled' });
 
       const result = await InterviewService.getInterviewInsightsForAdaptiveLearning();
 
@@ -620,7 +681,7 @@ describe('InterviewService', () => {
     });
 
     it('returns weak NODE ids, the vocabulary focus areas are selected in', async () => {
-      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: true } });
+      StorageService.getSettings.mockResolvedValue({ interviewMode: 'full-interview' });
       getInterviewAnalyticsData.mockResolvedValue({
         metrics: {
           transferAccuracy: 0.7,
@@ -645,7 +706,7 @@ describe('InterviewService', () => {
     });
 
     it('should return no data when no analytics sessions exist', async () => {
-      StorageService.getSettings.mockResolvedValue({ interviewMode: { enabled: true } });
+      StorageService.getSettings.mockResolvedValue({ interviewMode: 'full-interview' });
       getInterviewAnalyticsData.mockResolvedValue({ metrics: null, analytics: [] });
 
       expect((await InterviewService.getInterviewInsightsForAdaptiveLearning()).hasInterviewData).toBe(false);

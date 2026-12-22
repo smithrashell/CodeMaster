@@ -144,7 +144,10 @@ export async function summarizeInterviewPerformance(session, standardSummary) {
     }
 
     const nodeBaselines = await getNodeBaselines();
-    const metrics = calculateTransferMetrics(attempts, nodeBaselines);
+    // The mode's hint limit travels on the session (interviewConfig is stamped at
+    // creation). Modes that allow no hints can't score hint independence.
+    const hintsAllowed = session.interviewConfig?.hints?.max !== 0;
+    const metrics = calculateTransferMetrics(attempts, nodeBaselines, { hintsAllowed });
 
     logger.info("📊 Interview session analysis complete:", {
       sessionId: session.id,
@@ -162,6 +165,7 @@ export async function summarizeInterviewPerformance(session, standardSummary) {
         transferReadinessScore: metrics.transferReadinessScore,
         interventionNeedScore: metrics.interventionNeedScore,
         overallMetrics: metrics.overallMetrics,
+        measuredComponents: metrics.measuredComponents,
         feedback: metrics.feedbackGenerated,
         nodePerformance: metrics.nodePerformance,
         cellPerformance: metrics.cellPerformance

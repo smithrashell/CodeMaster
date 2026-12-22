@@ -19,7 +19,6 @@ import {
   detectStalledSessions,
   getAllSessionsFromDB
 } from "../../shared/services/session/sessionClassificationHelpers.js";
-import { shouldCreateInterviewSession } from "../../shared/services/session/sessionInterviewHelpers.js";
 import { resolveAutoSessionType } from "./sessionTypeResolver.js";
 
 /**
@@ -337,44 +336,6 @@ export function handleGetSessionMetrics(request, dependencies, sendResponse, fin
 }
 
 /**
- * Handler: checkInterviewFrequency
- * Checks if interview session should be created based on frequency
- */
-export function handleCheckInterviewFrequency(request, dependencies, sendResponse, finishRequest) {
-  console.log("🕐 Checking interview frequency requirements");
-  StorageService.getSettings()
-    .then(async (settings) => {
-      const shouldCreate = await shouldCreateInterviewSession(
-        settings?.interviewFrequency,
-        settings?.interviewMode
-      );
-
-      if (shouldCreate && settings?.interviewMode && settings?.interviewMode !== "disabled") {
-        console.log(`Creating interview session based on ${settings.interviewFrequency} frequency`);
-        return SessionService.createInterviewSession(settings.interviewMode);
-      }
-
-      console.log(`No interview session needed for ${settings?.interviewFrequency} frequency`);
-      return null;
-    })
-    .then((session) => {
-      sendResponse({
-        session,
-        backgroundScriptData: session ? "Frequency-based interview session created" : "No interview session needed"
-      });
-    })
-    .catch((error) => {
-      console.error("❌ Failed to check interview frequency:", error);
-      sendResponse({
-        error: "Failed to check interview frequency",
-        session: null
-      });
-    })
-    .finally(finishRequest);
-  return true;
-}
-
-/**
  * Handler: completeInterviewSession
  * Completes an interview session
  */
@@ -516,7 +477,6 @@ export const sessionHandlers = {
   'getSessionAnalytics': handleGetSessionAnalytics,
   'classifyAllSessions': handleClassifyAllSessions,
   'getSessionMetrics': handleGetSessionMetrics,
-  'checkInterviewFrequency': handleCheckInterviewFrequency,
   'completeInterviewSession': handleCompleteInterviewSession,
   'getSessionPatterns': handleGetSessionPatterns,
   'checkConsistencyAlerts': handleCheckConsistencyAlerts,
