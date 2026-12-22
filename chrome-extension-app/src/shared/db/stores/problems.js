@@ -418,7 +418,7 @@ export async function fetchAdditionalProblems(
     // reason to pay for them on every session generation.
     //
     // currentDifficultyCap (the adaptive new-problem circuit breaker, see
-    // sessionsEscapeHatch.js) is deliberately NOT applied here as a pool
+    // sessionEscapeHatchHelpers.js) is deliberately NOT applied here as a pool
     // pre-filter -- doing so silently stripped problems a specific cell
     // might target before cell selection ever ran, so a cell could compute
     // "Hard" as its target difficulty against a pool that already had no

@@ -10,7 +10,7 @@
 - 🔁 **Box levels** derived from stability, shown on the dashboard (box 8 counts as mastered)
 - 🧩 **Data-structure × technique grid** that decides which problems to practice next and when to move on
 - 📊 **Dashboard Analytics** with Recharts: node mastery, box distribution, session trends, and problem activity
-- 📈 **Adaptive Sessions** that adjust based on your tag performance, session results, and recent inactivity
+- 📈 **Adaptive Sessions** that adjust session length, new-problem count and difficulty from your recent accuracy, solve speed, and time away
 - 🧠 **Node Mastery Engine** tracking windowed success rates per data structure and technique
 - 🧰 **Extension Mode** overlays Codemaster on LeetCode for in-browser problem capturing and annotation
 
@@ -104,48 +104,48 @@ npm run test:watch   # Run tests in watch mode
 npm run format       # Format code with Prettier
 ```
 
-## 🧪 Testing Framework
+## 🧪 Testing
 
-CodeMaster includes a comprehensive testing framework with automatic database isolation and snapshot-based state management.
+### Unit tests (Jest)
 
-### Quick Testing
-
-```javascript
-// Browser console (after loading extension)
-setupTests()                    // Start test session
-runMultipleTests()             // Run all tests with auto-isolation
-endTestSession()               // Clean up when done
+```bash
+cd chrome-extension-app
+npm test               # Run the Jest suite
+npm run test:watch     # Re-run on change
+npm run test:coverage  # With coverage (global thresholds: 50% lines, 40% branches)
+npm run test:ci        # What CI runs
 ```
 
-### Advanced Testing
+Jest uses `fake-indexeddb`, so database code is exercised without a browser.
+
+### In-extension integration tests
+
+`src/background/core-business-tests.js` runs the core business logic (session creation, mastery gates, review scheduling, interview fallback, and so on) against a real IndexedDB inside the extension. It is bundled **only in the development build** (`npm run dev` or `npm run build:dev`); the production build excludes it.
+
+1. Run `npm run dev`, then load or reload the extension from `chrome://extensions`.
+2. Click **service worker** on the CodeMaster card to open its console.
+3. Run:
 
 ```javascript
-// Start test session with options
-await enableTesting({
-  mode: 'session',         // 'session' | 'single' | 'persistent'
-  seedLevel: 'full',       // 'minimal' | 'standard' | 'full'
-  autoSnapshot: true       // Create baseline snapshots for fast isolation
-})
-
-// Run specific tests
-await runMultipleTests(['minimal', 'core', 'relationships'])
-
-// Individual test execution
-await testCoreBusinessLogic()
-await testMinimal()
-
-// Session management
-getTestSessionInfo()           // Check session status
-await endTestSession()         // Clean up and restore production mode
+await enableTesting()                          // creates and seeds the isolated CodeMaster_test database
+await testCoreBusinessLogic({ verbose: true }) // runs every test and prints a summary
 ```
 
-### Key Features
+Tests run against `CodeMaster_test`, never your real `CodeMaster` data. If a test database from an older build is stale, delete it and re-seed:
 
-- **🚀 Efficient**: One-time database seeding per session (not per test)
-- **⚡ Fast Isolation**: Snapshot-based restoration vs rebuilding relationships
-- **🤖 Automatic**: No manual state management required
-- **🔒 Safe**: Production database never touched during testing
-- **📊 Comprehensive**: Tests all core business logic, relationships, and adaptive algorithms
+```javascript
+indexedDB.deleteDatabase('CodeMaster_test')
+await enableTesting({ force: true })
+```
+
+Options:
+
+| Call | Options |
+|---|---|
+| `enableTesting(options)` | `force` (re-seed even if already seeded), `verbose` |
+| `testCoreBusinessLogic(options)` | `verbose`, `quick`, `cleanup` (default `true`), `timeout` (ms, default 30000) |
+
+Individual tests can be run on their own, for example `await testMasteryGates()`, `await testSessionCreation()` or `await testSpacedRepetition()`. If a session comes back with no problems, `await diagnoseSessionCreation()` reports store counts, active cells, adaptive settings and the `createSession` result step by step.
 
 ### Project Structure
 
@@ -155,7 +155,7 @@ CodeMaster/
 │   ├── src/
 │   │   ├── app/             # Standalone dashboard application
 │   │   ├── content/         # LeetCode page integration
-│   │   ├── popup/           # Extension popup interface
+│   │   ├── background/      # Service worker: message handlers, in-extension tests
 │   │   └── shared/          # Shared utilities, services, components
 │   ├── public/              # Extension manifest and assets
 │   └── dist/                # Built extension files (load this in Chrome)

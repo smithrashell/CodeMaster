@@ -1,5 +1,7 @@
 # New vs Review Performance Split
 
+> **Mostly built. Historical record.** The new-versus-review accuracy split is live and was unblocked on 2026-07-10 (see the Status update at the end). Still open: showing the breakdown on the Goals and Progress pages, and an attempt-level new-versus-review flag, which is probably unnecessary.
+
 ## Problem Summary
 
 The adaptive session system makes all decisions (difficulty cap enforcement, new problem count, escape hatch promotion) using a single blended accuracy metric that combines new and review problem attempts. This makes it impossible to distinguish between two fundamentally different failure modes:
@@ -61,7 +63,7 @@ Extend `sessionAnalytics` to record:
 
 - **New problem count cap** (`sessionAdaptiveHelpers.js:116-122`): base the `< 0.6` threshold on `new_accuracy` alone, not blended accuracy
 - **Difficulty cap ceiling**: continue using blended accuracy (both new and review performance reflect readiness for harder problems)
-- **Escape hatch promotion** (`sessionsEscapeHatch.js`): consider blocking promotion if `new_accuracy` is below threshold even if blended passes, to prevent promotion driven purely by easy review recalls
+- **Escape hatch promotion** (`sessionEscapeHatchHelpers.js`): consider blocking promotion if `new_accuracy` is below threshold even if blended passes, to prevent promotion driven purely by easy review recalls
 
 ### Phase 4: Surface in UI (optional, future)
 

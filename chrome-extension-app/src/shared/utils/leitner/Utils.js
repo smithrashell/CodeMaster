@@ -48,16 +48,19 @@ export function calculateDecayScore(lastAttemptDate, successRate, stability) {
 
 export function createAttemptRecord(attemptData) {
   const rawDate = attemptData.attempt_date;
-  // CRITICAL: Ensure attempt_date is ALWAYS a Date object for IndexedDB compound index compatibility
-  // The compound index [problem_id, attempt_date] requires Date objects, not strings
-  const attemptDate = rawDate instanceof Date ? rawDate : new Date(rawDate);
+  // attempt_date is always stored as an ISO string (like session dates). IndexedDB
+  // sorts keys by type first, so every row must use the same type for the
+  // by_attempt_date and by_problem_and_date indexes to order correctly.
+  // A missing or unparseable date falls back to now: an attempt is recorded when it happens.
+  const parsedDate = new Date(rawDate);
+  const attemptDate = (Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate).toISOString();
 
   const baseRecord = {
     id: attemptData.id || uuidv4(), // Generate UUID if not provided
     session_id: attemptData.session_id,
     problem_id: attemptData.problem_id,
     success: attemptData.success,
-    attempt_date: attemptDate,  // Must be Date object for compound index [problem_id, attempt_date]
+    attempt_date: attemptDate,
     time_spent: Number(attemptData.time_spent || 0),
     comments: attemptData.comments || "",
   };

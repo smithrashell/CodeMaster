@@ -93,7 +93,7 @@ function makeAttempt(overrides = {}) {
     problem_id: 'p1',
     session_id: 's1',
     success: true,
-    attempt_date: new Date('2024-06-01T10:00:00Z'),
+    attempt_date: new Date('2024-06-01T10:00:00Z').toISOString(),
     time_spent: 300,
     comments: '',
     ...overrides,
@@ -165,9 +165,9 @@ describe('getMostRecentAttempt', () => {
     // compound key ranges with Date objects, so we verify the code path
     // executes without errors and returns either the correct value or null.
     await seedStore(testDb.db, 'attempts', [
-      makeAttempt({ id: 'a1', problem_id: 'p1', attempt_date: new Date('2024-01-01T00:00:00Z') }),
-      makeAttempt({ id: 'a2', problem_id: 'p1', attempt_date: new Date('2024-06-15T00:00:00Z') }),
-      makeAttempt({ id: 'a3', problem_id: 'p1', attempt_date: new Date('2024-03-01T00:00:00Z') }),
+      makeAttempt({ id: 'a1', problem_id: 'p1', attempt_date: new Date('2024-01-01T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'a2', problem_id: 'p1', attempt_date: new Date('2024-06-15T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'a3', problem_id: 'p1', attempt_date: new Date('2024-03-01T00:00:00Z').toISOString() }),
     ]);
 
     // Should not throw - exercises the compound index branch
@@ -184,7 +184,7 @@ describe('getMostRecentAttempt', () => {
 
   it('returns null when no attempts exist for the given problem_id', async () => {
     await seedStore(testDb.db, 'attempts', [
-      makeAttempt({ id: 'a1', problem_id: 'p2', attempt_date: new Date('2024-01-01') }),
+      makeAttempt({ id: 'a1', problem_id: 'p2', attempt_date: new Date('2024-01-01').toISOString() }),
     ]);
 
     const result = await getMostRecentAttempt('non-existent');
@@ -194,9 +194,9 @@ describe('getMostRecentAttempt', () => {
 
   it('returns the globally most recent attempt when no problemId is provided', async () => {
     await seedStore(testDb.db, 'attempts', [
-      makeAttempt({ id: 'a1', problem_id: 'p1', attempt_date: new Date('2024-01-01T00:00:00Z') }),
-      makeAttempt({ id: 'a2', problem_id: 'p2', attempt_date: new Date('2024-12-25T00:00:00Z') }),
-      makeAttempt({ id: 'a3', problem_id: 'p3', attempt_date: new Date('2024-06-01T00:00:00Z') }),
+      makeAttempt({ id: 'a1', problem_id: 'p1', attempt_date: new Date('2024-01-01T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'a2', problem_id: 'p2', attempt_date: new Date('2024-12-25T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'a3', problem_id: 'p3', attempt_date: new Date('2024-06-01T00:00:00Z').toISOString() }),
     ]);
 
     const result = await getMostRecentAttempt(null);
@@ -207,8 +207,8 @@ describe('getMostRecentAttempt', () => {
 
   it('returns the globally most recent attempt when problemId is undefined', async () => {
     await seedStore(testDb.db, 'attempts', [
-      makeAttempt({ id: 'a1', attempt_date: new Date('2024-03-01T00:00:00Z') }),
-      makeAttempt({ id: 'a2', attempt_date: new Date('2024-09-01T00:00:00Z') }),
+      makeAttempt({ id: 'a1', attempt_date: new Date('2024-03-01T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'a2', attempt_date: new Date('2024-09-01T00:00:00Z').toISOString() }),
     ]);
 
     const result = await getMostRecentAttempt(undefined);
@@ -268,7 +268,7 @@ describe('saveAttempts', () => {
       problem_id: 'p42',
       session_id: 's5',
       success: false,
-      attempt_date: new Date('2024-07-04T12:00:00Z'),
+      attempt_date: new Date('2024-07-04T12:00:00Z').toISOString(),
       time_spent: 600,
       comments: 'needed hint',
       leetcode_id: 42,
@@ -352,7 +352,7 @@ describe('addAttempt', () => {
       problem_id: data.problem_id,
       session_id: data.session_id,
       success: data.success,
-      attempt_date: new Date(),
+      attempt_date: new Date().toISOString(),
       time_spent: data.time_spent || 0,
     }));
     SessionService.checkAndCompleteSession.mockResolvedValue(undefined);
@@ -454,9 +454,9 @@ describe('addAttempt', () => {
 describe('integration: save then query', () => {
   it('saves attempts then retrieves them by problem_id', async () => {
     const attempts = [
-      makeAttempt({ id: 'i1', problem_id: 'px', session_id: 's1', attempt_date: new Date('2024-01-01') }),
-      makeAttempt({ id: 'i2', problem_id: 'px', session_id: 's2', attempt_date: new Date('2024-02-01') }),
-      makeAttempt({ id: 'i3', problem_id: 'py', session_id: 's1', attempt_date: new Date('2024-03-01') }),
+      makeAttempt({ id: 'i1', problem_id: 'px', session_id: 's1', attempt_date: new Date('2024-01-01').toISOString() }),
+      makeAttempt({ id: 'i2', problem_id: 'px', session_id: 's2', attempt_date: new Date('2024-02-01').toISOString() }),
+      makeAttempt({ id: 'i3', problem_id: 'py', session_id: 's1', attempt_date: new Date('2024-03-01').toISOString() }),
     ];
 
     await saveAttempts(attempts);
@@ -473,9 +473,9 @@ describe('integration: save then query', () => {
 
   it('saves attempts then queries most recent for a problem without throwing', async () => {
     const attempts = [
-      makeAttempt({ id: 'i1', problem_id: 'px', attempt_date: new Date('2024-01-15T00:00:00Z') }),
-      makeAttempt({ id: 'i2', problem_id: 'px', attempt_date: new Date('2024-11-20T00:00:00Z') }),
-      makeAttempt({ id: 'i3', problem_id: 'px', attempt_date: new Date('2024-06-01T00:00:00Z') }),
+      makeAttempt({ id: 'i1', problem_id: 'px', attempt_date: new Date('2024-01-15T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'i2', problem_id: 'px', attempt_date: new Date('2024-11-20T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'i3', problem_id: 'px', attempt_date: new Date('2024-06-01T00:00:00Z').toISOString() }),
     ];
 
     await saveAttempts(attempts);
@@ -491,9 +491,9 @@ describe('integration: save then query', () => {
 
   it('saves attempts then finds the globally most recent attempt', async () => {
     const attempts = [
-      makeAttempt({ id: 'g1', problem_id: 'p1', attempt_date: new Date('2024-03-01T00:00:00Z') }),
-      makeAttempt({ id: 'g2', problem_id: 'p2', attempt_date: new Date('2024-12-31T00:00:00Z') }),
-      makeAttempt({ id: 'g3', problem_id: 'p3', attempt_date: new Date('2024-08-01T00:00:00Z') }),
+      makeAttempt({ id: 'g1', problem_id: 'p1', attempt_date: new Date('2024-03-01T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'g2', problem_id: 'p2', attempt_date: new Date('2024-12-31T00:00:00Z').toISOString() }),
+      makeAttempt({ id: 'g3', problem_id: 'p3', attempt_date: new Date('2024-08-01T00:00:00Z').toISOString() }),
     ];
 
     await saveAttempts(attempts);

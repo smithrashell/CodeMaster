@@ -50,7 +50,7 @@ We decided to use **IndexedDB as the primary storage layer** with a comprehensiv
 #### Core Learning Stores
 ```
 review (Database v25)
-├── problems              # User's problem progress (Leitner system)
+├── problems              # User's problem progress (review scheduling; was a Leitner system, now FSRS)
 ├── sessions              # Learning session data  
 ├── attempts              # Individual problem attempts
 ├── tag_mastery          # Algorithm pattern mastery tracking

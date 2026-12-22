@@ -27,7 +27,10 @@ const dbAdd = addRecord;
 const dbUpdate = updateRecord;
 const _dbGetAll = getAllFromStore;
 
-export async function onboardUserIfNeeded() {
+// onWorkNeeded fires once, after the data check finds something to seed or
+// backfill and before that work starts. Callers use it to show a "setting up"
+// state only when there is real work, not on every reload.
+export async function onboardUserIfNeeded({ onWorkNeeded } = {}) {
   logger.info("... onboarding started");
 
   try {
@@ -71,6 +74,14 @@ export async function onboardUserIfNeeded() {
     ) {
       logger.info("✅ Onboarding skipped — all data present.");
       return { success: true, message: "All data present" };
+    }
+
+    if (onWorkNeeded) {
+      try {
+        await onWorkNeeded();
+      } catch (callbackError) {
+        logger.warn("onWorkNeeded callback failed:", callbackError);
+      }
     }
 
     if (needsClassificationRefresh && !isMissingStandardData) {

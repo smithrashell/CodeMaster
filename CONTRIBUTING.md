@@ -9,13 +9,12 @@ Welcome to the CodeMaster Chrome extension project! This guide will help you get
 - [Code of Conduct](#code-of-conduct)
 - [Contributor License Agreement (CLA)](#contributor-license-agreement-cla)
 - [Development Setup](#-development-setup)
-- [Project Architecture](#-project-architecture)
-- [Development Workflow](#-development-workflow)
+- [How the Code Is Organized](#-how-the-code-is-organized)
+- [Workflow and Commits](#-workflow-and-commits)
 - [Code Standards](#-code-standards)
-- [Testing Guidelines](#-testing-guidelines)
-- [Chrome Extension Development](#-chrome-extension-development)
-- [Pull Request Process](#-pull-request-process)
-- [Issue Guidelines](#-issue-guidelines)
+- [Testing](#-testing)
+- [Pull Requests](#-pull-requests)
+- [Reporting Issues](#-reporting-issues)
 - [Recognition](#recognition)
 
 ---
@@ -120,567 +119,218 @@ For corporate contributors or questions, contact: RashellSSmith@gmail.com
 
 ### Prerequisites
 
-- **Node.js** v16+ and npm
-- **Google Chrome** with Developer Mode enabled
-- **Git** for version control
-- Basic understanding of React, Chrome extensions, and IndexedDB
+- **Node.js 18 or newer** and npm (CI runs Node 18 and 20)
+- **Google Chrome**
+- **Git**
 
-### Initial Setup
-
-1. **Fork and clone the repository**
-   ```bash
-   git clone https://github.com/smithrashell/CodeMaster.git
-   cd CodeMaster
-   ```
-
-2. **Install dependencies**
-   ```bash
-   cd chrome-extension-app
-   npm install
-   ```
-
-3. **Start development build**
-   ```bash
-   npm run dev
-   ```
-
-4. **Load extension in Chrome**
-   - Navigate to `chrome://extensions/`
-   - Enable Developer mode
-   - Click "Load unpacked" and select `chrome-extension-app/dist/`
-
-### Development Commands
+### First run
 
 ```bash
-# Core development
-npm run dev          # Development build with watch mode
-npm run build        # Production build
-npm run lint         # ESLint code analysis
-npm run lint:fix     # Auto-fix ESLint issues
-npm run format       # Prettier code formatting
-
-# Testing
-npm run test         # Run all tests
-npm run test:watch   # Run tests in watch mode
-npm run test:coverage # Generate coverage report
+git clone https://github.com/smithrashell/CodeMaster.git
+cd CodeMaster
+.githooks/setup.sh          # enables the commit-message hook (see below)
+cd chrome-extension-app
+npm install
+npm run dev                 # webpack in watch mode, writes to dist/
 ```
+
+Then load the extension: open `chrome://extensions/`, turn on Developer mode, choose **Load unpacked**, and select `chrome-extension-app/dist/`. After a rebuild, press the reload button on the extension card. There is no popup. The toolbar button opens the dashboard.
+
+`setup.sh` just runs `git config core.hooksPath .githooks`. You can do that by hand instead.
+
+### Commands
+
+Run these from `chrome-extension-app/`:
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development build, watch mode |
+| `npm run build` | Production build (`webpack.production.js`) |
+| `npm run build:dev` | One-off development build |
+| `npm run lint` / `lint:fix` | ESLint over `src` |
+| `npm run format` | Prettier over js, jsx, json, css and md files |
+| `npm test` | Jest |
+| `npm run test:watch` | Jest in watch mode |
+| `npm run test:coverage` | Jest with a coverage report |
+| `npm run test:ci` | What CI runs: coverage, no watch |
+
+Dashboard data comes from the extension's own IndexedDB through the background script. To develop the dashboard UI against fake data, set `USE_MOCK_SERVICE=true` in `chrome-extension-app/.env`. More setup detail is in [docs/environment-setup.md](docs/environment-setup.md).
 
 ---
 
-## 🏗️ Project Architecture
+## 🏗️ How the Code Is Organized
 
-CodeMaster follows a layered architecture pattern:
+The extension has three webpack entry points, all under `chrome-extension-app/src/`:
 
-### Directory Structure
+| Folder | Runs as |
+|---|---|
+| `content/` | Content script on LeetCode pages (timer, sidebar, session UI) |
+| `background/` | The MV3 service worker. `messageRouter.js` sends each message to a handler in `handlers/` |
+| `app/` | The standalone dashboard |
+| `shared/` | Used by all three: `components`, `constants`, `db`, `hooks`, `provider`, `services`, `utils` |
 
-```
-chrome-extension-app/src/
-├── app/              # Standalone dashboard application
-├── content/          # LeetCode page content scripts
-├── popup/            # Extension popup interface
-└── shared/           # Shared code across all entry points
-    ├── components/   # Reusable React components
-    ├── hooks/        # Custom React hooks
-    ├── services/     # Business logic layer (17 services)
-    ├── db/           # IndexedDB utilities (13 stores)
-    ├── utils/        # Helper functions
-    └── providers/    # React context providers
-```
+The one rule that shapes everything:
 
-### Key Architectural Principles
-
-1. **Service Layer Pattern**: All business logic goes through services, never direct DB access from components
-2. **Hook-Based State**: Use custom hooks for complex state management (see `useChromeMessage`)
-3. **Component Separation**: Shared components for reusability, specific components in their respective domains
-4. **Chrome Extension Patterns**: Standardized messaging via `useChromeMessage` hook
-
-### Data Flow
+> **UI code never touches the database or a service directly.** Components and pages send a message to the background script (`useChromeMessage` or `ChromeAPIErrorHandler`). The background calls a service, and services read and write IndexedDB.
 
 ```
-Components → Custom Hooks → Services → Database Layer (IndexedDB)
-     ↓           ↓            ↓              ↓
-Chrome Extension APIs ← Background Script ← Chrome Runtime
+Component → useChromeMessage → background handler → service → db store (IndexedDB)
 ```
+
+ESLint enforces it. Importing `shared/db/*` or a service folder from a `.jsx` file under `components`, `pages`, `content` is an **error**. To add a new data operation, follow the steps in [chrome-extension-app/CLAUDE.md](chrome-extension-app/CLAUDE.md) ("How to Add New Database Operations").
+
+For the layout in more detail, see [docs/architecture/project-structure.md](docs/architecture/project-structure.md). Per-area references are in [docs/](docs/README.md).
 
 ---
 
-## 🔄 Development Workflow
+## 🔄 Workflow and Commits
 
-### Branch Naming Convention
+### Branches
 
-- `feat/feature-name-123` - New features (reference issue number)
-- `fix/bug-description-123` - Bug fixes
-- `docs/documentation-update-123` - Documentation changes
-- `refactor/component-name-123` - Code refactoring
-- `test/test-description-123` - Test additions/improvements
+Branch from `main` and open the pull request back to `main`. Name branches `type/short-description`, with the same type words as commits: `feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`.
 
-### Commit Message Format
+### Commit messages
 
-Follow conventional commit standards:
+**One line per commit.** The `commit-msg` hook in `.githooks/` rejects anything with a second non-empty line, so there is no body and no footer.
 
 ```
-type(scope): brief description
-
-Detailed description if needed
-
-Fixes #123
+type(scope): description
 ```
 
-**Types**: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
+Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`. The hook does not check the type, but reviewers will. Over 100 characters prints a warning and still commits. Aim for under 72.
 
-**Examples**:
 ```
-feat(hooks): implement useChromeMessage hook for Chrome API standardization
-
-fix(timer): resolve timer component re-rendering issue in content script
-
-docs(readme): add comprehensive installation instructions
+feat(sessions): pause new problems when the due backlog is too long
+fix(db): pass the upgrade transaction when creating the standard_problems store
+docs(fsrs): replace the invented Leitner doc with an FSRS scheduling doc
 ```
 
-### Development Process
+Put the detail in the pull request description instead.
 
-1. **Create feature branch** from `main`
-2. **Implement changes** following code standards
-3. **Write/update tests** ensuring coverage
-4. **Run linting and tests** locally
-5. **Test Chrome extension** functionality
-6. **Commit with proper messages**
-7. **Push and create pull request**
+### Day to day
+
+1. Branch from `main`.
+2. Make the change, with tests.
+3. `npm run lint` and `npm test`.
+4. Load the built extension and try the feature on a real LeetCode page.
+5. Commit, push, open a pull request.
 
 ---
 
 ## 📏 Code Standards
 
-### ESLint Configuration
+### Linting
 
-We use **ESLint with Airbnb base** configuration:
+Configured in `chrome-extension-app/.eslintrc.json`: `eslint:recommended`, `react`, `react-hooks` and `jsx-a11y`. Prettier is available through `npm run format` and is not part of lint.
 
-- **React Hooks Rules**: Enforced dependency arrays and hook usage
-- **Clean Code Plugin**: Promotes readable, maintainable code
-- **JSX a11y**: Accessibility best practices
-- **Prettier Integration**: Automatic code formatting
+**Errors** (these fail CI): undefined or unused variables (prefix unused ones with `_`), `debugger`, async promise executors, **dynamic `import()`** (extensions can't rely on it, use static imports), and the two restricted-import rules above and below.
 
-### Code Style Guidelines
+**Warnings** (limits scale with the kind of file):
 
-#### React Components
+| Files | Max lines | Function lines | Complexity | Params |
+|---|---|---|---|---|
+| Default | 400 | 100 | 20 | 5 |
+| `components/`, `pages/` | 400 | 130 | 30 | 5 |
+| `services/` | 600 | 130 | 30 | 6 |
+| `utils/` | 400 | 130 | 30 | 6 |
+| `db/` | 800 | 150 | 25 | 5 |
+| algorithm and FSRS/Leitner utils | 400 | 150 | 35 | 7 |
 
-```javascript
-// ✅ Good: Functional component with hooks
-import React, { useState, useEffect, useCallback } from 'react';
-import { useChromeMessage } from '../hooks/useChromeMessage';
+Test files are exempt from the size limits. A handful of warnings exist today. Don't add new ones.
 
-const ProblemGenerator = () => {
-  const [problems, setProblems] = useState([]);
-  
-  const { data, loading, error } = useChromeMessage(
-    { type: 'getCurrentSession' },
-    [],
-    {
-      onSuccess: (response) => setProblems(response.problems),
-      onError: (err) => console.error('Session load failed:', err)
-    }
-  );
+### Naming
 
-  return (
-    <div className="problem-generator">
-      {loading ? <LoadingSpinner /> : <ProblemList problems={problems} />}
-    </div>
-  );
-};
+| Kind | Convention | Example |
+|---|---|---|
+| React components | PascalCase `.jsx` | `ProblemGenerator.jsx` |
+| Dashboard pages | kebab-case `.jsx` | `learning-path.jsx` |
+| Services | camelCase `.js`, exported object in PascalCase | `sessionService.js` exports `SessionService` |
+| Hooks | camelCase, `use` prefix | `useChromeMessage.js` |
+| Helpers split out of a big file | camelCase with a `Helpers` suffix | `sessionInterviewHelpers.js` |
+| Store modules in `shared/db/stores/` | Named for the store they own | `tag_mastery.js`, `hint_interactions.js` |
+| Constants | SCREAMING_SNAKE_CASE | `TOPIC_WINDOW` |
 
-export default ProblemGenerator;
-```
+Record fields persisted in IndexedDB are snake_case (`session_type`, `last_activity_time`, `leetcode_id`). More in [docs/development/coding-standards.md](docs/development/coding-standards.md).
 
-#### Custom Hooks
+### Colors and themes
 
-```javascript
-// ✅ Good: Custom hook pattern
-export const useStrategy = (problemTags) => {
-  const [hints, setHints] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+Use the CSS variables from `src/content/css/theme.css` (`var(--cm-modal-bg)`, `var(--cm-status-easy)`, and so on) and not hex values or raw Mantine variables, so dark mode works. [chrome-extension-app/CLAUDE.md](chrome-extension-app/CLAUDE.md) has the full list and the Mantine rules for badges and segmented controls.
 
-  const refreshStrategy = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const strategyData = await StrategyService.getTagStrategy(problemTags);
-      setHints(strategyData.hints);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [problemTags]);
+### Performance
 
-  useEffect(() => {
-    if (problemTags?.length > 0) {
-      refreshStrategy();
-    }
-  }, [problemTags, refreshStrategy]);
+- Use static imports. Avoid repeated IndexedDB reads in hot paths (hint interactions, message handlers). Cache, or batch inside one transaction.
+- Keep Chrome message round trips few.
 
-  return {
-    hints,
-    loading,
-    error,
-    hasHints: hints.length > 0,
-    refreshStrategy,
-  };
-};
-```
+### Privacy
 
-#### Service Layer
-
-```javascript
-// ✅ Good: Service pattern
-export const SessionService = {
-  async createSession(problems) {
-    try {
-      const sessionData = {
-        id: generateId(),
-        problems,
-        startTime: Date.now(),
-        status: 'active'
-      };
-      
-      await dbHelper.saveSession(sessionData);
-      return sessionData;
-    } catch (error) {
-      console.error('Session creation failed:', error);
-      throw new Error(`Failed to create session: ${error.message}`);
-    }
-  },
-
-  async completeSession(sessionId, results) {
-    // Implementation...
-  }
-};
-```
-
-### Naming Conventions
-
-#### Variable & Export Names
-- **Components**: PascalCase (`ProblemGenerator`, `TimerComponent`)
-- **Hooks**: camelCase with `use` prefix (`useChromeMessage`, `useStrategy`)
-- **Services**: PascalCase with `Service` suffix (`SessionService`, `ProblemService`)
-- **Constants**: SCREAMING_SNAKE_CASE (`DEFAULT_TIME_LIMIT`)
-
-#### File Names
-
-| File Type | Convention | Example |
-|-----------|------------|---------|
-| **Components** (.jsx) | PascalCase | `ProblemGenerator.jsx`, `TimerComponent.jsx` |
-| **Services** (.js) | camelCase | `sessionService.js`, `problemService.js` |
-| **Hooks** (.js) | camelCase with `use` prefix | `useChromeMessage.js`, `useStrategy.js` |
-| **Helpers** (.js) | camelCase with `Helpers` suffix | `leitnerHelpers.js`, `focusAreasHelpers.js` |
-| **Utils** (.js) | camelCase | `logger.js`, `errorHandler.js` |
-| **DB Modules** (.js) | snake_case | `pattern_ladder.js`, `hint_interactions.js` |
-
-**Rationale:**
-- `.jsx` files use PascalCase to match React component naming conventions
-- `.js` files use camelCase for consistency with JavaScript module conventions
-- DB modules use snake_case to match their corresponding IndexedDB store names
-- The export name (e.g., `SessionService`) can differ from the file name (`sessionService.js`)
+CodeMaster stores everything locally in the browser. Don't add network calls that send user data anywhere, and don't log problem content or personal information.
 
 ---
 
-## 🧪 Testing Guidelines
+## 🧪 Testing
 
-### Testing Stack
+Jest with jsdom, React Testing Library and `fake-indexeddb`. Run `npm test`.
 
-- **Jest**: Testing framework
-- **React Testing Library**: Component testing
-- **Fake IndexedDB**: Database mocking
-- **110 total tests** currently passing
+- **Where tests go:** in a `__tests__/` folder next to the code, or as `*.test.js(x)` beside it. Cross-cutting ones live in `chrome-extension-app/test/`. Helper files named `*Helpers.js` or `*TestHelpers.js` are not treated as tests.
+- **Global setup** (`test/setup.js`) loads `fake-indexeddb`, and mocks the logger and the performance monitor for every test.
+- **Never use the production `dbHelper` in a test.** ESLint errors on it. Use `createTestDb()` from `test/testDbHelper.js`, which gives you a fresh in-memory database with the full schema. Details are in [docs/development/testing-framework.md](docs/development/testing-framework.md).
+- **Mock every new import** in an existing test file that touches the module you changed. Jest won't tell you a test now reaches into a real module.
+- **Expectations:** new behavior comes with tests. A bug fix comes with a test that fails without the fix.
+- **Coverage floor** (checked by `test:ci`): 40% branches and functions, 50% lines and statements.
 
-### Test Structure
+### Continuous integration
 
-```javascript
-// Component test example
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { ProblemGenerator } from '../ProblemGenerator';
+Pull requests run two workflows:
 
-// Mock dependencies
-jest.mock('../hooks/useChromeMessage');
+- **Run Checks** (`main.yml`): Node 18, `npm run lint`, `npm test`.
+- **Test Suite** (`test.yml`): Node 18 and 20, `lint`, `test:ci` with coverage, then `npm run build`.
 
-describe('ProblemGenerator', () => {
-  beforeEach(() => {
-    // Setup mocks
-    useChromeMessage.mockReturnValue({
-      data: mockSessionData,
-      loading: false,
-      error: null
-    });
-  });
-
-  it('should display problems when session loads', async () => {
-    render(<ProblemGenerator />);
-    
-    await waitFor(() => {
-      expect(screen.getByText('Two Sum')).toBeInTheDocument();
-    });
-  });
-
-  it('should handle session creation', async () => {
-    const user = userEvent.setup();
-    render(<ProblemGenerator />);
-    
-    await user.click(screen.getByRole('button', { name: /generate session/i }));
-    
-    expect(mockCreateSession).toHaveBeenCalled();
-  });
-});
-```
-
-### Hook Testing
-
-```javascript
-// Hook test example
-import { renderHook, act } from '@testing-library/react';
-import { useStrategy } from '../useStrategy';
-
-describe('useStrategy', () => {
-  it('should load strategy data for given tags', async () => {
-    const { result } = renderHook(() => 
-      useStrategy(['dynamic-programming', 'array'])
-    );
-
-    expect(result.current.loading).toBe(true);
-
-    await act(async () => {
-      await waitFor(() => expect(result.current.loading).toBe(false));
-    });
-
-    expect(result.current.hints).toHaveLength(3);
-    expect(result.current.hasHints).toBe(true);
-  });
-});
-```
-
-### Testing Requirements
-
-- **All new features** must include tests
-- **Bug fixes** should include regression tests
-- **Hooks** must have isolated unit tests
-- **Services** should have comprehensive test coverage
-- **Components** need integration tests for user interactions
+Both must pass.
 
 ---
 
-## 🔧 Chrome Extension Development
+## 🔍 Pull Requests
 
-### Extension Architecture
+Before you open one:
 
-CodeMaster uses **Manifest v3** with these components:
+1. `npm run lint` is clean of errors and adds no warnings.
+2. `npm test` passes.
+3. You loaded the build in Chrome and tried the change.
+4. Documentation is updated if you changed behavior, a message type, or a data model. If you add or change an IndexedDB store, bump `DB_VERSION` in `src/shared/db/core/dbVersion.js` and add the migration.
 
-- **Content Scripts**: Inject into LeetCode pages
-- **Service Worker**: Background processing and message routing
-- **Popup**: Quick access interface
-- **Standalone App**: Full dashboard experience
+In the description, say **what changed and why**, how you tested it, and link the issue (`Fixes #123`). There is no PR template, so keep it short. Because commits are one line, the description is where the context goes.
 
-### Chrome API Patterns
+A maintainer reviews every pull request. CI must be green, and for UI changes, a reviewer will run the build.
 
-Always use the `useChromeMessage` hook for Chrome API interactions:
-
-```javascript
-// ✅ Good: Standardized Chrome messaging
-const { data, loading, error } = useChromeMessage(
-  { type: 'getSettings' },
-  [],
-  {
-    onSuccess: (response) => setSettings(response.settings),
-    onError: (error) => setError(`Settings load failed: ${error}`)
-  }
-);
-
-// ❌ Bad: Direct Chrome API usage
-useEffect(() => {
-  chrome.runtime.sendMessage({ type: 'getSettings' }, (response) => {
-    setSettings(response.settings);
-  });
-}, []);
-```
-
-### Extension Debugging
-
-1. **Reload Extension**: After code changes, click reload button in `chrome://extensions/`
-2. **Inspect Popup**: Right-click extension icon → Inspect popup
-3. **Content Script Debugging**: Open DevTools on LeetCode pages
-4. **Background Script**: Go to extension details → Inspect views: background page
-5. **IndexedDB Inspection**: Application tab → Storage → IndexedDB → review (database)
-
-### Development Tips
-
-- **Hot Reloading**: Use `npm run dev` for automatic rebuilds
-- **Console Logging**: Use `console.log` liberally during development
-- **Permission Issues**: Check manifest.json permissions match your API usage
-- **Content Security Policy**: Ensure all external resources are allowed
+By submitting a pull request you accept the [CLA](#contributor-license-agreement-cla) above.
 
 ---
 
-## 🔍 Pull Request Process
+## 📝 Reporting Issues
 
-### Before Submitting
+Search existing issues first.
 
-1. **Run full test suite**: `npm run test`
-2. **Lint your code**: `npm run lint`
-3. **Test extension functionality**: Load unpacked extension and verify features
-4. **Update documentation**: If you change APIs or add features
-5. **Check bundle size**: Ensure no unnecessary dependencies added
+**Bugs:** include the steps to reproduce, what you expected, the Chrome version, the extension version (`chrome://extensions/`), your OS, and console output. For anything about sessions or data, the **service worker** console is the useful one: on `chrome://extensions/`, choose **Inspect views: service worker**. Screenshots help.
 
-### PR Template
-
-```markdown
-## Summary
-Brief description of changes and motivation
-
-## Type of Change
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Documentation update
-- [ ] Refactoring
-- [ ] Test additions
-
-## Testing
-- [ ] All tests pass
-- [ ] Extension loads without errors
-- [ ] Feature tested in Chrome
-- [ ] Regression testing completed
-
-## Checklist
-- [ ] Code follows project style guidelines
-- [ ] Self-review completed
-- [ ] Comments added for complex logic
-- [ ] Documentation updated
-- [ ] No breaking changes (or clearly documented)
-
-## Related Issues
-Fixes #123
-Relates to #456
-```
-
-### Review Process
-
-1. **Automated Checks**: All tests and linting must pass
-2. **Peer Review**: At least one code review required
-3. **Manual Testing**: Reviewer tests Chrome extension functionality
-4. **Documentation Review**: Ensure docs are updated for user-facing changes
+**Feature requests:** describe the use case first, then your proposed solution and the alternatives you considered.
 
 ---
 
-## 📝 Issue Guidelines
+## 📚 Further Reading
 
-### Bug Reports
-
-Use the bug report template:
-
-```markdown
-**Bug Description**
-Clear description of the issue
-
-**Steps to Reproduce**
-1. Go to LeetCode problem page
-2. Click extension icon
-3. Select "Generate Session"
-4. Error occurs
-
-**Expected Behavior**
-What should have happened
-
-**Environment**
-- Chrome Version: 120.0.6099.129
-- Extension Version: v0.9.5
-- Operating System: Windows 11
-
-**Screenshots**
-If applicable, add screenshots
-
-**Browser Console Logs**
-Any relevant console errors
-```
-
-### Feature Requests
-
-Include:
-- **Clear description** of the feature
-- **Use case**: Why is this needed?
-- **Proposed solution**: How might this work?
-- **Alternatives considered**: Other approaches you thought about
-
-### Questions and Discussions
-
-- Search existing issues first
-- Use clear, descriptive titles
-- Provide context and examples
-- Tag appropriately (`question`, `discussion`, etc.)
-
----
-
-## 🎯 Development Best Practices
-
-### Performance Considerations
-
-- **IndexedDB Operations**: Use transactions for multiple operations
-- **Chrome Message Passing**: Batch messages when possible
-- **Component Rendering**: Use React.memo for expensive components
-- **Memory Leaks**: Always cleanup event listeners and timers
-
-### Security Guidelines
-
-- **Never log sensitive data** (user problems, personal info)
-- **Sanitize user inputs** before storing in IndexedDB
-- **Follow Chrome extension security best practices**
-- **Review third-party dependencies** for security issues
-
-### Accessibility
-
-- **Use semantic HTML** elements where possible
-- **Provide keyboard navigation** for all interactive elements
-- **Include ARIA labels** for screen readers
-- **Ensure sufficient color contrast**
-
-### Error Handling
-
-- **Always handle async operation failures**
-- **Provide meaningful error messages to users**
-- **Log errors for debugging** but don't expose sensitive information
-- **Implement graceful degradation** when possible
-
----
-
-## 📚 Additional Resources
-
-### Documentation Links
-
-- **[chrome-extension-app README.md](chrome-extension-app/README.md)** - Comprehensive technical architecture
-- **[Database Layer](chrome-extension-app/src/shared/db/README.md)** - IndexedDB schema and utilities
-- **[Services Layer](chrome-extension-app/src/shared/services/README.md)** - Business logic documentation
-- **[Chrome Extension Guide](docs/environment-setup.md)** - Detailed development setup
-
-### Learning Resources
-
-- **[Chrome Extension Documentation](https://developer.chrome.com/docs/extensions/)** - Official Chrome extension docs
-- **[React Testing Library](https://testing-library.com/docs/react-testing-library/intro/)** - Testing best practices
-- **[IndexedDB Guide](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API)** - Browser database API
-- **[ESLint Rules](https://eslint.org/docs/rules/)** - Code quality standards
-
-### Getting Help
-
-- **GitHub Issues**: For bugs, feature requests, and technical questions
-- **Code Review**: Ask for feedback on complex implementations
-- **Architecture Discussions**: Propose significant changes in issues first
+- [docs/README.md](docs/README.md): documentation index
+- [docs/architecture/project-structure.md](docs/architecture/project-structure.md): code layout
+- [docs/development/testing-framework.md](docs/development/testing-framework.md): test infrastructure
+- [chrome-extension-app/CLAUDE.md](chrome-extension-app/CLAUDE.md): architecture rules, data-access rules and theming rules
+- [Chrome extension documentation](https://developer.chrome.com/docs/extensions/)
 
 ---
 
 ## Recognition
 
-### Contributors List
+### Release Notes Credit
 
-All code contributors will be added to `CONTRIBUTORS.md` with:
-- Your name (GitHub username if you prefer)
-- Link to your GitHub profile
-- Brief description of contributions
+Contributors are credited by name (GitHub username if you prefer) in the GitHub Release notes for the version their change ships in.
 
 ### Hall of Fame
 

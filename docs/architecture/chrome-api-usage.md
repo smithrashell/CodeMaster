@@ -1,191 +1,62 @@
-# Chrome API Usage Pattern Analysis
+# Chrome API Usage
 
-## Summary of Current State
+Which Chrome APIs the extension calls, why it asks for each permission, and where the calls live. Source of truth for permissions: `chrome-extension-app/public/manifest.json`.
 
-**Total chrome.runtime.sendMessage calls found: 21 across 12 components**
-**Total chrome.storage usage: 15+ instances across multiple files**
-**Total chrome.tabs usage: 4+ instances**
+## Permissions
 
-## Pattern Analysis
+| Permission | Why |
+|---|---|
+| Host `https://leetcode.com/*` | Injects the content script and lets it read the problem page |
+| `storage` | `chrome.storage.local` for a few small UI-facing values (see below) |
+| `notifications` | One use: the "CodeMaster is still setting up" notice when the toolbar button is clicked before first-run setup finishes |
+| `activeTab` | Messaging the tab the user is on (navigation requests from the dashboard) |
 
-### 1. chrome.runtime.sendMessage Patterns
+There is **no `tabs` permission** as of 2.0.0. Without it, `tabs.query({ url })` may ignore the URL filter, so the toolbar handler re-checks each returned tab's URL before focusing it, and opens a new tab if none matches. There is no `alarms`, `scripting`, `history` or `cookies` permission, and no remote code.
 
-#### Pattern A: Simple Request-Response (Most Common - 15 instances)
+The extension makes no network requests for user data. Problem classification, hint ladders and primers ship in the bundle.
 
-```javascript
-// Pattern: Fire-and-forget or simple data fetch
-useEffect(() => {
-  chrome.runtime.sendMessage({ type: "someAction" }, (response) => {
-    if (response) {
-      setState(response.data);
-    }
-  });
-}, []);
-```
+## APIs in use
 
-**Used in:**
+| API | Where | For |
+|---|---|---|
+| `runtime.sendMessage` / `onMessage` | UI code, `background/index.js` | All UI to background communication. See the [messaging guide](../guides/chrome-messaging.md) |
+| `runtime.onInstalled`, `onStartup` | `background/index.js` | First-run setup, the FSRS migration, setup retry on start |
+| `runtime.getURL`, `getManifest` | background, hooks | The dashboard URL, the version stamped on onboarding |
+| `runtime.getContexts` | `chromeAPIErrorHandler.js` | Health check before a retry |
+| `action.onClicked` | `background/index.js` | Open or focus the dashboard |
+| `action.setBadgeText` / `setBadgeBackgroundColor` / `setTitle` | `background/index.js`, `backgroundHelpers.js` | Setup progress (`...`, shown only while there is data to seed) |
+| `notifications.create` | `background/index.js` | The setup notice |
+| `tabs.query` | background, `navigationService.js`, `problemHandlers.js` | Find the dashboard tab, find the active tab, find every tab to broadcast to |
+| `tabs.create` / `tabs.update`, `windows.update` | `background/index.js` | Open or focus the dashboard |
+| `tabs.sendMessage` | `navigationService.js`, `problemHandlers.js` | Navigate the active tab's overlay, and broadcast `problemSubmitted` |
+| `storage.local` | `StorageService` and a few direct callers | Below |
+| `storage.onChanged` | Timer hooks, interview-mode resolver, theme provider | Live updates without a message round trip |
 
-- probgen.jsx: getCurrentSession
-- settings.jsx: getSettings
-- ThemeToggle.jsx: getSettings (2 instances)
-- timercomponent.jsx: getLimits
-- main.jsx: onboardingUserIfNeeded
-- probstat.jsx: getDashboardStatistics
-- app.jsx: getDashboardStatistics
+## Two kinds of storage
 
-#### Pattern B: Complex Request with Error Handling (6 instances)
+- **IndexedDB `CodeMaster`**: all durable data, including a key-value `settings` store. `StorageService` (`get`, `set`, `remove`, `getSettings`, `setSettings`) reads and writes that store. The first-run flag `installation_onboarding_complete` and the user's settings live there, **not** in `chrome.storage`. `StorageService` refuses to run in a content script. See [Database schema](database-schema.md).
+- **`chrome.storage.local`**: a few small values the UI watches with `storage.onChanged`, or that need to be readable from a content script without a message.
 
-```javascript
-// Pattern: More robust with error checks and multiple response paths
-chrome.runtime.sendMessage(request, (response) => {
-  if (chrome.runtime.lastError) {
-    console.error("Error:", chrome.runtime.lastError.message);
-    return;
-  }
+### `chrome.storage.local` keys
 
-  if (response.error) {
-    // Handle response error
-  } else {
-    // Handle success
-  }
-});
-```
+| Key | Written by | Holds |
+|---|---|---|
+| `currentInterviewMode` | settings handler, session service, content hooks | `{ sessionType, interviewConfig }`, so the timer and problem pages show the right mode. Reset to `standard` when a session ends or the user picks a standard session |
+| `settings` | `setSettings` handler | A mirror of the user's settings. Also read once as a legacy source when old data is migrated into IndexedDB |
+| `currentSession` | `db/stores/sessions.js` | The session just created |
+| `currentRoute` | `ProblemTime.jsx` | The LeetCode path the overlay is on |
+| `sessionAnalytics` | `sessionAnalyticsHelpers.js` | The most recent 50 analytics entries |
+| `codemaster_critical_logs` | `logger.js` | A short ring of critical log entries |
+| `session_state` | legacy | Read only when migrating old session state into IndexedDB |
 
-**Used in:**
+Prefer messages and `StorageService` to adding new `chrome.storage.local` keys. A key here is a second copy that can disagree with IndexedDB.
 
-- main.jsx: getProblemByDescription, getBackupFile
-- probtime.jsx: addProblem (2 instances)
-- probsubmission.jsx: addProblem
-- probdetail.jsx: skipProblem
+## Calling Chrome from code
 
-### 2. chrome.storage.local Patterns
+Do not call `chrome.runtime.sendMessage` directly from components. Use `useChromeMessage` or `ChromeAPIErrorHandler.sendMessageWithRetry`, which add loading and error state, timeouts, retries, and a health check before retrying. About 20 files still call it directly, listed in [Component refactoring](../development/component-refactoring.md).
 
-#### Pattern C: Simple Get/Set Operations (8+ instances)
+Always read `chrome.runtime.lastError` in a callback form, or the console logs "Unchecked runtime.lastError".
 
-```javascript
-// Pattern: Basic key-value storage operations
-chrome.storage.local.get([key], (result) => {
-  callback(result[key]);
-});
+## Changing permissions
 
-chrome.storage.local.set({ key: value }, callback);
-```
-
-**Used in:**
-
-- storageService.js: Centralized storage operations
-- timerbutton.js: Store time data
-- probtime.jsx: Store currentRoute
-- Multiple services for session management
-
-### 3. chrome.tabs Operations (4 instances)
-
-```javascript
-// Pattern: Tab creation and messaging
-chrome.tabs.create({ url: chrome.runtime.getURL("app.html") });
-chrome.tabs.query({ active: true, currentWindow: true }, callback);
-```
-
-**Used in:**
-
-- popup.jsx: Open app tab
-- navigationService.js: Tab messaging
-
-## Duplication Analysis
-
-### High Duplication - Settings Requests
-
-**Frequency: 4 components**
-**Pattern:** All request settings with `{ type: "getSettings" }`
-
-- ThemeToggle.jsx (2 times)
-- settings.jsx
-- main.jsx (commented out)
-
-**Pain Points:**
-
-- Same boilerplate repeated
-- No consistent error handling
-- Different response handling patterns
-
-### Medium Duplication - Dashboard Statistics
-
-**Frequency: 2 components**
-**Pattern:** All request dashboard data with `{ type: "getDashboardStatistics" }`
-
-- probstat.jsx
-- app.jsx
-
-### Medium Duplication - Problem Operations
-
-**Frequency: 3 components**
-**Pattern:** All use `addProblem` type requests
-
-- probtime.jsx (2 instances)
-- probsubmission.jsx
-
-**Pain Points:**
-
-- Similar request structure but different response handling
-- Repeated error handling patterns
-- Different loading state management
-
-### Low Duplication - Session Operations
-
-**Frequency: 2 components**
-**Pattern:** getCurrentSession requests
-
-- probgen.jsx
-- (Used indirectly in other components)
-
-## Current Pain Points Identified
-
-### 1. **Inconsistent Error Handling**
-
-- Some components check `chrome.runtime.lastError`
-- Some check `response.error`
-- Some do both, some do neither
-- No standardized error handling pattern
-
-### 2. **Repeated Boilerplate**
-
-- Same useEffect + chrome.runtime.sendMessage pattern
-- Similar state management for loading/error states
-- Repeated response validation logic
-
-### 3. **No Loading States**
-
-- Most components don't show loading indicators
-- No consistent loading state management
-- Users don't know when requests are in progress
-
-### 4. **No Request Deduplication**
-
-- Multiple components may request same data
-- No caching or request deduplication
-- Potential for race conditions
-
-## Recommended Custom Hooks (In Priority Order)
-
-### 1. **useChromeMessage** (Highest Impact)
-
-**Addresses:** 15+ instances of basic request-response pattern
-**Benefits:** Standardizes error handling, adds loading states, reduces boilerplate
-
-### 2. **useSettings** (Medium Impact)
-
-**Addresses:** 4 instances of settings requests
-**Benefits:** Caches settings, provides consistent API, handles theme updates
-
-### 3. **useDashboardStats** (Lower Impact)
-
-**Addresses:** 2 instances of dashboard statistics
-**Benefits:** Caches expensive statistics, provides loading states
-
-## Next Steps
-
-1. Implement `useChromeMessage` hook first (highest impact)
-2. Test with one component (settings.jsx recommended)
-3. Verify no performance regressions
-4. Document usage patterns
-5. Gradually migrate other components if successful
+A new permission shows a warning to existing users and can disable the extension until they accept. Treat adding one as a release-note item, and remove any that stop being used. The 2.0.0 changelog records dropping `tabs`.

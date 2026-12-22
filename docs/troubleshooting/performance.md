@@ -1,353 +1,70 @@
-# IndexedDB Retry Mechanisms Usage Examples
+# Performance and Database Reliability
 
-This document provides examples of how to use the new IndexedDB retry mechanisms in the CodeMaster application.
+What the code actually has for watching slow operations and surviving flaky IndexedDB calls. Both are small. For general debugging see [troubleshooting](../troubleshooting.md).
 
-## Basic Usage
+## Slow requests
 
-### Using Retry-Enabled Database Functions
+The service worker handles messages one at a time through a queue (`background/index.js`). When a request takes longer than 10 seconds it logs `Slow request detected: <type> took <n>ms` and counts a timeout. Open the service worker console from `chrome://extensions/` to see these.
 
-```javascript
-// Instead of the regular function:
-import { getProblem } from "../db/problems.js";
+Other signs of trouble are a dashboard that spins on first load, or LeetCode tabs where the overlay never fills in. Both usually mean the worker is busy or was asleep and is waking up.
 
-// Use the retry-enabled version:
-import { getProblemWithRetry } from "../db/problems.js";
+## PerformanceMonitor
 
-// Basic usage
-try {
-  const problem = await getProblemWithRetry(123);
-  console.log("Problem loaded:", problem);
-} catch (error) {
-  console.error("Failed to load problem after retries:", error);
-}
+`shared/utils/performance/PerformanceMonitor.js` times operations and keeps up to 1000 recent entries. It prints a line per timed call and warns when one is slow:
 
-// With custom options
-try {
-  const problem = await getProblemWithRetry(123, {
-    timeout: 3000, // 3 second timeout
-    priority: "high", // High priority (faster retries)
-    operationName: "loadUserProblem",
-  });
-} catch (error) {
-  console.error("Failed to load problem:", error);
-}
-```
+| Threshold | Value |
+|---|---|
+| Slow query | 1000 ms |
+| Critical operation | 2000 ms (names like `session_creation`, `problem_generation`, `adaptive_selection`, `tag_calculation`, `mastery_update`, `data_migration`) |
+| Slow render | 500 ms (component render warning at 100 ms) |
+| High memory | 50 MB heap |
 
-### Using Retry-Enabled Service Methods
+Only three call sites are instrumented: `getProblemByDescription` in `problemService`, and two in `sessionService` (including `createNewSession`). So the monitor is a spot check, not a full profile.
+
+It exposes helpers on `window`, so they work in the dashboard and LeetCode page consoles but **not** in the service worker (it has no `window`):
 
 ```javascript
-import { ProblemService } from "../services/problemService.js";
-
-// Get all problems with retry logic and progress tracking
-try {
-  const problems = await ProblemService.getAllProblemsWithRetry({
-    streaming: true,
-    onProgress: (count) => {
-      console.log(`Loaded ${count} problems...`);
-    },
-  });
-
-  console.log(`Successfully loaded ${problems.length} problems`);
-} catch (error) {
-  console.error("Failed to load problems:", error);
-}
+perfReport()   // log a summary
+perfExport()   // log the raw metrics
+perfReset()    // clear them
+window.performanceMonitor.getPerformanceSummary()
 ```
 
-## Advanced Usage with Cancellation
+To time something new, wrap it:
 
 ```javascript
-import { ProblemService } from "../services/problemService.js";
-
-// Create abort controller for cancellation
-const abortController = ProblemService.createAbortController();
-
-// Cancel after 10 seconds
-setTimeout(() => {
-  abortController.abort();
-}, 10000);
-
-try {
-  const sessionProblems = await ProblemService.generateSessionWithRetry(
-    {
-      sessionLength: 10,
-      difficulty: "Medium",
-      streaming: true,
-      onProgress: ({ stage, count }) => {
-        console.log(`Session generation: ${stage} - ${count} processed`);
-      },
-    },
-    abortController
-  );
-
-  console.log("Session generated successfully");
-} catch (error) {
-  if (error.message.includes("cancelled")) {
-    console.log("Session generation was cancelled");
-  } else {
-    console.error("Session generation failed:", error);
-  }
-}
+const ctx = performanceMonitor.startQuery("my_operation", { note: "context" });
+try { /* work */ performanceMonitor.endQuery(ctx, true, resultSize); }
+catch (e) { performanceMonitor.endQuery(ctx, false, 0, e); throw e; }
 ```
 
-## Using Direct Database Helper Methods
+## IndexedDB retry layer
 
-```javascript
-import { dbHelper } from "../db/index.js";
+`shared/services/storage/indexedDBRetryService.js` wraps database calls with a timeout, retries, a circuit breaker and request de-duplication. `dbHelper` in `shared/db/index.js` exposes it through `openDBWithRetry`, `getStoreWithRetry` and similar methods, and `shared/db/stores/problemsRetryHelpers.js` and `shared/services/problem/problemServiceRetry.js` build the problem-specific versions on top.
 
-// Get a single record with retry
-try {
-  const problem = await dbHelper.getRecord("problems", 123, {
-    timeout: 2000,
-    priority: "high",
-  });
-} catch (error) {
-  console.error("Failed to get record:", error);
-}
+| Setting | Value |
+|---|---|
+| Timeouts | 3 s quick, 10 s default, 30 s bulk |
+| Retries | 4 after the first attempt (5 total) |
+| Backoff | 100 ms doubling (100, 200, 400, 800, 1600), capped at 5 s, with up to 30% jitter. `priority: "high"` halves it and `"low"` doubles it |
+| Never retried | quota exceeded, constraint failed, invalid key, read-only transaction, aborted or cancelled |
+| Circuit breaker | opens after 10 failures, stays open 60 s, then allows 3 trial calls |
 
-// Execute complex transaction with retry
-try {
-  const result = await dbHelper.executeTransaction(
-    ["problems", "attempts"],
-    "readwrite",
-    async (tx, [problemStore, attemptStore]) => {
-      // Your transaction logic here
-      const problem = await new Promise((resolve, reject) => {
-        const req = problemStore.get(123);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
+Two behaviors to know:
 
-      // Add attempt record
-      await new Promise((resolve, reject) => {
-        const req = attemptStore.add({
-          problemId: 123,
-          timestamp: Date.now(),
-          success: true,
-        });
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
+- When the breaker is open the call throws immediately (`Circuit breaker is open for IndexedDB operations`). That is why a burst of failures can make later, unrelated reads fail for a minute.
+- If `navigator.onLine` is false it throws `Network is offline` even though IndexedDB is local. Network listeners are skipped inside the service worker, so this only matters in pages.
 
-      return { problem, attemptAdded: true };
-    },
-    {
-      timeout: 5000,
-      operationName: "addProblemAttempt",
-    }
-  );
+`indexedDBRetry.getStatistics()` returns the breaker state, active request count and the settings above. Import it in code, since it is not on `window`.
 
-  console.log("Transaction completed:", result);
-} catch (error) {
-  console.error("Transaction failed:", error);
-}
-```
+The retry variants are opt-in. Plain `dbHelper` calls do not retry.
 
-## UI Integration with React Components
+## Database size and speed
 
-```jsx
-import React, { useState } from "react";
-import {
-  RetryIndicator,
-  useRetryOperation,
-} from "../components/RetryIndicator/RetryIndicator.jsx";
-import { ProblemService } from "../services/problemService.js";
+- There is one database, `CodeMaster`, schema version 58. Inspect it under **Application → IndexedDB** on the dashboard tab. See [database schema](../architecture/database-schema.md).
+- The biggest stores are the bundled `standard_problems` and the attempt history. If the dashboard is slow, check the size in Application → Storage first.
+- Backup and restore are in Settings. Restoring replaces store contents, so it is also the clean way to shrink a bloated database.
 
-function ProblemLoader() {
-  const [problems, setProblems] = useState([]);
-  const {
-    isActive,
-    operation,
-    startOperation,
-    updateOperation,
-    finishOperation,
-    cancelOperation,
-  } = useRetryOperation("Loading Problems");
+## Memory
 
-  const loadProblems = async () => {
-    const abortController = startOperation({
-      maxAttempts: 5,
-      stage: "initializing",
-    });
-
-    try {
-      updateOperation({ stage: "loading" });
-
-      const loadedProblems = await ProblemService.getAllProblemsWithRetry({
-        abortController,
-        streaming: true,
-        onProgress: (count) => {
-          updateOperation({
-            stage: "loading",
-            progress: { percentage: Math.min((count / 100) * 100, 100) },
-          });
-        },
-      });
-
-      setProblems(loadedProblems);
-      finishOperation(true);
-    } catch (error) {
-      finishOperation(false, error);
-    }
-  };
-
-  return (
-    <div>
-      <button onClick={loadProblems} disabled={isActive}>
-        Load Problems
-      </button>
-
-      <RetryIndicator
-        isActive={isActive}
-        operation={operation}
-        onCancel={cancelOperation}
-      />
-
-      {problems.length > 0 && (
-        <div>
-          <h3>Loaded {problems.length} problems</h3>
-          {/* Render problems */}
-        </div>
-      )}
-    </div>
-  );
-}
-```
-
-## Performance Monitoring
-
-```javascript
-import {
-  retryPerformanceMonitor,
-  withRetryMonitoring,
-} from "../utils/RetryPerformanceMonitor.js";
-
-// Monitor a function automatically
-const monitoredFunction = withRetryMonitoring(
-  "myDatabaseOperation",
-  async (data) => {
-    // Your database operation here
-    return await someComplexDatabaseOperation(data);
-  }
-);
-
-// Manual monitoring
-async function complexOperation() {
-  const context = retryPerformanceMonitor.startOperation("complexOperation");
-
-  try {
-    const result = await performOperation();
-    retryPerformanceMonitor.endOperation(context, result);
-    return result;
-  } catch (error) {
-    retryPerformanceMonitor.endOperation(context, null, error);
-    throw error;
-  }
-}
-
-// Get performance statistics
-const stats = retryPerformanceMonitor.getPerformanceStats();
-console.log("Retry performance stats:", stats);
-
-// Get recommendations
-const recommendations = retryPerformanceMonitor.getRecommendations();
-console.log("Performance recommendations:", recommendations);
-
-// Generate comprehensive report
-const report = retryPerformanceMonitor.generateReport();
-console.log("Performance report:", report);
-```
-
-## Status Monitoring
-
-```jsx
-import React from "react";
-import { RetryStatusBadge } from "../components/RetryIndicator/RetryIndicator.jsx";
-import indexedDBRetry from "../services/IndexedDBRetryService.js";
-
-function StatusBar() {
-  return (
-    <div className="status-bar">
-      <RetryStatusBadge
-        onClick={() => {
-          const stats = indexedDBRetry.getStatistics();
-          console.log("Database retry status:", stats);
-        }}
-      />
-    </div>
-  );
-}
-```
-
-## Error Handling Patterns
-
-```javascript
-import { checkDatabaseForProblemWithRetry } from "../db/problems.js";
-
-async function safeCheckProblem(problemId) {
-  try {
-    return await checkDatabaseForProblemWithRetry(problemId, {
-      timeout: 2000,
-      priority: "high",
-    });
-  } catch (error) {
-    // Check if it's a non-retryable error
-    if (error.message.includes("Quota exceeded")) {
-      // Handle quota exceeded specifically
-      console.warn("Database quota exceeded, using fallback");
-      return false; // Assume problem doesn't exist
-    }
-
-    // Check if circuit breaker is open
-    if (error.message.includes("Circuit breaker is open")) {
-      console.warn("Database temporarily unavailable");
-      return null; // Return null to indicate unknown state
-    }
-
-    // For other errors, propagate them
-    throw error;
-  }
-}
-```
-
-## Configuration
-
-```javascript
-import indexedDBRetry from "../services/IndexedDBRetryService.js";
-
-// Get current configuration
-const stats = indexedDBRetry.getStatistics();
-console.log("Current timeout settings:", stats.config);
-
-// Monitor network status
-indexedDBRetry.addNetworkListener((isOnline) => {
-  if (isOnline) {
-    console.log("Network reconnected");
-  } else {
-    console.log("Network offline");
-  }
-});
-
-// Check circuit breaker status
-const circuitBreakerStatus = indexedDBRetry.getCircuitBreakerStatus();
-if (!circuitBreakerStatus.isHealthy) {
-  console.warn("Database operations may be unreliable");
-}
-```
-
-## Best Practices
-
-1. **Use appropriate timeouts**: Quick operations (1s), normal operations (5s), bulk operations (15s)
-
-2. **Set correct priority**: 'high' for user-initiated actions, 'normal' for background operations, 'low' for maintenance tasks
-
-3. **Provide user feedback**: Use RetryIndicator component for long-running operations
-
-4. **Handle cancellation**: Provide abort controllers for operations that users might want to cancel
-
-5. **Monitor performance**: Use RetryPerformanceMonitor to track and optimize retry behavior
-
-6. **Graceful degradation**: Handle non-retryable errors appropriately and provide fallback behavior
-
-7. **Use deduplication**: Set deduplicationKey for operations that might be called multiple times concurrently
-
-8. **Network awareness**: Check network status before starting operations that require connectivity
+Content script and dashboard are ordinary pages, so use DevTools' **Memory** tab and take two heap snapshots a few minutes apart. The service worker is torn down by Chrome when idle, so a leak there resets itself.

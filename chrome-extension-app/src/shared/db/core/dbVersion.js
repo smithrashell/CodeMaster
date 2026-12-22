@@ -9,5 +9,5 @@
  *
  * Bump this (not a literal elsewhere) when the schema changes.
  */
-// 🆙 Re-scoped strategy_data from tag-keyed cross-tag tips to node-keyed primer content
-export const DB_VERSION = 56;
+// 🆙 Normalized attempt_date to an ISO string on every attempt so the attempts indexes sort consistently
+export const DB_VERSION = 58;

@@ -1,368 +1,119 @@
-# 🧪 CodeMaster Testing Framework
+# Testing
 
-CodeMaster includes a sophisticated testing framework designed for Chrome extension development with comprehensive database isolation, snapshot-based state management, and automatic test orchestration.
+CodeMaster has two kinds of tests, and they are unrelated to each other:
 
-## 🎯 Quick Start
+1. **Jest tests** run in Node with `npm test`. They are what CI runs.
+2. **The in-extension harness** runs inside the built extension's service worker, from the browser console, against a separate test database. It exists only in the development build.
 
-### Basic Testing Workflow
+## Jest
+
+Jest with jsdom, React Testing Library and `fake-indexeddb`. Config is `chrome-extension-app/jest.config.js`.
+
+```bash
+cd chrome-extension-app
+npm test                      # everything
+npx jest path/to/file.test.js # one file
+npm run test:watch
+npm run test:ci               # coverage, what CI runs
+```
+
+### What gets picked up
+
+Files matching `*.test.(js|jsx|ts|tsx)` or `*.spec.*` under `src/` (typically in a `__tests__/` folder beside the code) or under `test/`. Files ending in `Helpers.js` or `TestHelpers.js`, and `mockDataFactories.js`, are ignored as tests. CSS imports are mapped to `identity-obj-proxy`. The test timeout is 10 seconds.
+
+The `*.real.test.js` suffix is a project habit, not a Jest feature. It marks tests that run the real store or service code against `fake-indexeddb` and mock only the neighbors.
+
+### Global setup (`test/setup.js`)
+
+Loaded before every test file. It:
+
+- imports `@testing-library/jest-dom` and `fake-indexeddb/auto`,
+- sets `globalThis.IS_BACKGROUND_SCRIPT_CONTEXT = true` and `globalThis._testDatabaseActive = true`, which let the real database code open `fake-indexeddb`. They only exist in the Jest process,
+- mocks the logger and `PerformanceMonitor` for all tests,
+- installs a `chrome` mock (`storage.local`, `storage.sync`, `runtime`, and others).
+
+You don't need to re-mock the logger in a test, though several tests do so anyway.
+
+### Testing against a real database
+
+`test/testDbHelper.js` gives you a fresh in-memory database with the full CodeMaster schema, built from the same `STORES` list production uses (`src/shared/db/core/storeCreation.js`):
 
 ```javascript
-// Browser console (after loading extension)
-setupTests()                    // Start test session (one-time setup)
-runMultipleTests()             // Run all tests with auto-isolation
-endTestSession()               // Clean up when done
+import { createTestDb, closeTestDb, seedStore, readAll } from "../../../../test/testDbHelper.js";
+
+let testDb;
+beforeEach(async () => { testDb = await createTestDb(); });   // { db, mockDbHelper }
+afterEach(() => closeTestDb(testDb));
+
+await seedStore(testDb.db, "sessions", [{ id: "s1", status: "in_progress" }]);
+expect(await readAll(testDb.db, "sessions")).toHaveLength(1);
 ```
 
-### Expected Output
-```
-✅ Test session initialization complete!
-🚀 Starting multi-test execution (5 tests)
-📋 [1/5] Running test: minimal
-✅ [1/5] minimal completed (245ms)
-📋 [2/5] Running test: core
-✅ [2/5] core completed (892ms)
-...
-📊 MULTI-TEST SUMMARY
-✅ Successful: 5/5
-⏱️ Total Duration: 2.1s
-📈 Success Rate: 100%
-```
+`mockDbHelper.openDB()` resolves to the real in-memory `db`, so you wire it in where the module under test obtains its database, for example by mocking `../../index.js` to return `{ dbHelper: testDb.mockDbHelper }` (see `src/shared/db/stores/__tests__/attempts.real.test.js` for the full pattern). Each call creates a uniquely named database, so tests don't share state.
 
-## 🏗️ Framework Architecture
+### Rules the linter enforces
 
-### Key Design Principles
+- **Tests must not import the production `dbHelper`** from `shared/db/index.js`. It is an ESLint error in test files, and it exists so a test can never touch real data. Use `createTestDb()`, or `createTestDbHelper()` from `shared/db/core/dbHelperFactory.js` (an isolated `CodeMaster_test` database).
+- Size and complexity limits are off for tests. Dynamic imports are allowed.
 
-1. **🚀 Efficient**: One-time database seeding per session (not per test)
-2. **⚡ Fast Isolation**: Snapshot-based restoration vs rebuilding relationships
-3. **🤖 Automatic**: No manual state management required
-4. **🔒 Safe**: Production database never touched during testing
-5. **📊 Comprehensive**: Tests all core business logic and relationships
+### Habits that save time
 
-### Data Management Strategy
+- **Mock every new import.** If you add an import to a module that already has a test file, that test now loads the new dependency for real. Mock it explicitly, or the failure shows up far from the cause.
+- **A new test for a changed behavior.** If you delete a function, delete its tests in the same commit.
+- **Lock behavior, don't mirror the code.** When a real function's contract changes (for example a readiness check that now fails closed), update the test's expectation on purpose rather than loosening it.
+
+### Coverage
+
+`npm run test:coverage` writes to `coverage/` (text, lcov and html reporters). The enforced floor in `jest.config.js` is 40% branches and functions and 50% lines and statements, over `src/` except type files, `index.js` files and constants.
+
+## The in-extension harness
+
+A set of integration checks that run against the real services in the real extension, but on a copy of the database, `CodeMaster_test`. Use it to try a business-logic change end to end inside Chrome.
+
+**Where it exists.** `src/background/core-business-tests.js` is imported only by `background.development.js` (`npm run dev` or `npm run build:dev`). The production build (`webpack.production.js`) does not include it.
+
+**How to run it.** Load the development build, open `chrome://extensions/`, click **Inspect views: service worker**, and use that console:
 
 ```javascript
-// Data Categories for Smart Isolation
-const DATA_CATEGORIES = {
-  STATIC: [
-    'standard_problems',    // ~3000+ problems, never changes
-    'strategy_data'         // Node primer content
-    // tag_relationships was here too, but that store (renamed tag_taxonomy)
-    // was deleted -- see docs/issues/tier-progression-vs-cell-traversal-overlap.md
-  ],
-  EXPENSIVE_DERIVED: [], // No stores currently need baseline snapshotting
-  TEST_SESSION: [
-    'sessions',             // Cleared between tests
-    'attempts',             // Cleared between tests
-    'tag_mastery',          // Cleared between tests
-    'problems',             // Cleared between tests
-    'node_relationships'    // Cleared between tests, cheap to regrow
-  ]
-};
+await testCoreBusinessLogic({ verbose: true })   // the whole suite
+await test()                                     // quick run: the first 5 tests, quiet
+await testSessionCreation()                      // one test
 ```
 
-## 🎛️ Advanced Usage
+### What each call does
 
-### Test Session Configuration
+| Call | Effect |
+|---|---|
+| `enableTesting({ force, verbose })` | Creates `CodeMaster_test`, seeds `standard_problems` and `strategy_data` if the database holds fewer than about 1000 problems, writes a `session_state` record, and sets `globalThis._testDatabaseActive` so services use the test database. Idempotent. `force: true` re-seeds. |
+| `testCoreBusinessLogic({ verbose, quick, cleanup, timeout })` | Calls `enableTesting`, runs the suite one test at a time with a per-test timeout (default 30 s), prints a summary and returns `{ passed, failed, tests, duration }`. `cleanup` (default true) resets session data afterwards. |
+| `test()` | `testCoreBusinessLogic({ quick: true })` |
+| `diagnoseSessionCreation()` | Step-by-step diagnosis of "session created with 0 problems". Run after `enableTesting()`. |
 
-```javascript
-await enableTesting({
-  mode: 'session',         // 'session' | 'single' | 'persistent'
-  seedLevel: 'full',       // 'minimal' | 'standard' | 'full'
-  autoSnapshot: true,      // Create baseline snapshots for fast isolation
-  force: false            // Force re-initialization even if session active
-})
-```
+Every individual test below is also exposed on `globalThis` as `testName(verbose = true)`. Each one calls `enableTesting()` and clears variable data first, so it is safe to call alone.
 
-#### Configuration Options
+**In the suite:** `testSessionCreation`, `testProblemSelection`, `testAttemptTracking`, `testTagMastery`, `testSpacedRepetition`, `testDataPersistence`, `testServiceIntegration`, `testProblemRelationships`, `testProductionWorkflow`, `testMasteryGates`, `testAdaptiveSessionLength`, `testRelationshipMapUpdates`, `testSessionCleanupSafety`, `testMultiSessionCoexistence`, `testTrackingSessionRotation`, `testSessionCompletionFlow`, `testFocusTagProgression`.
 
-| Option | Values | Description |
-|--------|--------|-------------|
-| `mode` | `session` (default) | Multi-test session with snapshots |
-|        | `single` | One-off test execution |
-|        | `persistent` | Keep session active indefinitely |
-| `seedLevel` | `minimal` | Basic data only |
-|             | `standard` | Core business data |
-|             | `full` (default) | Complete production-like data |
-| `autoSnapshot` | `true` (default) | Create snapshots after seeding |
-|                 | `false` | Skip snapshot creation |
+**Individual only:** `testSessionDateSorting`.
 
-### Running Specific Tests
+### Isolation
 
-```javascript
-// Run specific test categories
-await runMultipleTests(['minimal', 'core'])
+- Seeded static data (`standard_problems`, `strategy_data`) is kept between tests.
+- `smartTestIsolation()` (`src/shared/db/core/dbHelperAdvanced.js`) clears `sessions`, `attempts`, `tag_mastery` and `problems` between tests. With `fullReset` it also clears `settings`, `user_progress` and `notifications`.
+- If a baseline snapshot exists (`createBaseline()`), isolation restores it instead of rebuilding.
+- The helper refuses to run unless it is in test mode, and every test starts with a check that `enableTesting` exists, so a test can't silently run against production data.
+- After a run, `globalThis._testDatabaseActive` stays true, so **reload the extension before using it normally**. Otherwise the service worker keeps routing to the test database.
 
-// Run individual tests
-await testCoreBusinessLogic({ verbose: true })
-await testMinimal()
-await testRealRelationshipLearning()
+### Adding a harness test
 
-// Available test categories
-const availableTests = [
-  'minimal',        // Basic session adaptation logic
-  'core',           // Core business logic validation
-  'relationships',  // Problem/tag relationship testing
-  'onboarding',     // User initialization testing
-  'sessionCreation' // Session lifecycle testing
-];
-```
+1. Write `async function testYourThing(verbose)` in `core-business-tests.js`. Return `{ success, details }` (the existing tests show the shape), and check `globalThis._testDatabaseActive` first.
+2. Add `{ name: "Your Thing", fn: testYourThing }` to the `tests` array in `testCoreBusinessLogic`.
+3. Expose it for single runs: `globalThis.testYourThing = wrapTest(testYourThing, "testYourThing");`.
 
-### Session Management
+## Which one to use
 
-```javascript
-// Check session status
-getTestSessionInfo()
-/* Returns:
-{
-  active: true,
-  sessionId: "session_1234567890_abc123",
-  mode: "session",
-  databaseActive: true,
-  snapshotAvailable: true
-}
-*/
-
-// End session with options
-await endTestSession({
-  clearDatabase: false,    // Whether to clear test database
-  restoreProduction: true  // Whether to restore production access
-})
-```
-
-## 🔬 Database Isolation & Snapshots
-
-### How Isolation Works
-
-1. **Database Intercept**: All database operations are automatically redirected to test database
-2. **Proxy Layer**: Services use intercepted database calls without modification
-3. **Snapshot System**: Expensive derived data is captured and restored instead of rebuilt
-
-### Snapshot Lifecycle
-
-```javascript
-// 1. Automatic snapshot creation after seeding
-await enableTesting()  // Seeds data + creates snapshots
-
-// 2. Fast restoration between tests
-await runMultipleTests()  // Each test restores from snapshot
-
-// 3. Manual snapshot operations (advanced)
-await testDbHelper.createBaseline()    // Create snapshot
-await testDbHelper.restoreFromBaseline()  // Restore from snapshot
-```
-
-### Performance Benefits
-
-| Operation | Without Snapshots | With Snapshots |
-|-----------|-------------------|----------------|
-| Test isolation | ~2-3 seconds | ~50-100ms |
-| Relationship rebuild | ~1.5 seconds | ~20ms |
-| Pattern ladder rebuild | ~800ms | ~15ms |
-| **Total per test** | **~4-5 seconds** | **~100ms** |
-
-## 🎪 Test Orchestration
-
-### Multi-Test Execution
-
-```javascript
-// Run all tests with progress tracking
-const results = await runMultipleTests([], {
-  isolateBetweenTests: true,  // Use snapshots between tests
-  showProgress: true          // Show progress indicators
-});
-
-// Results structure
-{
-  summary: {
-    total: 5,
-    successful: 5,
-    failed: 0,
-    totalDuration: 2100
-  },
-  results: [
-    {
-      testName: 'minimal',
-      success: true,
-      result: { /* test-specific results */ },
-      duration: 245,
-      timestamp: '2025-09-28T19:30:15.123Z'
-    }
-    // ... more results
-  ],
-  sessionId: 'session_1234567890_abc123'
-}
-```
-
-### Error Handling
-
-```javascript
-// Tests with errors are captured
-{
-  testName: 'problematic-test',
-  success: false,
-  error: 'Database connection failed',
-  duration: 50,
-  timestamp: '2025-09-28T19:30:15.123Z'
-}
-
-// Summary includes failure analysis
-❌ FAILED TESTS:
-   • problematic-test: Database connection failed
-```
-
-## 🛠️ Test Development
-
-### Adding New Tests
-
-1. **Add to Background Script**:
-```javascript
-// In background.js - availableTests object
-const availableTests = {
-  'newTest': () => new NewTester().runTest(),
-  // ... existing tests
-};
-```
-
-2. **Create Test Class**:
-```javascript
-export class NewTester {
-  async runTest(options = {}) {
-    // Verify test database is active
-    if (!globalThis._testDatabaseActive) {
-      throw new Error('❌ Test database not active');
-    }
-
-    // Your test logic here
-    const results = await yourTestLogic();
-
-    return {
-      success: true,
-      testName: 'New Test',
-      duration: Date.now() - startTime,
-      results
-    };
-  }
-}
-```
-
-### Test Data Access
-
-```javascript
-// Services automatically use test database when active
-const sessionData = await SessionService.getOrCreateSession('standard');
-const attempts = await AttemptsService.getRecentAttempts();
-
-// Database operations are intercepted automatically
-const problems = await dbHelper.getAllRecords('problems');
-```
-
-## 🚨 Troubleshooting
-
-### Common Issues
-
-#### Test Database Not Active
-```
-❌ Test database must be set up before running tests. Call enableTesting() first.
-```
-**Solution**: Run `await enableTesting()` before executing tests.
-
-#### Session Already Active
-```
-ℹ️ Test session already active. Use { force: true } to reinitialize.
-```
-**Solution**: Either use existing session or force reinitialize:
-```javascript
-await enableTesting({ force: true })
-```
-
-#### Snapshot Not Available
-```
-❌ No baseline snapshot available - call createBaseline() first
-```
-**Solution**: Ensure `autoSnapshot: true` in enableTesting() options.
-
-### Debug Information
-
-```javascript
-// Check system status
-getTestSessionInfo()
-
-// Check database state
-console.log('DB Active:', !!globalThis._testDatabaseActive);
-console.log('DB Helper:', !!globalThis._testDatabaseHelper);
-console.log('Snapshot:', !!globalThis._testBaseline);
-
-// View current configuration
-console.log('Session Mode:', globalThis._testSessionMode);
-```
-
-## 📊 Best Practices
-
-### Test Session Lifecycle
-
-```javascript
-// ✅ Recommended pattern
-await enableTesting()           // Setup once
-await runMultipleTests()        // Run many tests efficiently
-await endTestSession()          // Clean up
-
-// ❌ Avoid this pattern
-for (const test of tests) {
-  await enableTesting()         // Expensive setup
-  await runTest(test)           // Single test
-  await endTestSession()        // Unnecessary cleanup
-}
-```
-
-### Performance Optimization
-
-1. **Use Session Mode**: Default mode for maximum efficiency
-2. **Enable Auto-Snapshots**: Default setting provides best isolation performance
-3. **Batch Test Execution**: Use `runMultipleTests()` instead of individual test calls
-4. **Preserve Sessions**: Don't call `endTestSession()` between test runs
-
-### Production Safety
-
-1. **Never Skip Test Database Check**: Tests will error if production database detected
-2. **Automatic Restoration**: `endTestSession()` automatically restores production access
-3. **Isolated Test Data**: All test data uses unique UIDs for forensic tracking
-
-## 🔧 Extending the Framework
-
-### Custom Test Categories
-
-```javascript
-// Add custom test in background.js
-const availableTests = {
-  'customCategory': () => runCustomTestSuite(),
-  // ... existing tests
-};
-
-async function runCustomTestSuite() {
-  // Your custom test logic
-  return {
-    success: true,
-    testName: 'Custom Test Suite',
-    duration: 500,
-    results: { /* custom results */ }
-  };
-}
-```
-
-### Advanced Snapshot Management
-
-```javascript
-// Manual snapshot operations for complex scenarios
-if (globalThis._testDatabaseHelper) {
-  // Create custom snapshots
-  const snapshot = await globalThis._testDatabaseHelper.createBaseline();
-
-  // Run tests that modify expensive data
-  await runDataModifyingTests();
-
-  // Restore to clean state
-  await globalThis._testDatabaseHelper.restoreFromBaseline();
-}
-```
-
-This testing framework provides a robust foundation for maintaining CodeMaster's code quality while ensuring fast, reliable test execution across all components and services.
+| You want | Use |
+|---|---|
+| A regression test that runs in CI | Jest |
+| To test a store or service in isolation | Jest with `createTestDb()` |
+| To see a multi-session flow work in real Chrome with real IndexedDB and `chrome.*` | The harness |
+| To check what a real user's data does | Neither. Use the read-only console tools in [fsrs-scheduling.md](../features/fsrs-scheduling.md) (`previewFsrsMigration`, `traceFsrsProblem`) |

@@ -1,10 +1,24 @@
 # Traversal Algorithm — Design Spec
 
-**Status:** Design complete, not yet implemented.
-**Depends on:** `data/tag_taxonomy.json` (40 nodes), `data/pattern_stats.json` (164 cells + adjacency), `data/classified_problems.json` (2,986 problems).
+**Status:** Implemented. This file started as the design and is now the living record of it: sections keep their dated "decided" and "implemented" notes, so read them as history and check the code before quoting a number.
+**Data it runs on** (bundled in `chrome-extension-app/src/shared/constants/`): `node_mastery.json` (15 DS nodes + 27 technique nodes, with thresholds and breadth gates; the sections below still say 14 + 26 = 40 in places, which was the count when they were written), `pattern_stats.json` (cells and adjacency), `standard_problems_classified.json` (2,986 problems with `primary_ds`, `primary_technique`, `cell`). The original `tag_taxonomy.json` is gone; the `tag_taxonomy` store was deleted in migration v54.
 **Follows:** `session-2026-07-02-ds-technique-matrix-insights.md` and the 2026-07-03 classification pipeline session.
 
-This spec defines how a learner moves through the DS×Technique cell graph and how mastery is judged. It intentionally does not touch app code — wiring this onto IndexedDB (`tag_relationships`, `tag_mastery`, `excluded_problems`) is a separate, later phase.
+This spec defines how a learner moves through the DS×Technique cell graph and how mastery is judged.
+
+## Where each part lives in code
+
+All paths are under `chrome-extension-app/src/shared/db/stores/`.
+
+| Spec section | Code |
+|---|---|
+| §2 Mastery gates | `tagMasteryGateHelpers.js` (`evaluateMasteryGates`, `computeMasteryCloseness`); `tag_mastery.js` (`getMasteryRequirements`, `calculateNodeMinimumAttempts`, `getMasteryWindowSize`, `calculateMasteryRatio`) |
+| §3 Cell selection and ranking | `cellSelection.js` (`getActiveCells`, `rankAdjacentCells`, `selectResumeCell`) |
+| §3 Problem selection inside a cell | `cellProblemSelection.js` (`selectProblemsForCell`, `pickFromCellAtDifficulty`, chain-readiness preference) |
+| §4 Concurrency and when to leave a cell | `cellSelection.js` (`shouldMoveFromCell`, `isCellOverdwelled`, `isCellToppedOut`); `cell_progress.js` (`isCellLocallyMastered`, `calculateCellSampleFloor`); `advanceActiveCellsAfterAttempt` in `cellSelection.js` runs it after each attempt |
+| §5 Difficulty stepping | `cell_progress.js` (`evaluateDifficultyStep`, `setCellDifficulty`) |
+
+The sections below that say "deferred to the wiring phase" were written before the migration. The wiring is done: node mastery replaced tag mastery (`tag_mastery` now holds DS/technique node records), and migrations v51 and v54 deleted `pattern_ladders` and `tag_taxonomy`.
 
 ---
 

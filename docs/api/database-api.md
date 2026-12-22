@@ -1,431 +1,179 @@
 # Database API Reference
 
-The database layer provides IndexedDB abstraction with a centralized helper system and specialized store utilities. All database access flows through this layer, with services as the only consumers.
+The database layer is IndexedDB behind a shared helper (`dbHelper`) and one module per store. Services call these functions; UI code never does (it messages the background script instead). Every function below was checked against `chrome-extension-app/src/shared/db/`. For what each record looks like, see `docs/architecture/database-schema.md`.
 
 ## Database Overview
 
-- **Database Name**: "review"
-- **Current Version**: 36
-- **Store Count**: 17 specialized object stores
-- **Upgrade Strategy**: Automatic versioned migrations with data preservation
+- **Database name**: `CodeMaster`
+- **Version**: `DB_VERSION` in `src/shared/db/core/dbVersion.js` (56 at the time of writing)
+- **Stores**: 17, declared in `STORES` in `src/shared/db/core/storeCreation.js`
+- **Upgrades**: `db/migrations/migrationOrchestrator.js` backs the database up into `backup_storage`, then runs the version steps
 
-## Core Database Helper (`index.js`)
+## Core helper (`db/index.js`)
 
-### Primary Functions
-
-```javascript
-// Primary database connection
-await dbHelper.openDB();
-
-// Store access (readonly/readwrite)
-const store = await dbHelper.getStore("storeName", "readwrite");
-
-// Index creation utility
-dbHelper.ensureIndex(store, indexName, keyPath);
-```
-
-## Store APIs
-
-### 🧮 **attempts.js** - Problem Attempt Tracking
-
-**Purpose**: Individual problem attempt tracking with timing and success data
+`dbHelper` is a singleton that caches one connection and reopens it if it drops.
 
 ```javascript
-// Record a problem attempt
-await recordAttempt({
-  sessionId: "session-123",
-  problemId: "two-sum", 
-  success: true,
-  timeSpent: 1200, // milliseconds
-  boxLevel: 2
-});
+import { dbHelper } from "../db/index.js";
 
-// Get attempts for a session
-const attempts = await getAttemptsBySession("session-123");
+const db = await dbHelper.openDB();                         // raw IDBDatabase
+const store = await dbHelper.getStore("problems", "readonly");
 
-// Get historical attempts for a problem
-const history = await getAttemptHistory("two-sum");
-
-// Calculate success rates and timing metrics
-const stats = await calculateAttemptStatistics();
+// Helpers that add timeout and retry (see indexedDBRetryService.js):
+const problem = await dbHelper.getRecord("problems", problemId);
+await dbHelper.putRecord("settings", { id: "user_settings", data });
+const all = await dbHelper.getAllRecords("attempts");
+const n = await dbHelper.countRecords("sessions");
+await dbHelper.deleteRecord("sessions", sessionId);
+await dbHelper.executeTransaction(["problems", "attempts"], "readwrite", (tx) => { /* … */ });
 ```
 
-### 🔄 **sessions.js** - Learning Session Management
+Also on the helper: `openDBWithRetry`, `getStoreWithRetry`, `streamRecords`, `ensureIndex`, `validateDatabaseIntegrity`, `repairDatabase` and `getHealthStats`. `dbHelper` is exported through a Proxy (`dbHelperProxy`) whose job is to redirect the database-opening methods to a test database when `globalThis._testDatabaseActive` is set. That is how the in-extension test harness runs against `CodeMaster_test`.
 
-**Purpose**: Structured learning sessions with performance tracking
+## Store modules (`db/stores/`)
 
-```javascript
-// Create new session
-await saveNewSessionToDB({
-  id: "session-123",
-  problems: ["two-sum", "valid-parentheses"],
-  startTime: Date.now(),
-  settings: { difficulty: "mixed", count: 5 }
-});
+### `attempts.js`
 
-// Update session progress
-await updateSessionInDB("session-123", {
-  completedProblems: 2,
-  currentProblem: "valid-parentheses"
-});
+| Function | What it does |
+|---|---|
+| `addAttempt(attemptData)` | An older, simpler recording path: attaches to the resumed or newly created session, reschedules the problem with FSRS, writes the attempt, problem and session in one transaction, and calls `checkAndCompleteSession`. It does not update node mastery, cells or relationships, and nothing in the extension calls it (only the test harness). The live path is `AttemptsService.addAttempt` in `services/attempts/attemptsService.js`. |
+| `getAttemptsByProblem(problemId)` | Attempts for one problem (`by_problem_id`). |
+| `getAttemptsBySessionId(sessionId)` | Attempts for one session. |
+| `getMostRecentAttempt(problemId)` | The latest attempt for a problem. |
+| `getAllAttempts()` | Every attempt. |
+| `saveAttempts(attempts)` | Bulk write. |
 
-// Get session with performance analysis
-const session = await getSessionById("session-123");
-const performance = await getSessionPerformance("session-123");
-```
+The fields `createAttemptRecord` accepts (used by both paths) are listed in `docs/architecture/database-schema.md`.
 
-### 🧩 **problems.js** - Problem Data & Leitner System
+### `problems.js`
 
-**Purpose**: Problem data with Leitner system metadata (box levels, stability scores)
+| Function | What it does |
+|---|---|
+| `addProblem(problemData)` | Creates the problem record (box 1, stability 1.0) and records its first attempt. Returns the existing record if the problem is already stored. |
+| `getProblem(problemId)` | By `problem_id`. |
+| `checkDatabaseForProblem(leetcodeId)` | Looks a problem up by LeetCode number. |
+| `getProblemByDescription(description, slug)` | Lookup by title text. |
+| `saveUpdatedProblem(problem)` | Writes a changed problem. |
+| `fetchAllProblems()` | Every problem. |
+| `fetchProblemsByIdsWithTransaction(db, ids)` | Batch read inside a caller's transaction. |
+| `countProblemsByBoxLevel()` | Count per `box_level`. |
+| `getProblemsWithHighFailures(...)` | Problems with many unsuccessful attempts. |
+| `getProblemWithOfficialDifficulty(leetCodeID)` | Problem plus the official difficulty from `standard_problems`. |
+| `fixCorruptedDifficultyFields()` | Repair: restores `difficulty` from `standard_problems`. |
 
-```javascript
-// Add new problem with Leitner metadata
-await addProblem({
-  leetCodeID: "two-sum",
-  title: "Two Sum",
-  difficulty: "Easy",
-  tags: ["Array", "Hash Table"],
-  boxLevel: 1,
-  stability: 2.5,
-  lastReviewed: Date.now()
-});
+Scheduling fields on a problem (`stability`, `fsrs_difficulty`, `review_schedule`, `last_attempt_date`, `box_level`) are written by `reviewProblem` in `utils/fsrs/fsrsAdapter.js`, not by this module.
 
-// Update problem state (box levels, stability)
-await updateProblemInDB("two-sum", {
-  boxLevel: 3,
-  stability: 5.2,
-  consecutiveCorrect: 2
-});
+### `sessions.js`
 
-// Get problems with filters
-const problems = await fetchAllProblems({
-  tags: ["Array"],
-  boxLevel: [2, 3],
-  difficulty: "Easy"
-});
+| Function | What it does |
+|---|---|
+| `getOrCreateSessionAtomic(type, status, newSessionData)` | In one transaction, returns the newest session of that type and status, or writes `newSessionData` if there is none. This is what stops two concurrent callers creating two sessions. |
+| `getLatestSessionByType(type, status)` | Newest session via the `by_session_type_status` index. |
+| `getLatestSession()` | Newest session of any type. |
+| `getSessionById(id)` | By id. |
+| `getAllSessions()` | Every session. |
+| `saveNewSessionToDB(session)` / `updateSessionInDB(session)` / `deleteSessionFromDB(id)` | Plain writes. |
+| `saveSessionToStorage(session, updateDatabase)` | Mirrors the session into `chrome.storage` for the content script. |
+| `buildAdaptiveSessionSettings()` | Computes session length, new-problem count and difficulty cap for the next session. See `docs/features/adaptive-sessions.md`. |
+| `getSessionPerformance(...)` | Accuracy and timing over recent sessions. |
+| `evaluateDifficultyProgression(accuracy, settings)` | Updates the difficulty cap after a session. |
 
-// Statistics for Leitner box distribution
-const distribution = await countProblemsByBoxLevel();
-// Returns: { box1: 45, box2: 23, box3: 12, box4: 5 }
-```
+### `tag_mastery.js` (node mastery)
 
-### 🏷️ **tag_mastery.js** - Algorithm Pattern Mastery
+| Function | What it does |
+|---|---|
+| `updateTagMasteryForAttempt(problem, attempt)` | Credits the attempt to the problem's DS and technique nodes and updates cell progress in the same transaction. |
+| `getTagMastery()` | Every node record. Returns `[]` after a 10 s timeout or an error. |
+| `getAllTagMastery()` | Every node record, with no timeout guard. |
+| `upsertTagMastery(record)` | Writes one record. |
+| `calculateTagMastery()` | Rebuilds mastery for every node from attempt history. |
+| `calculateMasteryRatio(record, windowSize)` | Recency-weighted success ratio over `recent_results`. |
+| `getMasteryWindowSize(nodeId)` | How many recent attempts a node's accuracy gate looks at. |
+| `getMasteryRequirements(nodeId)` | The gate thresholds for one node. |
+| `calculateNodeMinimumAttempts(problemCounts)` | Volume floor for a node. |
+| `extractNodeMasteryInputs(nodeId, record)` | The four raw gate inputs (volume, unique, accuracy, breadth). |
 
-**Purpose**: Tracks mastery progress per algorithm pattern
+### `cell_progress.js`
 
-```javascript
-// Recalculate mastery scores across all tags
-await calculateTagMastery();
+| Function | What it does |
+|---|---|
+| `getCellProgress(cell)` / `getAllCellProgress()` | Read. |
+| `initializeCellProgress(cell, ds, technique, problemCounts)` | Default record, starting at the lowest difficulty the cell has. |
+| `updateCellProgressForAttempt(...)` | Counts one attempt on a record (in memory). |
+| `evaluateDifficultyStep(...)` / `setCellDifficulty(...)` | Difficulty stepping. |
+| `isCellLocallyMastered(...)` / `isCellStruggling(...)` | Cell-scoped signals. |
+| `calculateCellProgress(maxDifficulty)` | Rebuilds every record from attempt history. |
+| `getCellProgressRecord(store, cell)` / `saveCellProgressRecord(store, record)` | Read and write inside a caller's transaction. |
 
-// Get mastery data for specific tag
-const arrayMastery = await getTagMastery("Array");
-// Returns: { tag: "Array", masteryLevel: 0.75, problems: 23, mastered: 17 }
+Cell selection (which cells are active, resume, overdwell) is in `cellSelection.js` and `cellProblemSelection.js`; the rules are in `docs/traversal-algorithm-spec.md`.
 
-// Get all mastery data
-const allMastery = await getTagMastery();
+### `sessionAnalytics.js`
 
-// Update mastery score
-await updateTagMasteryScore("Array", 0.05); // +5% improvement
+| Function | What it does |
+|---|---|
+| `storeSessionAnalytics(sessionSummary)` | Writes the summary for a completed session. |
+| `getSessionAnalytics(sessionId)` | One summary. |
+| `getRecentSessionAnalytics(limit = 30)` | Most recent summaries. |
+| `getSessionAnalyticsRange(startDate, endDate, limit = 100)` | By date range. |
+| `getSessionAnalyticsByAccuracy(...)` | By accuracy range. |
+| `cleanupOldSessionAnalytics(retentionDays = 365)` | Retention cleanup. |
 
-// Get mastered algorithm patterns
-const mastered = await getMasteredTags(); // masteryLevel >= 0.8
+### `standard_problems.js`
 
-// Get struggling patterns needing focus
-const weak = await getWeakTags(); // masteryLevel < 0.4
-```
+`getProblemFromStandardProblems(slug)`, `getAllStandardProblems()`, `fetchProblemById(problemId)`, `insertStandardProblems()` (seeds from `constants/standard_problems_classified.json`), `updateStandardProblems(...)`, `updateStandardProblemsFromData(problems)` and `needsStandardProblemsRefresh(existingRecords)`.
 
-### 🪜 **pattern_ladder.js** - Progressive Difficulty Ladders
+### `node_relationships.js`
 
-**Purpose**: Manages progression through algorithm pattern difficulty levels
+`getNodeRelationshipStrength(a, b)`, `updateNodeRelationshipStrength(a, b, strength)`, `getAllNodeRelationshipStrengths()`, `getNodeRelationshipsForNode(nodeId)`, `updateNodeRelationships(attempt)` (reweights node pairs after an attempt), and `weakenNodeRelationshipsForSkip(problemId)` / `weakenNodeRelationshipsForNotRelevant(problemId)`. Structural relatedness comes from `constants/problemRelatedness.js`, and `relatedProblemSelection.js` combines the two.
 
-```javascript
-// Update ladder progression after attempt
-await updatePatternLadder("Array", "two-sum", true); // success
+### `excludedProblems.js`
 
-// Get ladder state for algorithm pattern
-const ladder = await getPatternLadder("Array");
-// Returns: { tag: "Array", currentLevel: 3, problems: [...], completion: 0.6 }
+`excludeProblem(leetcodeId, reason, { backoff })`, `isExcluded(leetcodeId)`, `getExcludedIds()` and `seedUnclassifiedExclusions()`.
 
-// Get next problem in progression
-const nextProblem = await getNextLadderProblem("Array");
+### `hint_interactions.js`
 
-// Calculate completion percentage
-const completion = await calculateLadderCompletion("Array"); // 0.75 = 75%
-```
+`saveHintInteraction(data)`, the readers `getInteractionsByProblem`, `getInteractionsBySession`, `getInteractionsByHintType`, `getInteractionsByAction`, `getInteractionsByDateRange`, `getInteractionsByDifficultyAndType` and `getAllInteractions`, plus `getInteractionStats()`, `getHintEffectiveness()` and `deleteOldInteractions(cutoffDate)`.
 
-### 📊 **sessionAnalytics.js** - Detailed Session Analysis
+### `strategy_data.js`
 
-**Purpose**: Comprehensive session performance analysis and insights
+`getAllStrategies()`, `isStrategyDataLoaded()`, `insertStrategyData()` and `getAllSeededStrategyNodes()`. Lookups of primer content go through `constants/nodePrimers.js` (`getStrategyForNode`, `getAllStrategyNodes`), not the database.
 
-```javascript
-// Save detailed session analysis
-await storeSessionAnalytics({
-  sessionId: "session-123",
-  totalTime: 3600000, // 1 hour
-  problemsAttempted: 5,
-  problemsCompleted: 4,
-  averageTime: 720000, // 12 minutes
-  tagPerformance: { "Array": 0.8, "String": 0.6 },
-  insights: ["Strong array performance", "Need string practice"]
-});
+### Removed
 
-// Get detailed session metrics
-const analytics = await getSessionAnalytics("session-123");
+`tag_relationships` (renamed `tag_taxonomy` in v53) was deleted in v54, and `pattern_ladders` in v51. `getTagRelationships`, `getTagsByClassification`, `getPatternLadder` and the other functions that served them no longer exist. Relatedness is in-memory (`constants/problemRelatedness.js`), and per-cell difficulty stepping is `cell_progress`.
 
-// Get performance trends over time
-const trends = await getAnalyticsTrends("last30days");
-// Returns weekly/monthly accuracy and timing trends
-```
+## Core modules (`db/core/`)
 
-### 🔍 **standard_problems.js** - Canonical Problem Database
+- `limit.js` exports `getMostRecentLimit(id)`. Despite the name it reads `standard_problems` and returns that problem's difficulty. There is no `addLimit`.
+- `storeCreation.js`: `STORES`, `ensureIndex`, and one `create…Store` function per store.
+- `dbVersion.js`: `DB_VERSION`.
 
-**Purpose**: Reference database of all LeetCode problems with metadata
+## Backup and restore (`db/migrations/backupDB.js`)
 
-```javascript
-// Fetch canonical problem data
-const problem = await getProblemFromStandardProblems("two-sum");
-// Returns: { slug: "two-sum", title: "Two Sum", difficulty: "Easy", ... }
+| Function | What it does |
+|---|---|
+| `backupIndexedDB(storeNames)` | Dumps stores into the `backup_storage` record `latestBackup`. |
+| `createDownloadableBackup(storeNames)` | Builds a backup object without saving it. |
+| `getBackupableStoreNames()` | Which stores can be backed up. |
+| `getBackupFile()` | Reads the saved backup. |
+| `restoreIndexedDB(backupData, storeNames)` | Restores the chosen stores, or every store in the backup. |
 
-// Search canonical problem set
-const results = await searchStandardProblems({
-  tags: ["Array", "Hash Table"],
-  difficulty: "Easy",
-  companies: ["Google", "Amazon"]
-});
+There is no `restoreDB.js`, and nothing schedules backups. They run before a schema upgrade, before the one-time FSRS migration (`problems` only), before rebuilding `node_relationships`, and on the `backupIndexedDB`, `createDownloadableBackup` and `restoreIndexedDB` messages handled in `background/handlers/storageHandlers.js`.
 
-// Update canonical problem data
-await updateStandardProblem("two-sum", {
-  acceptanceRate: 0.52,
-  companies: ["Google", "Amazon", "Microsoft"]
-});
-```
-
-### 🔗 **node_relationships.js** - Per-User Node Relationship Strength
-
-**Purpose**: Decaying pairwise strength between DS/technique nodes, reflecting how
-well this learner does on related concepts. Replaces the old
-`problem_relationships.js`, which guessed problem-to-problem similarity from tag
-co-occurrence — structural relatedness now comes from real verified solution
-chains instead (`constants/problemRelatedness.js`, pure/no DB), with this store
-holding only the per-user weight layered on top. See `db/stores/relatedProblemSelection.js`
-for the orchestration layer both feed into.
-
-```javascript
-// Reweight node pairs based on a session's real attempts
-await updateNodeRelationships(session);
-
-// Get every recorded relationship touching a node
-const related = await getNodeRelationshipsForNode("two pointers");
-// Returns: { "sliding window": 3.2, "array": 2.7, ... }
-
-// Similar-problems display, session triggered reviews, and skip/prerequisite
-// handling all go through relatedProblemSelection.js, e.g.:
-const similar = await getRelatedProblems(problemId, { limit: 10 });
-```
-
-### 🏗️ ~~tag_relationships.js~~ — removed
-
-`tag_relationships` (renamed `tag_taxonomy` in migration v53) was deleted outright in migration v54; `getTagRelationships`/`getTagsByClassification` no longer exist. The tier classification they served (Core/Advanced) was removed along with it — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`. Tag similarity is no longer DB-backed: `calculateTagSimilarity` (co-occurrence-guessed) was replaced by `shared/constants/problemRelatedness.js`'s in-memory relatedness graph, built from each problem's verified DS×Technique solution chain rather than tag co-occurrence.
-
-### ⚙️ **limit.js** - Time & Attempt Limits
-
-**Purpose**: Manages time limits and attempt constraints for problems
-
-```javascript
-// Get time limits for a problem
-const limits = await getProblemLimits("two-sum");
-// Returns: { timeLimit: 1200000, attempts: 3, difficulty: "Easy" }
-
-// Update problem time constraints
-await updateLimits("two-sum", {
-  timeLimit: 900000, // 15 minutes
-  attempts: 2
-});
-
-// Calculate personalized limits based on user level
-const adaptiveLimits = await calculateAdaptiveLimits("Medium", 0.75);
-// Returns personalized time limits based on 75% mastery level
-```
-
-### 🗄️ **backupDB.js & restoreDB.js** - Backup & Recovery
-
-**Purpose**: Database backup and recovery operations for data safety
-
-```javascript
-// Create complete database backup
-const backup = await createBackup();
-// Returns: { version: 25, timestamp: ..., data: { problems: [...], sessions: [...] } }
-
-// Restore database from backup
-await restoreFromBackup(backupData);
-
-// Verify backup integrity
-const isValid = await validateBackup(backupData);
-
-// Schedule automatic backups
-await scheduleAutomaticBackup(); // Daily backups to Chrome storage
-```
-
-## Database Schema & Relationships
-
-### Core Data Relationships
+## Relationships
 
 ```
-Sessions ↔ Attempts: sessions.id = attempts.sessionId
-Problems ↔ Attempts: problems.leetCodeID = attempts.problemId
-Cells ↔ Progress: pattern_stats.json's cell id = cell_progress.cell
-Sessions ↔ Analytics: sessions.id = session_analytics.sessionId
+sessions.id            = attempts.session_id = session_analytics.session_id = hint_interactions.session_id
+problems.problem_id    = attempts.problem_id
+problems.leetcode_id   = standard_problems.id
+standard_problems.cell = cell_progress.cell
+tag_mastery.tag        = a node id (a primary_ds or primary_technique value)
 ```
 
-(`tag_relationships`/`tag_taxonomy` and `pattern_ladders` are both deleted — `tag_mastery` now keys off DS/technique node ids directly, with no separate relationship store in between.)
+## Patterns that matter
 
-### Index Strategy
-
-- **Primary Keys**: Natural keys where possible (leetCodeID, tag), auto-increment for logs
-- **Secondary Indexes**: Query-optimized indexes for common access patterns
-- **Composite Indexes**: Multi-field indexes for complex queries
-
-## Performance Optimization
-
-### Query Patterns
-
-```javascript
-// Efficient indexed queries
-const problems = await fetchAdditionalProblems({
-  tags: ["Array"], // Uses tag index
-  boxLevel: [2, 3], // Uses boxLevel index
-  lastReviewed: { before: Date.now() - 86400000 } // Uses timestamp index
-});
-
-// Batch operations for performance
-await Promise.all([
-  updateProblemInDB("problem1", updates),
-  updateProblemInDB("problem2", updates),
-  updateProblemInDB("problem3", updates)
-]);
-```
-
-### Memory Management
-
-- **Proper Cleanup**: All cursors and transactions are properly closed
-- **Connection Pooling**: Singleton pattern prevents connection bloat
-- **Lazy Loading**: Large datasets loaded on demand
-- **Transaction Batching**: Related operations grouped in single transactions
-
-## Error Handling
-
-### Comprehensive Error Management
-
-```javascript
-try {
-  const result = await dbOperation();
-  return result;
-} catch (error) {
-  if (error.name === 'QuotaExceededError') {
-    // Handle storage quota issues
-    await cleanupOldData();
-    return await fallbackOperation();
-  }
-  
-  // Log and transform error for user consumption
-  console.error('Database operation failed:', error);
-  throw new Error(`Operation failed: ${error.message}`);
-}
-```
-
-### Version Migration
-
-```javascript
-// Automatic schema upgrades
-request.onupgradeneeded = (event) => {
-  const db = event.target.result;
-  
-  // Safe store creation with proper indexes
-  if (!db.objectStoreNames.contains("newStore")) {
-    const store = db.createObjectStore("newStore", { keyPath: "id" });
-    store.createIndex("by_timestamp", "timestamp", { unique: false });
-  }
-  
-  // Data migration for existing stores
-  if (event.oldVersion < 25) {
-    await migrateToVersion25(db);
-  }
-};
-```
-
-## Testing Strategy
-
-Database operations are tested through:
-
-- **Schema Integrity**: Version migration testing ensures no data loss
-- **Data Consistency**: Relationship constraints validated
-- **Performance**: Query optimization verified with large datasets
-- **Error Scenarios**: Storage quota and corruption handling tested
-
-## Best Practices
-
-### Service Integration
-
-```javascript
-// ✅ Correct: Services access database through store utilities
-export const ProblemService = {
-  async createSession() {
-    const problems = await fetchAllProblems({ criteria });
-    return await saveNewSessionToDB({ problems });
-  }
-};
-
-// ❌ Incorrect: Components should never access database directly
-const Component = () => {
-  // Never do this in components
-  const problems = await fetchAllProblems();
-};
-```
-
-### Transaction Management
-
-```javascript
-// Batch related operations in transactions
-const transaction = db.transaction(['problems', 'attempts'], 'readwrite');
-await Promise.all([
-  updateProblemInDB(problemId, updates),
-  recordAttempt(attemptData)
-]);
-```
-
-### Error Recovery
-
-```javascript
-// Implement graceful degradation
-try {
-  return await getOptimalSessionProblems();
-} catch (error) {
-  console.warn('Advanced selection failed, using fallback:', error);
-  return await getBasicSessionProblems();
-}
-```
-
-## Store File Locations
-
-All database utilities are located in `chrome-extension-app/src/shared/db/`:
-
-**Core Stores:**
-- `problems.js` - Problem data with Leitner system
-- `sessions.js` - Session management and analytics
-- `attempts.js` - Individual attempt tracking
-- `tag_mastery.js` - DS/technique node mastery (renamed in purpose, not in store name)
-- `cell_progress.js` - Per DS×technique cell difficulty progression (replaced `pattern_ladder.js`, which is gone)
-
-**Supporting Stores:**
-- `standard_problems.js` - Canonical LeetCode problem database
-- `session_analytics.js` - Detailed performance analysis
-- `node_relationships.js` - Per-user node relationship strength
-
-`tag_relationships.js`/`tag_taxonomy` was deleted (migration v54) — see the removed-store note above.
-
-**Infrastructure:**
-- `index.js` - Central database helper and schema management
-- `common.js` - Shared utilities and error handling
-- `backupDB.js` / `restoreDB.js` - Backup and recovery operations
-
-For implementation details and usage examples, refer to the individual store files and their integration within the service layer.
+- **Atomic get-or-create.** Session creation goes through `getOrCreateSessionAtomic` so concurrent callers share one session.
+- **Dates.** `attempts.attempt_date` is always an ISO string (`new Date(x).toISOString()`). Indexes sort by key type first, so a stray `Date` row sorts apart from the string rows and breaks `by_attempt_date` and `by_problem_and_date`.
+- **Timeouts.** `getTagMastery` swallows errors and returns `[]`. Code that must distinguish "no data" from "failed" should call `getAllTagMastery`.
+- **One transaction for related writes.** Recording an attempt writes `problems`, `attempts` and `sessions` in a single transaction, and `updateTagMasteryForAttempt` writes node mastery and cell progress together.
+- **No direct access from UI.** Components send a message to the background script (see `docs/guides/chrome-messaging.md`).

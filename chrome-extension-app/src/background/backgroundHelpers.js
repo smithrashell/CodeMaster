@@ -83,44 +83,38 @@ export const initializeInstallationOnboarding = async function() {
   try {
     console.log("🎯 Installation onboarding: Starting database initialization...");
 
+    // The badge only appears if the data check finds work to do. A reload of an
+    // already set-up install runs the check but never shows "setting up".
+    const showSetupBadge = async () => {
+      try {
+        await chrome.action.setBadgeText({ text: '...' });
+        await chrome.action.setBadgeBackgroundColor({ color: '#FFA500' });
+        await chrome.action.setTitle({ title: 'CodeMaster - Setting up database...' });
+      } catch (badgeError) {
+        console.warn("⚠️ Could not set initial loading badge:", badgeError);
+      }
+    };
+
+    // onboardUserIfNeeded reports problems as success with a warning, never as
+    // success: false, so there is no failure branch here.
+    const result = await onboardUserIfNeeded({ onWorkNeeded: showSetupBadge });
+
+    await StorageService.set('installation_onboarding_complete', {
+      completed: true,
+      timestamp: new Date().toISOString(),
+      version: chrome.runtime.getManifest().version
+    });
+
     try {
-      await chrome.action.setBadgeText({ text: '...' });
-      await chrome.action.setBadgeBackgroundColor({ color: '#FFA500' });
-      await chrome.action.setTitle({ title: 'CodeMaster - Setting up database...' });
+      await chrome.action.setBadgeText({ text: '' });
+      await chrome.action.setTitle({ title: 'CodeMaster - Algorithm Learning Assistant' });
     } catch (badgeError) {
-      console.warn("⚠️ Could not set initial loading badge:", badgeError);
+      console.warn("⚠️ Could not clear loading badge:", badgeError);
     }
 
-    const result = await onboardUserIfNeeded();
-
-    if (result.success) {
-      await StorageService.set('installation_onboarding_complete', {
-        completed: true,
-        timestamp: new Date().toISOString(),
-        version: chrome.runtime.getManifest().version
-      });
-
-      try {
-        await chrome.action.setBadgeText({ text: '' });
-        await chrome.action.setTitle({ title: 'CodeMaster - Algorithm Learning Assistant' });
-      } catch (badgeError) {
-        console.warn("⚠️ Could not clear loading badge:", badgeError);
-      }
-
-      console.log("✅ Installation onboarding completed successfully");
-      if (result.warning) {
-        console.warn("⚠️ Installation onboarding completed with warnings:", result.message);
-      }
-    } else {
-      console.error("❌ Installation onboarding failed:", result.message);
-
-      try {
-        await chrome.action.setBadgeText({ text: '!' });
-        await chrome.action.setBadgeBackgroundColor({ color: '#FF0000' });
-        await chrome.action.setTitle({ title: 'CodeMaster - Setup failed. Click to try again.' });
-      } catch (badgeError) {
-        console.warn("⚠️ Could not set error badge:", badgeError);
-      }
+    console.log("✅ Installation onboarding completed successfully");
+    if (result.warning) {
+      console.warn("⚠️ Installation onboarding completed with warnings:", result.message);
     }
 
   } catch (error) {

@@ -1,333 +1,88 @@
-# 📈 Tracking Sessions
+# Tracking Sessions
 
-## Overview
+A tracking session is the container for attempts that don't belong to a guided session. If you solve a problem on LeetCode that your current session didn't ask for, the attempt is still recorded, scheduled with FSRS and counted toward node mastery. The tracking session is just the session row it is filed under.
 
-Tracking Sessions are the intelligent fallback system that captures all independent problem-solving activity outside of structured guided sessions. They operate seamlessly in the background, ensuring that every problem attempt is tracked, analyzed, and feeds back into your learning journey.
+There is no setting for it and nothing to start. All of the logic is in `SessionAttributionEngine` in `src/shared/services/attempts/attemptsService.js`, plus `trackingTopicHelpers.js`.
 
-Think of tracking sessions as your **"problem-solving safety net"** - whenever you work on problems that don't fit into planned learning sessions, tracking sessions automatically capture and organize this activity for learning insights.
+## When an attempt goes to tracking
 
-## 🎯 Purpose & Role
+`addAttempt` tries the guided session first. The attempt goes to a tracking session instead when:
 
-### Primary Functions
-1. **Universal Problem Capture:** Ensure no problem attempt goes untracked
-2. **Independent Exploration:** Support ad-hoc problem solving without session management
-3. **Pattern Analysis:** Analyze your independent learning patterns
-4. **Guided Session Generation:** Use tracking patterns to create personalized guided sessions
-5. **Learning Continuity:** Maintain comprehensive progress tracking
+- there is no `in_progress` guided session (`standard`, then `interview-like`, then `full-interview`),
+- the guided session has no problems, or its `problems` is not an array,
+- the problem is not one of the guided session's problems (matched by `leetcode_id` as a number), or
+- the problem is in the guided session but was already attempted there. The first attempt counts for the session, and re-attempts are filed under tracking.
 
-### When Tracking Sessions Activate
-Tracking sessions are created automatically when:
-- No active guided session exists
-- Current problem doesn't match guided session problems  
-- User is exploring problems independently
-- Guided session is in draft state with no problems
+Tracking attempts are stored with `source: "ad_hoc"`. Guided ones use `session_problem`.
 
-## 🔄 Session Attribution Engine
+An attempt takes the same path afterwards in both cases: `calculateLeitnerBox` (FSRS), then the attempt, problem and session are written in one transaction, then node mastery, active cells and node relationships are updated. The one difference is completion: guided sessions run `checkAndCompleteSession` after every attempt, and tracking sessions never do.
 
-The **Session Attribution Engine** intelligently routes problem attempts to the appropriate session type:
+## Which tracking session
 
-### Attribution Priority Flow
-```javascript
-// 1. Check for Active Guided Session
-const guidedSession = await getActiveGuidedSession();
+`getRecentTrackingSession(problem)` takes the most recently active `in_progress` tracking session (by `last_activity_time`) and checks whether it should rotate. If it should, the session is completed and a new one is created. If there is none, a new one is created.
 
-// 2. Problem Matching Check  
-if (guidedSession && isMatchingProblem(guidedSession, problem)) {
-  // → Route to guided session
-  return attachToGuidedSession(guidedSession, attempt, problem);
-}
+### Rotation
 
-// 3. Fallback to Tracking Session
-// → Route to tracking session for independent problem solving
-const trackingSession = await getOrCreateTrackingSession();
-return attachToTrackingSession(trackingSession, attempt, problem);
-```
+`shouldRotateTrackingSession` rotates when any of these hold:
 
-### Problem Matching Logic
-The system uses comprehensive matching to determine if a problem belongs to a guided session:
+| Trigger | Rule |
+|---|---|
+| Inactivity | 6 or more hours since the last attempt |
+| Attempt limit | 12 or more attempts already in the session |
+| Day boundary | The session was created on a different calendar day |
+| Topic change | The incoming problem shares no DS or technique node with the session's last 3 attempts, **and** the previous attempt was already off-topic (two in a row) |
+
+Topic is the problem's primary DS and technique node from `getProblemClassification`, the same vocabulary as the cell system, not LeetCode tags. A problem that can't be classified counts as related, so missing data never splits a session.
+
+On rotation, `completeTrackingSessionWithFocus` marks the old session `completed` with `completionType: "auto_completion_tracking"` and `attemptCount`. A session with no attempts is left alone. Despite the name, it no longer records focus data.
+
+## Record shape
 
 ```javascript
-// Multiple ID format matching
-const matches = [
-  sessionProblem.id === problem.id,
-  sessionProblem.leetCodeID === problem.leetCodeID,
-  sessionProblem.problemId === problem.id,
-  String(sessionProblem.leetCodeID) === String(problem.leetCodeID),
-  // ... comprehensive matching logic
-];
-```
-
-## 🔄 Auto-Rotation System
-
-Tracking sessions automatically rotate based on **optimal learning parameters**:
-
-### Rotation Triggers
-1. **Inactivity Threshold:** 6+ hours of inactivity (the point a tracking session classifies as stale)
-2. **Attempt Limit:** 12 attempts maximum per session
-3. **Daily Boundary:** New day starts new tracking session
-4. **Topic Change:** two consecutive attempts that share no DS or technique node with the session's last 3 attempts (`trackingTopicHelpers.js`). Unclassified problems never trigger a split.
-
-### Optimal Parameters
-```javascript
-const optimalParameters = {
-  maxAttempts: 12,           // Problem attempt limit
-  maxActiveHours: 6,         // Active session duration
-  inactivityThreshold: 6,    // Hours before rotation
-  topicWindow: 3             // Recent attempts a new problem is compared against
-};
-```
-
-### Rotation Logic
-```javascript
-// Rotation decision factors
-const shouldRotate = (session, hoursStale, attemptCount, problem) => {
-  if (hoursStale >= 6) return true;           // Inactivity trigger
-  if (attemptCount >= 12) return true;        // Attempt limit
-  if (crossedDayBoundary()) return true;      // Daily boundary
-  if (shouldSplitOnTopic(session.attempts, problem)) return true; // Topic change
-  return false;
-};
-```
-
-## 🎯 Focus Determination & Completion
-
-When tracking sessions rotate, they undergo **intelligent completion** with focus analysis:
-
-### Focus Integration Process
-1. **Completion Trigger:** Auto-rotation conditions met
-2. **Focus Analysis:** `TagService.getCurrentLearningState()` (`FocusCoordinationService.getFocusDecision()` was removed — see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`)
-3. **Session Completion:** Mark as completed with focus data
-4. **Learning Integration:** Feed insights back into adaptive system
-
-### Completion Data Structure
-```javascript
-const completionData = {
-  status: 'completed',
-  completionType: 'auto_completion_tracking',
-  attemptCount: session.attempts.length,
-  sessionFocus: {
-    recommendedTags: focusDecision.recommendedTags,
-    focusReasoning: focusDecision.reasoning,
-    focusCoordination: focusDecision
-  }
-};
-```
-
-## 🚀 Session Generation from Tracking Activity
-
-The system analyzes tracking sessions to generate personalized guided sessions:
-
-### Auto-Generation Triggers
-- **Minimum Activity:** 4+ attempts in last 48 hours  
-- **No Active Session:** No existing guided session
-- **Pattern Recognition:** Sufficient data for adaptive session creation
-
-### Pattern Analysis Process
-```javascript
-// Analyze tracking patterns
-const analysisData = {
-  problemIds: [...new Set(attempts.map(a => a.problemId))],
-  difficulties: attempts.map(a => a.difficulty || 'Medium'),
-  tags: attempts.flatMap(a => a.tags || []),
-  successRates: calculateSuccessRatesByTag(attempts),
-  timePatterns: analyzeTimingPatterns(attempts)
-};
-
-// Generate adaptive session config
-const sessionConfig = {
-  sessionLength: Math.min(Math.max(5, uniqueProblems), 12),
-  difficultyDistribution: buildDifficultyDistribution(difficulties),
-  focusAreas: getTopTags(tags, 3),
-  seedFromAttempts: uniqueProblemIds
-};
-```
-
-### Generated Session Metadata
-```javascript
-const generatedSession = {
-  // ... standard session fields
-  metadata: {
-    generatedFromTracking: true,
-    sourceAttempts: problemIds,
-    analysisData: {
-      attemptCount: attempts.length,
-      uniqueProblems: problemIds.length,
-      topDifficulty: mostCommonDifficulty,
-      topTags: topThreeTags
-    }
-  }
-};
-```
-
-## 📊 Analytics & Insights
-
-### Tracking Session Analytics
-Tracking sessions provide unique insights into learning behavior:
-
-1. **Independent Learning Patterns:** What users study on their own
-2. **Exploration Trends:** Topics users investigate beyond guided curriculum  
-3. **Problem Discovery:** How users find and engage with new problems
-4. **Transfer Metrics:** Relationship between tracking and guided session performance
-
-### Dashboard Integration
-```javascript
-// Separate tracking session analytics
-const trackingSessions = sessions.filter(s => s.sessionType === 'tracking');
-const trackingMetrics = {
-  sessionCount: trackingSessions.length,
-  avgSessionLength: calculateAverageLength(trackingSessions),
-  topExploredTags: getTopTags(trackingAttempts),
-  explorationRate: calculateExplorationRate(trackingSessions)
-};
-```
-
-### Transfer Analysis
-The system tracks "transfer" from independent exploration to structured learning:
-- Users with both tracking and guided sessions
-- Effectiveness of guided sessions generated from tracking data
-- Problem overlap between tracking exploration and guided curriculum
-
-## 🏗️ Technical Architecture
-
-### Key Components
-
-#### Session Attribution Engine (`attemptsService.js`)
-- **Problem Matching:** Comprehensive ID matching logic
-- **Session Routing:** Intelligent attribution to appropriate session type
-- **Activity Updates:** Session timestamp management
-
-#### Tracking Session Lifecycle  
-- **Creation:** `createTrackingSession()` - On-demand session creation
-- **Management:** Activity tracking and rotation monitoring
-- **Completion:** Focus determination and analytics capture
-
-#### Database Schema
-```javascript
-// Tracking session structure
 {
-  id: string,
-  sessionType: 'tracking',        // Distinguishing identifier  
-  date: string,                   // Creation timestamp
-  status: 'in_progress',          // Always active until rotated
-  problems: [],                   // Empty - no predefined problems
-  attempts: [],                   // Accumulated problem attempts
-  lastActivityTime: string,       // For rotation logic
+  id,                          // uuid
+  date,                        // creation time, used for the day boundary
+  status,                      // 'in_progress', then 'completed' on rotation
+  last_activity_time,          // used for inactivity
+  session_type: 'tracking',
+  problems: [],                // always empty
+  attempts: [],                // { attempt_id, problem_id, leetcode_id, success, time_spent, perceived_difficulty, source }
   metadata: {
-    optimalParameters: {
-      maxAttempts: 12,
-      maxActiveHours: 6,
-      inactivityThreshold: 6,
-      topicWindow: 3
-    }
+    optimalParameters: { maxAttempts: 12, maxActiveHours: 6, inactivityThreshold: 6, topicWindow: 3 }
   }
 }
 ```
 
-## 🔄 Session Compatibility
+`metadata.optimalParameters` is a record of the values in force when the session was created. Rotation reads the constants in code (`TRACKING_INACTIVITY_HOURS`, `TOPIC_WINDOW`, and the literal 12), not this field. `maxActiveHours` is not read anywhere. To change a threshold, edit the code.
 
-### Compatibility Rules
-- **Tracking ↔ Standard:** Compatible - can be resumed interchangeably
-- **Tracking ↔ Interview:** Not compatible - separate session types
-- **Multiple Tracking:** Only one active tracking session at a time
+## Staleness and compatibility
 
-### Classification System
-```javascript
-const classifyTrackingSession = (hoursStale) => {
-  if (hoursStale > 6) return 'tracking_stale';
-  return 'tracking_active';
-};
+- `classifyTrackingSession`: `tracking_active` up to 6 hours idle, `tracking_stale` after. The 6-hour figure matches the rotation trigger.
+- A tracking session is compatible with `standard` requests and the reverse (`SessionService.isSessionTypeCompatible`), and with nothing else. See [session-types.md](session-types.md).
 
-const standardModes = ['standard', 'tracking']; // Compatible modes
-```
+## In the dashboard
 
-## 🎮 User Experience
+`calculateTrackingAdoptionMetrics` in `dashboardSessionMetricsHelpers.js` reads tracking sessions:
 
-### Seamless Operation
-- **Invisible Management:** Users don't manually create tracking sessions
-- **Automatic Attribution:** Problems are automatically assigned to tracking sessions
-- **Background Rotation:** Sessions rotate without user interruption
-- **Continuous Learning:** All activity contributes to learning insights
+- With no tracking sessions it reports no tracking activity.
+- With tracking sessions but no guided ones, it counts tracking attempts and suggests solving 4 before guided sessions "unlock". That is advice text only. Nothing is unlocked or generated.
+- With both, `transferRate` is the percentage of all sessions that are guided. It is a ratio of session counts, not a measure of whether independent practice helped.
 
-### Activity Flow
-1. **Problem Attempt:** User works on any problem
-2. **Attribution Check:** System checks for guided session match
-3. **Tracking Assignment:** Non-matching problems go to tracking session
-4. **Background Analysis:** Tracking data feeds into learning algorithms
-5. **Insight Generation:** Patterns inform future session recommendations
+## What it does not do
 
-## 🔧 Configuration & Customization
+Earlier versions of this document described features that the code does not have:
 
-### Optimal Parameters (Configurable)
-```javascript
-// Tracking session rotation settings
-const TRACKING_CONFIG = {
-  MAX_ATTEMPTS: 12,              // Problems per session
-  MAX_ACTIVE_HOURS: 6,           // Active session duration
-  INACTIVITY_THRESHOLD: 6,       // Hours before rotation
-  TOPIC_WINDOW: 3                // Recent attempts compared for topic change
-};
-```
+- **No guided session is generated from tracking activity.** The `tracking_only_user` classification exists and maps to a `refresh_guided_session` action, but the only consumer of recommended actions is the stalled-session report from `detectStalledSessions` in `sessionHandlers.js`, which reports and does not act.
+- **No focus coordination.** `FocusCoordinationService` is gone and rotation does not consult node mastery.
+- **No "transfer analysis"** beyond the ratio above.
 
-### Monitoring Tools
-```javascript
-// Debug tracking session state
-const trackingStatus = await getTrackingSessionStatus();
-console.log('Tracking session status:', trackingStatus);
+If you want tracking to feed session building, that is new work. What the system already does with tracking attempts is the same as for any attempt: FSRS scheduling, node mastery and cell progress, which are what shape the next guided session.
 
-// Check rotation criteria
-const rotationCheck = shouldRotateTrackingSession(session);
-console.log('Should rotate:', rotationCheck);
-```
+## Troubleshooting
 
-## 🚨 Troubleshooting
-
-### Common Issues
-
-#### Tracking Sessions Not Capturing Attempts
-- **Check Attribution Logic:** Problem matching may be failing
-- **Verify Session Creation:** Tracking session creation might be blocked
-- **Database Issues:** IndexedDB connectivity problems
-
-#### Sessions Not Rotating  
-- **Activity Timestamps:** Verify `lastActivityTime` updates
-- **Rotation Logic:** Check threshold calculations
-- **Session Status:** Ensure sessions are marked properly
-
-#### Generated Sessions Poor Quality
-- **Insufficient Data:** Need 4+ attempts for reliable patterns
-- **Pattern Analysis:** Check tag frequency and difficulty distribution
-- **Config Issues:** Verify session generation parameters
-
-### Debug Commands
-```javascript
-// Check session attribution
-const attribution = await SessionAttributionEngine.getRecentTrackingSession();
-console.log('Current tracking session:', attribution);
-
-// View rotation status  
-const rotationData = SessionAttributionEngine.shouldRotateTrackingSession(session);
-console.log('Rotation analysis:', rotationData);
-
-// Check focus determination -- FocusCoordinationService.getFocusDecision()
-// was removed; TagService.getCurrentLearningState() is the current source
-const focus = await TagService.getCurrentLearningState();
-console.log('Focus decision:', focus);
-```
-
-## 🎯 Best Practices
-
-### For Users
-1. **Explore Freely:** Tracking sessions capture all independent problem solving
-2. **Trust the System:** Let automatic rotation manage session boundaries  
-3. **Review Insights:** Check generated sessions from your tracking patterns
-4. **Maintain Activity:** Regular problem solving improves pattern recognition
-
-### For Developers  
-1. **Monitor Attribution:** Ensure problems are correctly routed
-2. **Optimize Rotation:** Fine-tune parameters for optimal learning boundaries
-3. **Focus Integration:** Leverage focus determination for better insights
-4. **Analytics Quality:** Ensure tracking data feeds meaningful analytics
-
----
-
-Tracking Sessions provide the intelligent foundation that ensures comprehensive learning capture while operating invisibly in the background, turning independent problem exploration into structured learning insights.
+| Symptom | Check |
+|---|---|
+| Attempts not appearing in any session | `addAttempt` returned `{ error }`. It needs the problem, and attempt data with at least one of `success`, `timeSpent`, `difficulty`, `timestamp`. |
+| A problem from today's session landed in tracking | It was a re-attempt, or the session's `problems` entry has a different `leetcode_id`. Look for `Re-attempt detected` in the service worker log. |
+| Tracking sessions rotate too often | Day boundary and topic change both rotate before the 12-attempt limit. Check `shouldSplitOnTopic` against the last 3 attempts. |
+| Tracking session never completes | It completes only on rotation, which happens on the next tracking attempt after a trigger. An idle session stays `in_progress` until then. |

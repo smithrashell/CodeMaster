@@ -1,547 +1,204 @@
-# Adaptive Session System
+# Adaptive Sessions
 
-CodeMaster's adaptive session system creates personalized learning experiences by analyzing your performance patterns, mastery levels, and learning preferences to deliver optimal problem selection and session structure.
+CodeMaster builds each session from three inputs: how your recent sessions went, which reviews are due, and which DS×technique cells you are working in. Nothing here is a model or a service of its own. It is a short pipeline of plain functions, and the snippets below are copied from the source. The file is named in the text around each one.
 
-## Overview
-
-Unlike static problem sets, adaptive sessions dynamically adjust based on:
-- **Current mastery levels** across algorithm patterns
-- **Recent performance trends** and learning velocity  
-- **Spaced repetition schedule** from the Leitner system
-- **Learning goals** and focus areas
-- **Session history** and preferences
-
-## Session Creation Algorithm
-
-### Multi-Factor Problem Selection
+Session creation starts at `ProblemService.createSession()` in `src/shared/services/problem/problemService.js`:
 
 ```javascript
-const adaptiveSessionConfig = {
-  // Core parameters
-  targetProblemCount: 10,
-  difficultyMix: "progressive",    // easy-to-hard, mixed, challenging
-  reviewRatio: 0.3,               // 30% review, 70% new problems
-  
-  // Mastery-based selection
-  focusWeakAreas: true,           // Prioritize struggling tags
-  masteryThreshold: 0.6,          // Below this = needs practice
-  
-  // Personalization
-  timeAvailable: 45,              // Minutes available
-  preferredDifficulty: ["Easy", "Medium"], 
-  avoidRecentProblems: 7,         // Days to avoid repeating
-  
-  // Learning objectives
-  interviewPrep: false,           // Interview-focused selection
-  deepLearning: true,             // Conceptual understanding vs speed
-  explorationMode: false          // Try new algorithm patterns
+async createSession() {
+  const settings = await buildAdaptiveSessionSettings();
+  return await this.fetchAndAssembleSessionProblems(settings);
+},
+```
+
+Step one decides *how big and how hard* the session is. Step two fills it with problems.
+
+## Step 1: session settings
+
+`buildAdaptiveSessionSettings()` in `src/shared/db/stores/sessions.js` reads your settings and the persisted `session_state`, measures recent performance, and returns:
+
+```javascript
+return {
+  sessionLength,
+  numberOfNewProblems,
+  currentAllowedTags: allowedTags,
+  currentDifficultyCap: finalDifficultyCap,
+  newProblemDifficultyCap,
+  userFocusAreas,
+  sessionState: updatedSessionState,
+  isOnboarding: onboarding,
+  maxHardProblems,
+  isAutoNewProblems: settings.numberofNewProblemsPerSession === 'auto',
 };
 ```
 
-### Intelligent Tag Selection
+`currentAllowedTags` is a historical name. It now holds DS and technique **node ids** (the fallback is `"array"`).
 
-The system analyzes your tag mastery to identify optimal learning targets:
+### Performance inputs
 
-```javascript
-// Tag prioritization algorithm
-const getOptimalTagMix = async (userMasteryData) => {
-  const tagAnalysis = userMasteryData.map(tag => ({
-    name: tag.name,
-    mastery: tag.masteryLevel,
-    recentActivity: tag.lastPracticed,
-    learningVelocity: tag.improvementRate,
-    importance: getTagImportance(tag.name), // Core, Fundamental, Advanced
-    
-    // Calculated priority scores
-    urgency: calculateUrgencyScore(tag),
-    potential: calculateLearningPotential(tag),
-    readiness: calculateReadinessScore(tag)
-  }));
+The last 5 rows of `session_analytics` (`getRecentSessionAnalytics(5)`) produce:
 
-  // Select optimal mix of tags
-  return {
-    focus: tagAnalysis.filter(t => t.urgency > 0.7).slice(0, 2),      // Need immediate attention
-    practice: tagAnalysis.filter(t => t.potential > 0.6).slice(0, 2), // Good learning opportunity  
-    review: tagAnalysis.filter(t => t.mastery > 0.8).slice(0, 1),     // Maintain mastery
-    explore: tagAnalysis.filter(t => t.readiness > 0.5).slice(0, 1)   // Ready for new concepts
-  };
-};
-```
+- **accuracy**: from the most recent session. If that session has attempts at your current difficulty cap, only those attempts count; otherwise overall accuracy is used. With no history it defaults to `0.5`.
+- **efficiency score**: `1 - avg_time / 1800`, clamped to 0.3-1.0.
+- **performance trend** (`analyzePerformanceTrend` in `sessionEscapeHatchHelpers.js`): `sustained_excellence` (average at least 0.85 and the last 2 sessions at least 0.9), `improving` (average at least 0.7, and the latest session beats the one two back), `struggling` (average below 0.5), or `stable`.
+- **new-problem accuracy**: rolling average of `new_problem_accuracy` over those sessions, so reviews do not mask how new material is going.
 
-## Adaptive Difficulty Progression
+### Session length
 
-### Progressive Challenge Scaling
-
-Sessions adapt difficulty based on your current performance zone:
+`computeSessionLength` in `sessionAdaptiveHelpers.js` starts from your session-length setting (`auto` counts as 4) and scales it:
 
 ```javascript
-const calculateOptimalDifficulty = (userPerformance, sessionProgress) => {
-  const { recentAccuracy, avgSolveTime, confidenceLevel } = userPerformance;
-  const { problemsCompleted, currentStreak } = sessionProgress;
-  
-  // Dynamic difficulty zones
-  if (recentAccuracy > 0.85 && confidenceLevel > 0.8) {
-    return "challenge-zone";     // Push boundaries with harder problems
-  } else if (recentAccuracy > 0.65) {
-    return "growth-zone";        // Optimal learning difficulty
-  } else {
-    return "comfort-zone";       // Build confidence with manageable problems
-  }
-};
-
-// Difficulty progression within session
-const sessionDifficultyPath = {
-  "comfort-zone": ["Easy", "Easy", "Medium", "Easy"],
-  "growth-zone": ["Easy", "Medium", "Medium", "Hard", "Medium"], 
-  "challenge-zone": ["Medium", "Hard", "Hard", "Medium", "Hard"]
-};
-```
-
-### Context-Aware Problem Ordering
-
-Problems within a session are ordered for optimal learning flow. **Note:** `optimizeSessionOrder` below is illustrative pseudocode — no function by this name exists in the codebase; it was never implemented as shown. If you're looking for the real ordering logic, search `problemServiceSession.js`/`sessionsAdaptive.js` instead.
-
-```javascript
-const optimizeSessionOrder = (selectedProblems, userContext) => {
-  return selectedProblems.sort((a, b) => {
-    // Warm-up: Start with familiar patterns
-    if (a.boxLevel > b.boxLevel) return -1;
-
-    // Conceptual grouping: Similar algorithms together (cell, not a flat tag)
-    if (a.cell === b.cell) {
-      return a.difficulty.localeCompare(b.difficulty); // Easy to hard within cell
-    }
-    
-    // Energy management: Hard problems in middle of session
-    const aComplexity = calculateCognitiveLoad(a);
-    const bComplexity = calculateCognitiveLoad(b);
-    
-    return getOptimalPosition(aComplexity) - getOptimalPosition(bComplexity);
-  });
-};
-```
-
-## Session Adaptation During Practice
-
-### Real-Time Performance Monitoring
-
-Sessions adapt as you work through problems:
-
-```javascript
-const monitorSessionProgress = (sessionState, currentProblem, userAction) => {
-  const adaptations = [];
-  
-  // Performance tracking
-  if (sessionState.recentAccuracy < 0.5) {
-    adaptations.push({
-      type: "difficulty-reduction",
-      reason: "Struggling with current difficulty level",
-      action: "Replace remaining hard problems with medium/easy"
-    });
-  }
-  
-  // Time management
-  if (sessionState.avgTimePerProblem > sessionState.targetTime * 1.5) {
-    adaptations.push({
-      type: "hint-availability", 
-      reason: "Taking longer than expected",
-      action: "Enable progressive hint system"
-    });
-  }
-  
-  // Engagement optimization
-  if (sessionState.consecutiveSkips > 2) {
-    adaptations.push({
-      type: "content-refresh",
-      reason: "Multiple skips indicate poor problem fit", 
-      action: "Replace next problems with different tag focus"
-    });
-  }
-  
-  return adaptations;
-};
-```
-
-### Dynamic Session Extension
-
-Sessions can adapt their length based on performance and engagement:
-
-```javascript
-const evaluateSessionContinuation = (sessionMetrics, userEngagement) => {
-  const { accuracy, momentum, timeRemaining } = sessionMetrics;
-  const { focusLevel, satisfactionScore } = userEngagement;
-  
-  // Suggest continuation if in flow state
-  if (accuracy > 0.8 && momentum > 0.7 && focusLevel > 0.8) {
-    return {
-      recommendation: "extend",
-      reason: "You're in the zone! Consider 2-3 more problems?",
-      suggestedProblems: generateBonusProblems(sessionMetrics)
-    };
-  }
-  
-  // Suggest early wrap-up if struggling
-  if (accuracy < 0.4 && satisfactionScore < 0.3) {
-    return {
-      recommendation: "wrap-up",
-      reason: "Take a break and come back refreshed",
-      reviewSuggestion: "Review the problems you found challenging"
-    };
-  }
-  
-  return { recommendation: "continue" };
-};
-```
-
-## Learning Context Integration
-
-### Historical Performance Analysis
-
-Sessions consider your learning journey across time:
-
-```javascript
-const analyzeRecentTrends = async (userId, lookbackDays = 14) => {
-  const recentSessions = await getSessionHistory(userId, lookbackDays);
-  
-  return {
-    // Performance trends
-    accuracyTrend: calculateTrend(recentSessions.map(s => s.accuracy)),
-    speedTrend: calculateTrend(recentSessions.map(s => s.avgTime)),
-    difficultyProgression: trackDifficultyProgression(recentSessions),
-    
-    // Learning patterns
-    strongTags: identifyConsistentSuccesses(recentSessions),
-    strugglingTags: identifyConsistentChallenges(recentSessions), 
-    emergingMastery: detectBreakthroughs(recentSessions),
-    
-    // Session preferences
-    optimalSessionLength: calculateOptimalLength(recentSessions),
-    preferredDifficultyCurve: identifyPreferredProgression(recentSessions),
-    mostProductiveTime: identifyProductivePatterns(recentSessions)
-  };
-};
-```
-
-### Multi-Session Learning Arcs
-
-Adaptive sessions consider longer learning arcs across multiple sessions:
-
-```javascript
-const planLearningArc = async (userGoals, currentMastery, timeframe) => {
-  const learningPath = [];
-  
-  for (let week = 1; week <= timeframe; week++) {
-    const weeklyFocus = determineFocusForWeek(week, userGoals, currentMastery);
-    
-    learningPath.push({
-      week,
-      primaryFocus: weeklyFocus.main,           // "Array fundamentals"
-      secondaryFocus: weeklyFocus.secondary,    // "Hash Table applications"  
-      reviewEmphasis: weeklyFocus.review,       // Problems to reinforce
-      difficultyTarget: weeklyFocus.difficulty, // Target difficulty mix
-      
-      // Session recommendations
-      sessionsPerWeek: calculateOptimalFrequency(userGoals),
-      avgSessionLength: calculateOptimalDuration(userGoals),
-      specialSessions: weeklyFocus.special      // "Algorithm deep-dive", "Speed practice"
-    });
-  }
-  
-  return learningPath;
-};
-```
-
-## Specialized Session Types
-
-### Interview Preparation Mode
-
-Optimized sessions for technical interview preparation:
-
-```javascript
-const interviewPrepSession = {
-  // Problem selection criteria
-  tags: ["Array", "String", "Hash Table", "Two Pointers", "Sliding Window"],
-  companies: ["Google", "Amazon", "Microsoft", "Meta", "Apple"],
-  difficulty: ["Easy", "Medium"], // 80% Medium, 20% Easy
-  frequency: "high",              // Popular interview problems
-  
-  // Session structure
-  timeConstraints: true,          // Enforce strict time limits
-  whiteboardMode: true,          // No IDE autocompletion
-  communicationPractice: true,    // Prompts for explaining approach
-  
-  // Adaptive elements
-  patternRecognition: true,       // Focus on recognizing common patterns
-  optimalSolutionPath: true,      // Guide toward optimal solutions
-  followUpQuestions: true         // Practice handling variations
-};
-```
-
-### Deep Learning Mode
-
-Sessions focused on conceptual understanding:
-
-```javascript
-const deepLearningSession = {
-  // Extended exploration
-  problemsPerConcept: 3,          // Multiple problems per algorithm
-  conceptualConnections: true,    // Highlight relationships between problems
-  implementationVariants: true,  // Different approaches to same problem
-  
-  // Learning support
-  strategicHints: "progressive",  // Socratic method guidance
-  conceptualQuestions: true,      // "Why does this work?" prompts
-  timeConstraints: false,         // No artificial time pressure
-  
-  // Mastery validation
-  teachBack: true,               // Explain solution to validate understanding
-  edgeCaseExploration: true,     // Consider boundary conditions
-  complexityAnalysis: true       // Analyze time/space complexity
-};
-```
-
-### Speed Practice Mode
-
-Sessions optimized for solving problems quickly:
-
-```javascript
-const speedPracticeSession = {
-  // Rapid-fire format
-  timeConstraints: "aggressive",  // Shorter than normal time limits
-  quickStart: true,              // Skip lengthy problem reading
-  patternDrills: true,           // Focus on pattern recognition speed
-  
-  // Efficiency focus
-  implementationSpeed: true,      // Optimize coding velocity  
-  testCaseStrategy: true,        // Quick validation approaches
-  debuggingEfficiency: true,     // Rapid error identification
-  
-  // Performance feedback
-  timeTracking: "detailed",      // Track time per phase (read, think, code, test)
-  speedMetrics: true,           // Compare to previous attempts
-  efficiencyTips: true          // Suggestions for improvement
-};
-```
-
-## Personalization Features
-
-### Learning Style Adaptation
-
-The system adapts to different learning preferences:
-
-```javascript
-const learningStyleAdaptations = {
-  visual: {
-    diagramHints: true,           // Visual problem representations
-    stepByStepVisualization: true, // Algorithm execution visualization
-    patternHighlighting: true     // Visual pattern recognition aids
-  },
-  
-  analytical: {
-    mathematicalProofs: true,     // Formal algorithm analysis
-    complexityDerivations: true,  // Step-by-step complexity analysis  
-    systematicApproach: true      // Structured problem-solving frameworks
-  },
-  
-  practical: {
-    realWorldApplications: true,  // Connect algorithms to practical uses
-    implementationFocus: true,    // Emphasize coding over theory
-    testDrivenApproach: true      // Start with test cases
-  },
-  
-  experimental: {
-    explorationMode: true,        // Try different approaches
-    failureTolerance: "high",     // Encourage experimentation
-    creativeSolutions: true       // Reward novel approaches
-  }
-};
-```
-
-### Goal-Oriented Customization
-
-Sessions adapt based on stated learning objectives:
-
-```javascript
-const goalBasedCustomization = {
-  "technical-interviews": {
-    timeConstraints: "strict",
-    communicationPractice: true,
-    commonPatterns: "emphasized",
-    companySpecific: true
-  },
-  
-  "competitive-programming": {
-    difficultyProgression: "aggressive", 
-    speedOptimization: true,
-    edgeCaseHandling: "comprehensive",
-    advancedAlgorithms: true
-  },
-  
-  "concept-mastery": {
-    depthOverBreadth: true,
-    conceptualConnections: "emphasized",
-    implementationVariations: true,
-    teachingMode: true
-  },
-  
-  "job-preparation": {
-    industryRelevance: true,
-    practicalApplications: "highlighted",
-    codeReview: true,
-    bestPractices: "emphasized"
-  }
-};
-```
-
-## Analytics & Insights
-
-### Session Performance Analysis
-
-Detailed analytics help improve future session adaptation:
-
-```javascript
-const sessionAnalytics = {
-  // Effectiveness metrics
-  learningEfficiency: 0.78,      // Knowledge gained per minute
-  retentionRate: 0.85,          // Problems remembered after 1 week
-  transferRate: 0.72,           // Ability to apply to similar problems
-  
-  // Engagement metrics
-  completionRate: 0.93,         // Percentage of sessions completed
-  satisfactionScore: 4.2,       // User rating (1-5)
-  flowStateFrequency: 0.65,     // Percentage of time in optimal challenge zone
-  
-  // Adaptation effectiveness
-  difficultyAccuracy: 0.88,     // How well difficulty matched ability
-  contentRelevance: 0.91,       // How relevant problems felt to goals
-  timingOptimization: 0.76      // How well session timing matched preferences
-};
-```
-
-### Continuous Improvement Loop
-
-The system continuously refines its adaptation algorithms:
-
-```javascript
-const improvementLoop = {
-  // Data collection
-  performanceTracking: "comprehensive",
-  userFeedback: "continuous",
-  outcomeAnalysis: "longitudinal",
-  
-  // Algorithm refinement
-  modelUpdating: "weekly",
-  parameterTuning: "based-on-outcomes",
-  featureEngineering: "data-driven",
-  
-  // Validation
-  abTesting: "controlled",
-  crossValidation: "temporal",
-  userStudies: "periodic"
-};
-```
-
-## Implementation Details
-
-### Session Builder Architecture
-
-Located in `chrome-extension-app/src/shared/services/problemService.js`:
-
-```javascript
-export const createAdaptiveSession = async (userPreferences, constraints) => {
-  // 1. Analyze current user state
-  const userContext = await analyzeUserContext(userPreferences);
-  
-  // 2. Generate problem candidates
-  const candidates = await generateProblemCandidates(userContext, constraints);
-  
-  // 3. Apply adaptive selection
-  const selectedProblems = await adaptiveSelection(candidates, userContext);
-  
-  // 4. Optimize session structure
-  const sessionStructure = optimizeSessionStructure(selectedProblems, userContext);
-  
-  // 5. Create session with metadata
-  return await SessionService.buildSession({
-    problems: sessionStructure.problems,
-    metadata: {
-      adaptationStrategy: sessionStructure.strategy,
-      expectedOutcomes: sessionStructure.predictions,
-      adaptationPoints: sessionStructure.adaptationTriggers
-    }
-  });
-};
-```
-
-### Real-Time Adaptation Engine
-
-```javascript
-class SessionAdaptationEngine {
-  constructor(sessionId) {
-    this.sessionId = sessionId;
-    this.adaptationHistory = [];
-    this.performanceBuffer = new CircularBuffer(5); // Last 5 problems
-  }
-  
-  async onProblemComplete(problemId, performance) {
-    // Update performance buffer
-    this.performanceBuffer.add(performance);
-    
-    // Check for adaptation triggers
-    const adaptations = await this.evaluateAdaptationNeeds();
-    
-    // Apply adaptations
-    for (const adaptation of adaptations) {
-      await this.applyAdaptation(adaptation);
-    }
-    
-    // Log for learning
-    this.adaptationHistory.push({
-      timestamp: Date.now(),
-      trigger: performance,
-      adaptations: adaptations
-    });
-  }
-  
-  async evaluateAdaptationNeeds() {
-    const recentPerformance = this.performanceBuffer.getRecent();
-    const adaptations = [];
-    
-    // Performance-based adaptations
-    if (this.detectStruggling(recentPerformance)) {
-      adaptations.push(this.createDifficultyReduction());
-    }
-    
-    if (this.detectFlowState(recentPerformance)) {
-      adaptations.push(this.createDifficultyIncrease());
-    }
-    
-    // Time-based adaptations
-    if (this.detectTimeStress(recentPerformance)) {
-      adaptations.push(this.createTimeExtension());
-    }
-    
-    return adaptations;
-  }
+if (accWeight >= 0.9) {
+  lengthMultiplier = 1.25;
+} else if (accWeight >= 0.7) {
+  lengthMultiplier = 1.0;
+} else if (accWeight < 0.5) {
+  lengthMultiplier = 0.8;
 }
 ```
 
-## Best Practices
+The trend then adds to it: up to +60% for sustained excellence (0.15 per consecutive excellent session), +10% when improving, -0.2 when struggling, and a small bonus for stable strong accuracy. When both accuracy and efficiency are above 0.8 the result is multiplied by another 1.1. The result is clamped to **3-8 problems** (up to 12 during sustained excellence, though the ceiling below still applies).
 
-### For Optimal Adaptation
+Three limits apply afterward:
 
-1. **Honest Self-Assessment**: Accurate goal setting improves session quality
-2. **Consistent Practice**: Regular sessions provide better adaptation data
-3. **Feedback Provision**: Rating sessions helps refine future adaptations
-4. **Goal Updates**: Update learning objectives as skills develop
-5. **Trust the Process**: Allow the system to challenge you appropriately
+1. **Your setting is a ceiling.** `applySessionLengthPreference` takes `Math.min(adaptiveLength, userPreferredLength)`, so adaptive can shorten a session but never exceed what you chose. With the setting on `auto` there is no ceiling.
+2. **Gap or low accuracy caps it at 5.** If you have been away more than 4 days, or accuracy is under 50%, the session is at most 5 problems.
+3. **Interview insights** (recent interview-mode transfer results) can nudge it by `sessionLengthAdjustment`, still within 3-8.
 
-### Common Adaptation Patterns
+### New-problem count
 
-- **Plateau Breaking**: System detects performance plateaus and introduces new challenges
-- **Confidence Building**: After struggling periods, easier problems rebuild confidence
-- **Skill Bridging**: Problems chosen to connect existing knowledge to new concepts
-- **Weakness Targeting**: Concentrated practice on identified weak areas
-- **Strength Leveraging**: Using strong areas to tackle related challenging concepts
+`calculateNewProblems` picks how many slots are new material, using new-problem accuracy when it exists:
 
-The adaptive session system represents the core intelligence of CodeMaster, continuously learning from your interactions to provide increasingly personalized and effective learning experiences.
+```javascript
+if (signal >= 0.85) {
+  numberOfNewProblems = Math.min(5, Math.floor(sessionLength / 2));
+} else if (signal < 0.6) {
+  numberOfNewProblems = 1;
+} else {
+  numberOfNewProblems = Math.floor(sessionLength * 0.3);
+}
+```
+
+Your "new problems per session" setting caps it, interview insights can adjust it, and the result is never below 1 (`MIN_NEW_PROBLEMS_PER_SESSION` in `sessionConstants.js`).
+
+### Hard-problem cap
+
+`calculateMaxHardProblems` limits Hard problems by recent accuracy: 20% of the session below 50% accuracy, 30% below 75%, otherwise 40%, always at least 1. During onboarding it is 0.
+
+### Onboarding
+
+`SessionLimits` (`src/shared/utils/session/sessionLimits.js`) treats you as onboarding until you complete **1 session**. Onboarding sessions are capped at 6 problems, use one focus node, cap difficulty at Easy, allow no Hard problems, and skip all reviews, so every slot is a new problem. If you set an explicit new-problems number it is also capped at 4 (`applyOnboardingSettings`).
+
+## Difficulty caps
+
+The session carries two caps, both stored in `session_state`:
+
+- `current_difficulty_cap` applies to reviews and the session overall.
+- `new_problem_difficulty_cap` applies only to new problems, so a bad run on new material does not shrink your review difficulty.
+
+Your **Max Difficulty** setting (`Easy`, `Medium`, `Hard` or `all`) is a hard ceiling over both (`applyUserDifficultyCeiling`).
+
+**Promotion** runs when a session completes (`evaluateDifficultyProgression` in `sessions.js`, called from `sessionAnalyticsHelpers.js`). From `evaluatePromotion` in `sessionEscapeHatchHelpers.js`:
+
+```javascript
+const standardPromotion = problemsAtDifficulty >= 4 && accuracy >= 0.8;
+const stagnationEscape = problemsAtDifficulty >= 8;
+```
+
+So Easy moves to Medium, and Medium to Hard, after 4 problems at the cap with 80% accuracy, or after 8 problems regardless of accuracy (the "stagnation escape hatch", so a plateau cannot hold you forever).
+
+**Demotion** (`checkForDemotion`): if each of your last 3 sessions was under 50% accuracy, the cap drops one level.
+
+**New-problem cap** (`checkNewProblemDifficultyAdjustment`): two consecutive sessions under 60% new-problem accuracy lower it one level; two at 75% or better raise it one level, never above `current_difficulty_cap`.
+
+## Step 2: assembling the session
+
+`fetchAndAssembleSessionProblems` fills slots in a fixed priority order:
+
+| Priority | What | Source |
+|---|---|---|
+| 1 | **Triggered reviews**: up to 2 already-mastered problems related to problems you recently failed | `addTriggeredReviewsToSession` |
+| 2 | **Learning reviews**: due problems in box 1-5 | `addReviewProblemsToSession` |
+| 3 | **New problems** from your active cells | `addNewProblemsToSession` |
+| 4 | **Passive reviews**: due problems in box 6-8, only if the session is still not full | `addPassiveMasteredReviews` |
+| fallback | Any available problem | `addFallbackProblems` |
+
+All in `src/shared/services/problem/problemServiceSession.js`.
+
+### Reviews take whatever new problems do not
+
+```javascript
+export function getReviewSlotCount(remainingSlots, numberOfNewProblems, pauseNewProblems = false) {
+  if (pauseNewProblems) return Math.max(0, remainingSlots);
+  if (numberOfNewProblems === undefined || numberOfNewProblems === null) {
+    return Math.ceil(remainingSlots * LEGACY_REVIEW_SHARE);
+  }
+  const newReserve = Math.max(MIN_NEW_PROBLEMS_PER_SESSION, numberOfNewProblems);
+  return Math.max(0, remainingSlots - newReserve);
+}
+```
+
+Due reviews are ordered by `rankDueReviews` (in `cellProblemSelection.js`): reviews at least one full box interval overdue come first, then cell affinity, then lowest predicted recall. Ranking only chooses which due reviews get a slot. It never delays one. Reviews that would break the Hard cap or your difficulty ceiling are filtered out before slots are counted.
+
+### When new problems pause
+
+`evaluateNewProblemGate` (`src/shared/services/problem/newProblemGate.js`) makes a session **review-only** in two cases:
+
+- **Backlog**: clearing the due learning reviews would take more than `MAX_WEEKS_TO_CLEAR = 4` weeks at your own pace (measured over the weeks before your last attempt, so a break does not count as zero throughput).
+- **Return after a gap**: `RETURN_GAP_DAYS = 30` or more since your last attempt, and something is due.
+
+It re-checks every session and fails open: on any error, new problems stay on.
+
+### Where new problems come from
+
+New problems are selected from your active cells by `selectProblemsFromActiveCells` (`src/shared/db/stores/cellProblemSelection.js`). Each active cell gets a share of the count, problems are picked at that cell's own current difficulty, and a problem whose solution depends on a node you have never touched is deprioritized (`isChainReady`). If a cell cannot fill its share, adjacent cells are used. The cell model itself is in `docs/traversal-algorithm-spec.md`.
+
+### Difficulty guard rails
+
+`applySafetyGuardRails` (`src/shared/utils/session/sessionBalancing.js`) checks the final mix. Its four rules:
+
+1. At the Medium cap with 4+ problems, at least 2 Medium problems (25% for sessions over 8).
+2. At the Hard cap with 5+ problems, at least 2 Hard problems (20% over 10), relaxed to 1 when recent accuracy is under 50%.
+3. During your first 2 sessions at a new cap, at least 2 problems at that cap.
+4. **Poor performance protection**: after a stagnation-escape promotion with recent accuracy under 50%, at most 1 Hard problem.
+
+Only rule 4 changes the session: `checkSafetyGuardRails` rebalances solely when `guardRailType === 'poor_performance_protection'`, swapping the excess Hard problems for Medium ones from the same cells. Rules 1-3 currently log a warning and leave the session as built.
+
+## Interview modes
+
+`InterviewService.INTERVIEW_CONFIGS` (`src/shared/services/session/interviewService.js`) defines three modes:
+
+| Mode | Length | Hints | Timing | Primers |
+|---|---|---|---|---|
+| `standard` | adaptive | unlimited | no pressure | available |
+| `interview-like` | 3-5 | max 2 | 1.5x normal, soft limits (Easy 22 min, Medium 37, Hard 60) | max 2 |
+| `full-interview` | 3-4 | none | 1.0x, hard cutoff (Easy 15 min, Medium 25, Hard 40) | off |
+
+Both interview modes draw 60% from mastered cells and 30% from near-mastery cells, with the last 10% "challenging" (interview-like) or "wildcard" (full).
+
+**Readiness is advisory, not a gate.** `assessInterviewReadiness` computes whether each mode is "unlocked", and the settings page shows the result:
+
+- **Interview-like**: accuracy of at least 70% over your last 5 sessions (`INTERVIEW_LIKE_MIN_ACCURACY`), and at least 3 DS×technique cells with a real attempt (`MIN_PRACTICED_CELLS_FOR_INTERVIEW`).
+- **Full interview**: everything above, plus at least `MIN_MASTERED_CELLS_FOR_FULL` mastered cells, and both your transfer-readiness score and recent accuracy at or above your **Readiness Threshold** setting (default 0.8, never below 0.7).
+
+But nothing blocks you from using a mode you have not unlocked. In `InterviewModeControls` both options are hard-coded `disabled: false`, and the session creation path (`resolveAutoSessionType` in `sessionTypeResolver.js`) never calls the readiness check. The result only drives the explanatory text under the Interview Mode setting. The settings hook (`useInterviewReadiness`) and the `getInterviewReadiness` message handler both fall back to "everything unlocked" on a timeout or error, so a failure there is invisible.
+
+What does decide *when* an interview session happens is your **Interview Frequency** setting (`shouldCreateInterviewSession` in `sessionInterviewHelpers.js`):
+
+- `manual`: never automatic. The content script offers a choice banner.
+- `weekly`: due once 7 days have passed since your last interview, with no readiness or mastery check.
+- `level-up`: due when you have at least `MIN_MASTERED_CELLS_FOR_FULL` mastered cells and more than the count recorded on your last interview.
+
+If assembling an interview session fails, `handleInterviewSessionFallback` builds a standard adaptive session instead, so the user always gets problems.
+
+## Where to look when a session looks wrong
+
+| Question | Look at |
+|---|---|
+| Why this session length or new-problem count? | `sessionAdaptiveHelpers.js` |
+| Why this difficulty cap? | `sessionEscapeHatchHelpers.js` and `session_state` |
+| Why no new problems? | `newProblemGate.js` |
+| Why these new problems? | `cellProblemSelection.js`, `cellSelection.js` |
+| Which reviews, in which order? | `cellProblemSelection.js` (`rankDueReviews`), `problemServiceSession.js` |
+
+To trace a session end to end, run the in-extension harness (see the Testing section of the root README) and call `await diagnoseSessionCreation()`. It reports store counts, active cells, the adaptive settings and the problems `createSession` returned, step by step.

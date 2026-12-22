@@ -9,7 +9,7 @@ By installing, accessing, or using CodeMaster ("the Extension", "we", "our"), yo
 ## Description of Service
 
 CodeMaster is a Chrome browser extension designed to help software developers and students master data structures and algorithms through:
-- Spaced repetition learning system (Leitner boxes)
+- Spaced repetition review scheduling (FSRS)
 - Adaptive session generation based on performance
 - Progress tracking and analytics dashboards
 - Integration with LeetCode.com for problem metadata capture

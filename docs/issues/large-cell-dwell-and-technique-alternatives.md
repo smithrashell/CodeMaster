@@ -1,5 +1,7 @@
 # Decided: large-cell dwell cap and technique-alternative signal
 
+> **Implemented. Historical record.** The dwell cap (`isCellOverdwelled`) and the `ALTERNATIVE` edge ranking are live in `cellSelection.js`, and the dwell logic was later redesigned to count attempts since the cell became active. The Resolution section at the end predates that and still says the work was pending.
+
 ## Summary
 
 Two related gaps surfaced while explaining the gap-directed ranking addendum (`docs/traversal-algorithm-spec.md` §3) to a user who asked why a walkthrough example moved `array::sliding window` -> `string::sliding window`. The real answer required checking the live implementation, not just the spec: `cellSelection.js`'s `rankAdjacentCells` only ever runs when a move is already forced, and the two existing forced-move triggers have a structural blind spot for the largest cells in the taxonomy.

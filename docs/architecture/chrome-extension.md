@@ -1,127 +1,47 @@
-# 🧠 CodeMaster: Chrome Extension Overview
+# Chrome Extension
 
-> **Algorithm Mastery Through Intelligent Spaced Repetition**
+How the extension is packaged and what happens when it installs, starts and is clicked. For the permissions and the Chrome APIs it calls, see [Chrome API usage](chrome-api-usage.md).
 
-CodeMaster is a Chrome extension that transforms how developers learn data structures and algorithms. Using sophisticated FSRS (Forgetting Spaced Repetition Scheduling) and pattern-based learning, it creates personalized study sessions that adapt to your progress and optimize long-term retention.
+## Manifest
 
-## 🎯 Current Status (v0.9.5)
+Source: `chrome-extension-app/public/manifest.json`, copied into `dist/` by webpack. Its `version` must match `package.json` and `package-lock.json`. The Web Store reads the manifest.
 
-**Current Version**: v0.9.5  
-**Core Engine**: ✅ Complete and functional  
-**Chrome Hook System**: ✅ Complete (useChromeMessage refactoring)  
-**Strategy Map**: ✅ Implemented with contextual hints and primers
-**"Why This Problem?" Feature**: ✅ Complete with transparent reasoning
+- **Manifest V3**, service worker `background.js`.
+- **Content script** `content.js` plus four CSS files, injected on `https://leetcode.com/*` at `document_idle`.
+- **Action**: no popup. The title is "Open CodeMaster Dashboard".
+- **Web-accessible resources** (to LeetCode pages): `app.html`, `app.js`, `app.css`, `standard_problems_classified.json` and `strategy_data.json`.
+- **CSP** for extension pages: `script-src 'self'; object-src 'self'`. No inline or remote scripts, which is why dev builds use `cheap-source-map` and not `eval`.
 
----
+## Lifecycle
 
-## 📈 Implementation Status
+### Install and update (`runtime.onInstalled`)
 
-### ✅ Fully Implemented
+1. `initializeConsistencySystem()` starts the installation onboarding, which sets up the database and seeds the bundled data. It first checks the existing data (`onboardUserIfNeeded`); only if something needs seeding or backfilling does the toolbar badge show `...` while that runs. A reload of an already set-up install runs the check and shows nothing. The check reports problems as a warning, not a failure, and setup is then marked complete so the dashboard is never blocked.
+2. On a first install the dashboard opens in a new tab.
+3. `migrateFsrsOnInstallOrUpdate(reason)` runs the one-time FSRS migration when an upgrading user still has pre-FSRS data. It backs up first. See [FSRS scheduling](../features/fsrs-scheduling.md).
 
-- **FSRS Learning Algorithm** - Complete spaced repetition system
-- **Adaptive Session Generation** - Intelligent problem selection with transparent reasoning
-- **Tag Mastery System** - Pattern learning progression with decay tracking
-- **IndexedDB Data Layer** - 17-store persistent storage with comprehensive analytics
-- **Chrome Extension Integration** - Standardized useChromeMessage hook pattern across 7 components
-- **Strategy Map System** - Contextual hints, educational primers, and algorithm guidance
-- **Dashboard Analytics** - Progress visualization with detailed performance metrics
-- **Testing Infrastructure** - 110 total tests passing with comprehensive coverage
+### Browser start (`runtime.onStartup`)
 
-### 🟡 Recently Completed (v0.9.4 - v0.9.5)
+Runs the same initialization check. Automatic data cleanup is deliberately off.
 
-- **Problem Selection Reasoning** - "Why This Problem?" transparent selection rationale
-- **Chrome API Standardization** - 95% reduction in boilerplate, 4x improvement in error handling
-- **Hook-Based Architecture** - Centralized Chrome runtime communication patterns
-- **Component Migration** - Zero breaking changes across 7 component refactoring
+### Toolbar click (`action.onClicked`)
 
----
+- If installation onboarding is not finished, show a "still setting up" notification and the `...` badge, and stop.
+- Otherwise clear the badge, then focus an existing `app.html` tab (and its window), or open a new one.
 
-## 🧭 Learning Philosophy
+## The three bundles
 
-CodeMaster is built on several key principles:
+| Bundle | Entry | Notes |
+|---|---|---|
+| `background.js` | `background.development.js` or `background.production.js` | Both load `background/index.js`. Only the development entry adds the in-extension test harness |
+| `content.js` | `content/content.jsx` | Mounts the overlay into the LeetCode page |
+| `app.js` | `app/app.jsx` | The dashboard. It uses a `MemoryRouter`, so routes are not in the tab's URL |
 
-1. **Spaced Repetition Mastery** - Using FSRS algorithm for optimal retention
-2. **Pattern-Based Learning** - Focus on algorithmic patterns vs individual problems
-3. **Adaptive Difficulty** - Progressive scaling based on performance
-4. **Relationship-Aware** - Problems connected through tag relationships
-5. **Long-term Retention** - Optimizing for career-long knowledge retention
-6. **Transparent Intelligence** - Users understand why problems are selected
+The background script is the only context that opens IndexedDB. Content and dashboard code reach data through messages. Message handling is in the [messaging guide](../guides/chrome-messaging.md) and the [message reference](../api/messages-api.md).
 
----
+## Settings versus data
 
-## 🔍 System Overview
+Two stores of state exist, with different jobs:
 
-### Key Technologies
-
-- **Frontend**: React 18, Mantine UI, Recharts, CSS Modules
-- **Storage**: IndexedDB (17 stores), Chrome Storage API
-- **Testing**: Jest, React Testing Library (110+ tests)
-- **Build**: Webpack multi-entry, Babel, ESLint Airbnb
-- **Extension**: Manifest v3, Content Scripts, Service Worker
-
-### Core Data Structures
-
-- **Problems**: Algorithm problems with Leitner system metadata (box levels, stability)
-- **Attempts**: User solution attempts with timing and success tracking
-- **Sessions**: Structured learning sessions with performance analytics
-- **Node Mastery** (`tag_mastery` store): Windowed success-rate tracking per data-structure and technique node
-- **Cell Progress**: Progress over the data-structure × technique grid that drives problem selection (see `docs/traversal-algorithm-spec.md`)
-- **Strategy Data**: Contextual hints and educational primers
-- **Session Analytics**: Detailed performance analysis and insights
-
-### Architecture Layers
-
-- **Component Layer**: React components with hook-based state management
-- **Service Layer**: 17 specialized business logic services
-- **Database Layer**: IndexedDB with versioned schema and migration support
-- **Chrome Extension Layer**: Background service worker and content script integration
-
----
-
-## 📊 Performance Achievements
-
-### v0.9.5 Chrome Hook Refactoring Results
-
-- ✅ **Eliminated re-rendering issues** - Solved original user complaint
-- ✅ **60-70% code reduction** for Chrome API integrations
-- ✅ **95% duplicate code elimination** - 21 implementations → 1 centralized hook
-- ✅ **4x improvement in error handling consistency**
-- ✅ **100% loading state coverage** across all Chrome API interactions
-- ✅ **Zero breaking changes** - All functionality preserved
-- ✅ **Minimal bundle impact** - Only 10KB increase for significant improvements
-
-### Quality Metrics
-
-- **Test Coverage**: 110 total tests passing, including 7 hook-specific tests
-- **Build Success**: All webpack builds successful with no regressions
-- **Linting**: ESLint compliance maintained throughout migration
-- **Documentation**: Comprehensive system documentation and usage patterns
-
----
-
-## 🚀 Recent Features
-
-### Strategy Map System
-
-- **Contextual Hints**: Algorithm-specific guidance during problem solving
-- **Educational Primers**: Explanatory content for algorithm patterns
-- **Smart Popover**: Hover-based hint display with consistent UX
-- **Theme Integration**: Responsive design across light/dark modes
-
-### Problem Selection Intelligence
-
-- **Transparent Reasoning**: 9 different reasoning types for problem selection
-- **Performance-Based**: Adaptive selection based on historical performance
-- **Tag Weakness Analysis**: Targeted practice for struggling patterns
-- **Spaced Repetition Integration**: FSRS-driven review scheduling
-
-### Developer Experience
-
-- **Standardized Chrome API**: Consistent hook patterns across all components
-- **Comprehensive Documentation**: Central hub with real interaction flow examples
-- **Testing Infrastructure**: Isolated unit tests and integration test suites
-- **Build Optimization**: Multi-entry webpack with development/production configs
-
----
-
-_For detailed technical documentation, see the [Documentation Hub](../README.md) which links to all system documentation._
+- **IndexedDB `CodeMaster`**: the durable data (problems, attempts, sessions, mastery), plus a key-value `settings` store that holds the user's settings and the first-run flag. See [Database schema](database-schema.md).
+- **`chrome.storage.local`**: a few small values the UI watches with `storage.onChanged`, mainly `currentInterviewMode` and a mirror of `settings`. The theme, the timer and the interview-mode resolver listen to it. The key list is in [Chrome API usage](chrome-api-usage.md).

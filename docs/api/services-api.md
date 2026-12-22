@@ -1,239 +1,157 @@
 # Services API Reference
 
-The services layer provides business logic abstraction between UI components and the database layer. All 17 services follow consistent patterns and never expose IndexedDB operations directly to components.
+The service layer holds the business logic between the UI and the database. UI code reaches it only through the background script (see `docs/guides/chrome-messaging.md`); services open the database directly through `db/stores/`. Every method name below was read from the code, and the file paths are under `chrome-extension-app/src/`.
 
-## Core Services
+Most services are object literals (`export const XService = { … }`). `InterviewService`, `AdaptiveLimitsService`, `IndexedDBRetryService` and `StrategyService` are classes.
 
-### 🎯 **ProblemService** (`problemService.js`)
+## Session and problem services (`shared/services/`)
 
-**Purpose**: Adaptive session creation and problem selection algorithms
+### `ProblemService` (`problem/problemService.js`)
 
-**Key Methods:**
-- `createAdaptiveSession()` - Generates personalized learning sessions
-- `getSessionProblems()` - Selects problems based on mastery and FSRS
-- `getProblemByDescription()` - Fetches problems from standard_problems or problems stores
+Builds the problem list for a session.
 
-**Integration**: TagService (mastery analysis), ScheduleService (FSRS), SessionService (session building)
+- `createSession()`: a standard session. Fetches settings and focus areas, then assembles problems by priority (triggered reviews, learning reviews, new problems from active cells, passive mastered reviews, fallback). The priority order is in `docs/features/adaptive-sessions.md`.
+- `createInterviewSession(mode)`: an interview session for `interview-like` or `full-interview`.
+- `fetchAndAssembleInterviewProblems(...)`: the interview problem mix (mastered, near-mastery, challenging or wildcard).
+- `generateSessionWithRetry(...)` / `addOrUpdateProblemWithRetry(...)`: the same operations with retry (`problemServiceRetry.js`).
+- `addOrUpdateProblem(...)` and `addOrUpdateProblemInSession(session, problem, attemptId)`: write a problem and attach it to a session.
+- `addProblemReasoningToSession(...)`: attaches "why this problem" reasons.
+- `getProblemByDescription(...)`, `getAllProblems()`, `countProblemsByBoxLevel()`, `updateProblemsWithRatings()`.
+- `getLibraryRecall()`: FSRS predicted recall across attempted problems (`summarizeRecall`).
 
-### 📊 **SessionService** (`sessionService.js`)
+Helpers: `newProblemGate.js` (`evaluateNewProblemGate`), `problemServiceSession.js` (`rankDueReviews`), `problemServiceInterview.js`, `problemNormalizer.js`.
 
-**Purpose**: Session lifecycle management and performance analysis
+### `SessionService` (`session/sessionService.js`)
 
-**Key Methods:**
-- `summarizeSessionPerformance()` - Comprehensive session analysis and mastery updates
-- `buildSession()` - Constructs session objects with metadata
-- `completeSession()` - Finalizes sessions and triggers analytics
+Session lifecycle.
 
-**Integration**: AttemptsService (performance data), TagService (mastery updates), ProblemService (problem relationships)
+- `getOrCreateSession(sessionType)`: the entry point. Returns the in-progress session of that type or creates one.
+- `resumeSession(sessionType)`, `createNewSession(sessionType)`, `refreshSession(sessionType, forceNew)`.
+- `checkAndCompleteSession(sessionId)`: completes a session once every problem has been attempted.
+- `summarizeSessionPerformance(session)`: the post-session analysis (accuracy, difficulty mix, mastery deltas, interview analysis), stored in `session_analytics`.
+- `updateSessionStateOnCompletion(session)` / `updateSessionStateWithPerformance(...)`: update `session_state`.
+- `expireIfAbandoned(session)` / `expireAbandonedSessions(sessionType)`: retire abandoned sessions.
+- `isSessionTypeCompatible(...)` / `detectSessionTypeMismatch(...)`.
+- `calculateMasteryDeltas`, `analyzeSessionDifficulty`, `generateSessionInsights`, `logSessionAnalytics`.
 
-### 🏷️ **TagService** (`tagServices.js`)
+### `InterviewService` (`session/interviewService.js`)
 
-**Purpose**: DS/technique node mastery and focus-area state management (name predates the node-mastery migration — still keyed by `tag` internally, but values are DS×Technique node ids, not flat LeetCode tags)
+- `getInterviewConfig(mode)`: the settings for `standard`, `interview-like` or `full-interview` (problem count, hint limit, time multiplier).
+- `assessInterviewReadiness()`: which modes are unlocked and why not. Returns `interviewLikeUnlocked`, `fullInterviewUnlocked`, `reasoning` and `metrics`.
+- `createInterviewSession(mode)`, `buildInterviewProblemCriteria(...)`.
+- `calculateTransferMetrics(...)`: per-session transfer metrics.
+- `getInterviewInsightsForAdaptiveLearning()`: the last 30 days of interview results, turned into adjustments for session length, difficulty, new-problem count and focus breadth.
 
-**Key Methods:**
-- `getCurrentLearningState()` / `getCurrentTier()` - Returns mastered/focus node ids, ranked by mastery-closeness (`tagServicesHelpers.js`'s `calculateMasteryCloseness`) — the tier classification system these were originally named for was removed; see `docs/issues/tier-progression-vs-cell-traversal-overlap.md`
-- `getIntelligentFocusTags()` - Identifies nodes needing focused practice
-- Mastery recalculation lives in `tag_mastery.js`'s `calculateTagMastery()`, not on `TagService` — `updateTagMastery()` no longer exists
+See `docs/features/interview-sessions.md`. Related modules: `interviewTransferMetrics.js`, `interviewBaselines.js`, `interviewCellHelpers.js`, `sessionInterviewHelpers.js` (`shouldCreateInterviewSession`, `summarizeInterviewPerformance`).
 
-**Integration**: Database (tag_mastery, cell_progress), ScheduleService (FSRS calculations). `pattern_ladders` was removed — see `docs/issues/dead-tag-ladder-selection-code.md`.
+### `AttemptsService` (`attempts/attemptsService.js`)
 
-### 📈 **AttemptsService** (`attemptsService.js`)
+The object has three members: `addAttempt(attemptData, problem)`, `getMostRecentAttempt(problemId)` and `getProblemAttemptStats(...)`. `addAttempt` is how every attempt is recorded (`problems.js` `addProblem` and `ProblemService` both call it).
 
-**Purpose**: Problem attempt tracking and statistics
+`addAttempt` validates the input, then attributes the attempt to a session through the file-private `SessionAttributionEngine` class:
 
-**Key Methods:**
-- `recordAttempt()` - Logs individual problem attempts with timing
-- `getAttemptHistory()` - Retrieves attempt data for analysis
-- `calculateSuccessRates()` - Computes performance metrics
+- If there is an active guided session and the problem is one of its problems and has not been attempted in it yet, the attempt attaches to that session (`attachToGuidedSession`).
+- Otherwise, including a re-attempt of a problem already done in the guided session, it goes to a **tracking session** (`getRecentTrackingSession` / `createTrackingSession`; see `docs/features/tracking-sessions.md`).
 
-**Integration**: SessionService (session updates), TagService (mastery updates)
+`processAttemptWithSession` then does the recording:
 
-### ⏰ **ScheduleService** (`scheduleService.js`)
+1. `calculateLeitnerBox` reschedules the problem with FSRS.
+2. The attempt, the problem and the session are written in one transaction.
+3. Each of these runs in its own try/catch, so a failure in one does not block the rest: `updateTagMasteryForAttempt` (node mastery and cell progress), `advanceActiveCellsAfterAttempt` (may move the active cell), `updateNodeRelationships`.
+4. For a guided session only, `SessionService.checkAndCompleteSession` runs. Tracking sessions do not auto-complete.
 
-**Purpose**: Spaced repetition scheduling using FSRS algorithm
+`db/stores/attempts.js` also exports an `addAttempt`. Nothing in the extension calls it; only the in-extension test harness does. Use `AttemptsService.addAttempt`.
 
-**Key Methods:**
-- `getDailyReviewSchedule()` - Generates review schedule based on FSRS
-- `calculateNextReview()` - Determines optimal review timing
-- `updateCardParameters()` - Updates FSRS parameters after attempts
+### `TagService` (`attempts/tagServices.js`)
 
-**Integration**: TagService (mastery state), ProblemService (problem selection)
+Node mastery and focus areas. The name predates the migration to DS/technique nodes; it is still keyed by `tag` internally.
 
-## Supporting Services
+- `getCurrentLearningState()` / `getCurrentTier()`: mastered and focus node ids, ranked by closeness to mastery.
+- `getAvailableTagsForFocus()`: the nodes a user can choose as focus areas.
+- `checkFocusAreasGraduation(...)` / `graduateFocusAreas(...)`: replace focus areas that have been mastered.
 
-### 🎓 **StrategyService** (`strategyService.js`)
-- `getTagStrategy()` - Provides contextual hints for algorithm patterns
-- `generatePrimers()` - Creates educational content for algorithm concepts
+Mastery recalculation is `calculateTagMastery()` in `db/stores/tag_mastery.js`, not a method here.
 
-### 🧠 **problemReasoningService.js** (`content/services/`)
-- `generateSessionReasons(problems)` - Cell-aware "Why This Problem?" explanations, enriched onto the real selectionReason.type already set by session assembly
+### `CellTraversalService` (`cells/cellTraversalService.js`)
 
-### 🗂️ **StorageService** (`storageService.js`)
-- `getSettings()` - Retrieves user preferences
-- `saveSettings()` - Persists configuration changes
+The DS×technique cell grid.
 
-### 📊 **DashboardService** (`dashboardService.js`)
-- `getDashboardStatistics()` - Compiles performance metrics
-- `generateInsights()` - Creates performance insights
+- `getCellTraversalState()`: the full grid state for the UI.
+- `getCellAttemptLog(cell)` / `getNodeAttemptLog(nodeId, nodeType)` / `getAttemptedProblemStatus()`.
+- `realignActiveCellPointer()`, `setNextCellOverride(fromCell, toCell)`, `clearNextCellOverride(...)`.
+- Also exported on their own: `buildCellPath()`.
 
-## Advanced Services
+### `ScheduleService` (`schedule/scheduleService.js`)
 
-### 🛡️ **IndexedDBRetryService** (`IndexedDBRetryService.js`)
+- `getDailyReviewSchedule(maxProblems)`, `isDueForReview(reviewDate)`, `isRecentlyAttempted(...)`.
 
-**Purpose**: Database operation resilience with retry logic and timeout handling
+The scheduling algorithm is not here. It is `utils/fsrs/fsrsAdapter.js`; see `docs/features/fsrs-scheduling.md`.
 
-**Key Methods:**
-- `executeWithRetry()` - Executes database operations with exponential backoff
-- `createTimeoutPromise()` - Provides timeout handling for long-running operations
-- `deduplicateRequests()` - Prevents duplicate simultaneous operations
+### `RecalibrationService` (`schedule/recalibrationService.js`)
 
-**Features**: Circuit breaker patterns, operation prioritization, performance monitoring
+Welcome-back handling after a long break: `getWelcomeBackStrategy(daysSinceLastUse)`, `createAdaptiveRecalibrationSession(options)`, `processAdaptiveSessionCompletion(sessionData)`, plus `createDiagnosticSession` and `processDiagnosticResults`. Reached from the background through `storageHandlers.js` and used by `app/hooks/useWelcomeBack.js`.
 
-### 🌐 **ChromeAPIErrorHandler** (`ChromeAPIErrorHandler.js`)
+### `AdaptiveLimitsService` (`attempts/adaptiveLimitsService.js`)
 
-**Purpose**: Robust Chrome extension message handling with error recovery
+`getLimits(problemId)`, `calculateAdaptiveLimit(...)`, `getPerformanceReport()`, `getUserSettings()` / `updateUserSettings(...)`, `clearCache()`. Per-problem time limits from the user's own history.
 
-**Key Methods:**
-- `sendMessageWithRetry()` - Chrome messaging with automatic retry and fallback
-- `handleChromeError()` - Intelligent error classification and recovery
-- `validateChromeResponse()` - Response validation and error detection
+### `HintInteractionService` (`hints/hintInteractionService.js`)
 
-**Features**: Exponential backoff, network error handling, extension context validation
+`saveHintInteraction(data)`, `getProblemAnalytics(problemId)`, `getSessionAnalytics(sessionId)`, `getSystemAnalytics()`, `cleanupOldData()`. `hintAttribution.js` works out which cell and chain nodes a hint was spent on.
 
-## Service Architecture Patterns
+### Onboarding (`focus/onboardingService.js`)
 
-### Consistent API Structure
+Plain exported functions, not an object: `onboardUserIfNeeded()`, `checkOnboardingStatus()`, `completeOnboarding()`, `resetOnboarding()`, the content-tour pair `checkContentOnboardingStatus()` / `completeContentOnboarding()`, and the per-page tours `checkPageTourStatus(pageId)` / `markPageTourCompleted(pageId)`.
 
-All services follow these patterns:
+### `sessionHabitLearning.js` (`session/`)
 
-```javascript
-export const ServiceName = {
-  // Primary operations
-  async primaryOperation(params) {
-    // Business logic
-    return result;
-  },
+Streak, cadence and reminder timing: `getCurrentStreak()`, `getTypicalCadence()`, `getWeeklyProgress()`, `getStreakRiskTiming()`, `getReEngagementTiming()`, `checkConsistencyAlerts(reminderSettings)`. Its calls go through `HabitLearningCircuitBreaker.safeExecute(enhancedFn, fallbackFn, name)`, which runs the full logic with a 5 s timeout and falls back to a simple default after 3 failures, retrying after 5 minutes.
 
-  // Data retrieval
-  async getData(criteria) {
-    // Database queries via db layer
-    return data;
-  },
+## Infrastructure
 
-  // State updates
-  async updateState(changes) {
-    // State management logic
-    return updated;
-  },
-};
-```
+### `StorageService` (`storage/storageService.js`)
 
-### Error Handling
-- All services implement consistent error handling
-- Database errors are caught and transformed into user-friendly messages
-- Async operations include proper error propagation
+Chrome storage plus the IndexedDB-backed records: `get(key)`, `set(key, value)`, `remove(key)`, `getSettings()`, `setSettings(settings)`, `getSessionState(key)`, `setSessionState(key, data)`, `getLastActivityDate()` / `updateLastActivityDate()` / `getDaysSinceLastActivity()`. Note `setSettings`, not `saveSettings`. `getSettings` writes the defaults on first read.
 
-### Integration Patterns
-- Services communicate through well-defined interfaces
-- No direct database access from components
-- Chrome API access through useChromeMessage hook
-- State updates flow through service layer
+### `IndexedDBRetryService` (`storage/indexedDBRetryService.js`)
 
-## Usage Examples
+Exported as the singleton `indexedDBRetry`.
 
-### Component Integration
+- `executeWithRetry(operation, options)`: runs a database operation with a timeout, up to 4 retries (5 attempts) with exponential backoff from 100 ms (100, 200, 400, 800, 1600), jitter, and de-duplication of identical in-flight requests.
+- Timeouts: 10 s default, 3 s for `quickTimeout`, 30 s for `bulkTimeout`.
+- Circuit breaker: opens after 10 failures and resets after 60 s. See `getCircuitBreakerStatus()`, `resetCircuitBreaker()`, `getStatistics()`.
+- Priority adjusts the delay: `high` halves it, `low` doubles it.
 
-```javascript
-// Component using service through Chrome messaging
-const { data, loading, error } = useChromeMessage(
-  { type: "createSession" },
-  [],
-  {
-    onSuccess: (response) => setSession(response.session),
-    onError: (error) => console.error("Session creation failed:", error),
-  }
-);
-```
+### `ChromeAPIErrorHandler` (`chrome/chromeAPIErrorHandler.js`)
 
-### Service Layer Implementation
+`sendMessageWithRetry(message, options)`, `sendMessageWithTimeout(...)`, `storageGetWithRetry(...)`, `storageSetWithRetry(...)`, `tabsQueryWithRetry(...)`, `areAPIsAvailable()`, `getExtensionContext()`, `handleGracefulDegradation(...)`, `monitorExtensionHealth()`. This is what UI code uses to message the background script.
 
-```javascript
-// Background script handler
-case "createSession":
-  try {
-    const session = await ProblemService.createAdaptiveSession(request.params);
-    sendResponse({ success: true, session });
-  } catch (error) {
-    sendResponse({ success: false, error: error.message });
-  }
-  break;
-```
+### `ErrorReportService` (`monitoring/ErrorReportService.js`)
+
+Stores reports in `error_reports`: `resolveErrorReport(id)`, `addUserFeedback(...)`, `getErrorStatistics()`, `cleanupOldReports()`, `exportErrorReports()`. Falls back to `localStorage` if IndexedDB is unavailable.
+
+### `NavigationService` (`chrome/navigationService.js`)
+
+`navigate(...)`.
+
+## Content-script services (`content/services/`)
+
+- `StrategyService` (class, static methods): `getHintLadder(problem, tags)`, `getNodePrimers(tags)`, `getSolutionComparison(problem)`, `getStrategyForNode(nodeId)`. Hints come from each problem's own verified solution chain.
+- `problemReasoningService.js`: `generateSessionReasons(problems)`, `enrichSelectionReason(problem, context)`, `buildCellReasoningContext()`, and `REASON_TYPES`. Cell-aware "Why this problem?" text.
+- `chromeMessagingService.js`: `ChromeMessagingService`, exported as the `chromeMessaging` singleton.
+
+## Dashboard services (`app/services/dashboard/`)
+
+Data for the dashboard pages. `dashboardService.js` exports `getDashboardStatistics`, `getStatsData`, `getLearningProgressData`, `getGoalsData`, `getSessionHistoryData`, `getProductivityInsightsData`, `getFocusAreaAnalytics`, and re-exports `getInterviewAnalyticsData`, `getSessionMetrics` and `getLearningEfficiencyData`, plus the cache helpers `invalidateAllDashboardCaches` and `invalidateDashboardOnSessionComplete`. The background handlers in `background/handlers/dashboardHandlers.js` call these. `mockDashboardService.js` serves fake data when `USE_MOCK_SERVICE=true`.
+
+## Patterns
+
+**Services are not isolated from each other.** `SessionService` calls `ProblemService`, `InterviewService` and the stores; `AttemptsService` calls `SessionService` and the mastery, cell and relationship stores. The rule that matters is the one above the services: UI never reaches them directly.
+
+**Wrap optional logic in the circuit breaker.** `HabitLearningCircuitBreaker.safeExecute(enhancedFn, fallbackFn, name)` is the existing pattern for "try the clever path, fall back to a safe default".
+
+**Prefer the retry wrappers.** In a service, `indexedDBRetry.executeWithRetry(...)` for database calls and `ChromeAPIErrorHandler.sendMessageWithRetry(...)` for messages, rather than bare calls.
 
 ## Testing
 
-Each service has comprehensive test coverage in `__tests__/` directory:
-- **Unit Tests**: Individual service method testing
-- **Integration Tests**: Service-to-service interaction testing
-- **Mock Data**: Standardized test data via `mockDataFactories.js`
-
-Current test coverage: **110 total tests passing** with high coverage across all critical service functions.
-
-## Performance Considerations
-
-### 🛡️ Circuit Breaker Pattern
-
-Services implement automatic fallback to stable functionality when enhanced features fail:
-
-```javascript
-const session = await HabitLearningCircuitBreaker.safeExecute(
-  () => createEnhancedSession(params),
-  () => createBasicSession(params),
-  "session-creation"
-);
-```
-
-### 🔄 Retry Mechanisms
-
-**Database Retry Strategy:**
-- Exponential backoff: 100ms → 200ms → 400ms delays
-- Max 3 retries for critical operations
-- Configurable timeouts per operation type
-- Deduplication prevents duplicate operations
-
-**Chrome API Retry Strategy:**
-- Network error recovery with automatic retry
-- Context validation handles extension context loss
-- Response validation retries on malformed responses
-- Graceful degradation when Chrome APIs fail
-
-### 📊 Performance Monitoring
-
-Built-in operation tracking captures:
-- Operation latency and success rates
-- Retry frequency and patterns  
-- Error categorization and trends
-- Cache hit rates and performance impact
-
-## Service Locations
-
-All services are located in `chrome-extension-app/src/shared/services/`:
-
-**Core Services:**
-- `problemService.js` - Problem selection and session creation
-- `sessionService.js` - Session management and analytics  
-- `tagServices.js` - Tag mastery and learning state
-- `attemptsService.js` - Attempt tracking and statistics
-- `scheduleService.js` - FSRS spaced repetition scheduling
-
-**Infrastructure Services:**
-- `ChromeAPIErrorHandler.js` - Chrome messaging with retry logic
-- `IndexedDBRetryService.js` - Database resilience and performance
-- `storageService.js` - Chrome storage API wrapper
-
-**Feature Services:**
-- `strategyService.js` - Algorithm hints and educational content
-- `dashboardService.js` - Analytics data aggregation
-- `problemReasoningService.js` - Problem selection explanations
-- `db/stores/relatedProblemSelection.js` - Problem similarity, triggered reviews, skip/prerequisite handling (formerly `problemRelationshipService.js`)
-
-For detailed implementation examples and integration patterns, see the service source files and their corresponding test suites.
+Service tests live in `shared/services/__tests__/` and each service's own `__tests__/` folder. `mockDataFactories.js` has shared test data. Run everything with `npm run test:ci`; the coverage thresholds are 50% lines and 40% branches globally.
