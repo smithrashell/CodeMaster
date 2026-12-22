@@ -19,11 +19,9 @@ chrome-extension-app/
 ├── src/
 │   ├── app/              # Standalone dashboard application
 │   ├── content/          # Content scripts for LeetCode integration
-│   ├── popup/            # Extension popup interface
 │   ├── background/       # Background script entry points
 │   └── shared/           # Shared code (hooks, services, components, db)
 ├── public/               # Static assets and manifest
-├── scripts/              # Development utility scripts
 └── test/                 # Jest test setup and utilities
 ```
 

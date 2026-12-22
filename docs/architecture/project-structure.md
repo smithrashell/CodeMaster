@@ -9,7 +9,7 @@ CodeMaster/
 ├── chrome-extension-app/   the extension (all source, build config, tests)
 ├── docs/                   documentation, indexed by docs/README.md
 ├── data/                   source data for the problem classification pipeline
-├── scripts/                one-off tooling (analyze_coverage.py, generate_strategy_data.js)
+├── scripts/                generate_strategy_data.js, which builds the hint primer data
 ├── .github/workflows/      CI: main.yml, test.yml (plus the Claude review workflows)
 ├── .githooks/              the commit-msg hook and setup.sh
 ├── README.md, CONTRIBUTING.md, CHANGELOG.md
