@@ -2,7 +2,7 @@
 
 ## Short Description (132 chars max)
 
-Master algorithms with spaced repetition, adaptive sessions, and intelligent analytics. Your personalized LeetCode learning companion.
+Master algorithms with FSRS spaced repetition, adaptive sessions and analytics. Your personalized LeetCode learning companion.
 
 ---
 
@@ -84,7 +84,7 @@ We can't see your data because we never collect it.
 ✅ FSRS spaced repetition with per-problem stability and difficulty
 ✅ Adaptive session generation based on real-time performance
 ✅ Curated strategy guides for data structures and techniques
-✅ Progressive hint system (pattern → strategy → optimization)
+✅ Four-step hint ladder (structure → technique → target complexity → approach)
 ✅ Comprehensive analytics dashboard with Recharts visualizations
 ✅ LeetCode content script integration with timer
 ✅ Data-structure × technique progression grid
@@ -157,7 +157,7 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 - data structures and algorithms
 - learning assistant
 - problem tracking
-- leitner system
+- fsrs
 - adaptive learning
 - algorithm mastery
 - technical interview prep
@@ -167,33 +167,20 @@ Install CodeMaster and transform your algorithm practice from random grinding in
 
 ---
 
-## Screenshots Captions
+## Screenshots
 
-Upload up to 5 from `screenshots/store/` (1280x800).
+The eight images in `screenshots/store/` are 1280x800 and already carry their captions, so no caption text is needed in the listing. The store accepts up to 5. The folder is not tracked in git.
 
-### Screenshot 1: Dashboard - Progress Overview
-"Your progress at a glance: problems solved, success rate, hints used, and live progress on your focus areas"
-
-### Screenshot 2: Focus Areas
-"Focus areas chosen for you: every data structure × technique pair ranked by how close you are to mastering it"
-
-### Screenshot 3: LeetCode Integration
-"Lives right on LeetCode: generate a session, check stats and adjust settings without leaving the problem list"
-
-### Screenshot 4: Problem Generator
-"Each problem is picked for your current focus area, with a clear reason why it was selected"
-
-### Screenshot 5: Timer + Hint Ladder
-"Built-in timer and a four-step hint ladder: reveal only as much help as you need"
-
-### Screenshot 6: Learning Path
-"The data-structure × technique grid shows what you've covered and what comes next"
-
-### Screenshot 7: Problem Submission
-"Log every attempt with your perceived difficulty and a quick reflection, which shapes when it returns for review"
-
-### Screenshot 8: Settings
-"Adaptive sessions, time limits, interview mode and practice reminders in one panel"
+| File | Shows |
+|---|---|
+| `1-dashboard-analytics.png` | Progress overview |
+| `2-learning-goals-focus-areas.png` | Focus areas ranked on the grid |
+| `3-leetcode-integration.png` | The overlay on LeetCode |
+| `4-problem-generator.png` | Problem picked with its reason |
+| `5-timer-hints.png` | Timer and four-step hint ladder |
+| `6-problem-submission.png` | Attempt submission |
+| `7-settings.png` | Settings |
+| `8-learning-path-visualization.png` | Learning path grid |
 
 ---
 
